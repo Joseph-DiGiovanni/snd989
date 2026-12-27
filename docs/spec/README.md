@@ -1,0 +1,10 @@
+# Specification of the 989snd driver
+
+What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
+the rules for these pages.
+
+The build described is the one of *Jak and Daxter: The Precursor Legacy*, version 2.6.8.
+
+Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
+integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0
+and core 1 are the sound chip's halves, with voices 0 to 23 and 24 to 47.

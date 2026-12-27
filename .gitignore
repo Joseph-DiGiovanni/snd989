@@ -1,0 +1,8 @@
+/build/
+__pycache__/
+*.irx
+*.IRX
+*.elf
+*.iso
+*.wav
+/tests/private/
