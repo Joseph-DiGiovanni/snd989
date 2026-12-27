@@ -231,6 +231,11 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `1E` | set the pitch | handle; note × 128 + fine | none | 30 |
 | `1F` | set the pitch bend | handle; bend s16 | none | 30 |
 | `20` | set the pitch modifier | handle; modifier s16 | none | 30 |
+| `21` | set several at once | handle; mask; volume; pan; pitch modifier s16; pitch bend s16 | the handle, or 0 | 30 |
+| `22` | ramp the volume | handle; volume s16 (-4: to silence, then stop); ticks s16; kind s16 | none | 30 |
+| `23` | ramp the pan | handle; pan; direction; ticks; kind | none | 30 |
+| `24` | ramp the pitch | handle; note × 128 + fine; ticks; kind | none | 30 |
+| `25` | ramp the pitch bend | handle; bend; ticks; kind | none | 30 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -466,6 +471,10 @@ as there unless shown; a function without a result returns nothing useful.
 | 37 | get the pitch bend: (handle) | 30 |
 | 38 | `20` | 30 |
 | 39 | (handle): always 0 | 30 |
+| 40 | `22` (32-bit arguments) | 30 |
+| 41 | `23` | 30 |
+| 42 | `24` | 30 |
+| 43 | `25` | 30 |
 | 62 | read disc sectors to IOP memory: (sector, count, void *to); 1 if begun, else 0 | 70 |
 | 64 | wait or ask for the end of such a read: (mode as sceCdSync's) | 70 |
 | 65 | `37` | 70 |

@@ -49,10 +49,10 @@ exports:
         .word   snd_get_bend
         .word   snd_set_modifier
         .word   snd_get_nothing
-        .word   nothing                         /* 40 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_ramp_volume                 /* 40 */
+        .word   snd_ramp_pan
+        .word   snd_ramp_note
+        .word   snd_ramp_bend
         .word   nothing
         .word   nothing                         /* 45 */
         .word   nothing

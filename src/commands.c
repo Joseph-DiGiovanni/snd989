@@ -6,6 +6,7 @@
 #include "iop.h"
 #include "memory.h"
 #include "module.h"
+#include "sound.h"
 #include "thread.h"
 #include "tick.h"
 #include "transfer.h"
@@ -18,6 +19,9 @@ enum { LOAD_ARGUMENT_WORDS = 64 };
 
 static u32 *command_arguments;
 static u32 *reply;
+
+/* The low half of a word, which is all that counts of some arguments */
+static s16 low_half(u32 word) { return (s16)word; }
 
 /* Loads, which both services take. Returns false for other commands. */
 static bool run_load(u32 command, const u32 *a, u32 *result)
@@ -69,6 +73,13 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_NOTE: snd_set_note(a[0], a[1]); break;
     case CMD_SET_BEND: snd_set_bend(a[0], a[1]); break;
     case CMD_SET_MODIFIER: snd_set_modifier(a[0], a[1]); break;
+    case CMD_SET_SEVERAL:
+        *result = sound_set_several(a[0], a[1], a[2], a[3], low_half(a[4]), low_half(a[5]));
+        break;
+    case CMD_RAMP_VOLUME: snd_ramp_volume(a[0], low_half(a[1]), low_half(a[2]), low_half(a[3])); break;
+    case CMD_RAMP_PAN: snd_ramp_pan(a[0], a[1], a[2], a[3], a[4]); break;
+    case CMD_RAMP_NOTE: snd_ramp_note(a[0], a[1], a[2], a[3]); break;
+    case CMD_RAMP_BEND: snd_ramp_bend(a[0], a[1], a[2], a[3]); break;
 
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;

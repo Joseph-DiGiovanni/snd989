@@ -198,6 +198,169 @@ Block sounds keep their *own volume* V, on the scale of 0 to 127, without the pa
 by a command, a ramp, a grain or an oscillator: it counts as 0 from then on. Until then it is heard. The bend of
 the start stays. 0x20 sets a modifier that stays. A replacement has to do the same.
 
+### 0x21: several at once
+
+Words: handle, flags, volume, pan, pitch modifier (16 bits), pitch bend (16 bits). The result is the handle,
+or 0 if it is stale (then nothing is changed).
+
+| Flag | Effect |
+|---|---|
+| 1 | set the volume (values as in 0x1B) |
+| 2 | set the pan at once (values as in 0x1B) |
+| 4 | move the pan smoothly: as 0x23 with direction 0, time 30, mode 4. With flag 2 as well the pan is set at once, and the smooth move then finds nothing to do |
+| 8 | set the pitch modifier |
+| 16 | set the pitch bend |
+
+They are done in this order: volume with pan, smooth pan, pitch modifier, pitch bend. With flag 4 the pan
+goes the shorter way at 6 degrees or a little more per tick, and at once if it is less than 6 degrees away.
+
+## Ramps
+
+A ramp moves one quantity to a target over time.
+
+| Command | Words | Quantity |
+|---|---|---|
+| 0x22 | handle, volume (s16), ticks (s16), mode (s16) | sound volume |
+| 0x23 | handle, pan, direction, ticks, mode | pan |
+| 0x24 | handle, note value, ticks, mode | note, as in 0x1E |
+| 0x25 | handle, bend, ticks, mode | pitch bend, as in 0x1F; the target is kept as 16 bits |
+
+None has a result. A sound can have one ramp of each quantity at a time, and a new command for the same
+quantity replaces the running ramp, starting from the present value. Commands that set the quantity (0x1B,
+0x1E, 0x1F, 0x21) do not end its ramp: its next step starts from the value they set.
+
+Ticks is the time and must not be negative. Mode 3 is about replacing a ramp, mode 4 is only for the pan,
+and any other mode means "ticks is the time from the present value to the target".
+
+### Starting one
+
+Let P be the present value, T the target and D = T - P.
+
+1. If ticks is 0, a running ramp of the quantity is ended and the target is set at once.
+2. If D is 0, a running ramp is ended. The note and the bend are set to the target once more; volume and pan
+   are not touched.
+3. In mode 3, if a ramp of this quantity runs, ticks is the time to go from the old ramp's target to the new
+   one: ticks becomes max(1, floor(|D * ticks / (T - old target)|)). If both targets are the same, the ramp
+   is ended and the target set at once. If no ramp runs, mode 3 is like the others. The old target of a
+   running fade to -4 (0x22) counts as -4 here, though the new target of such a fade counts as 0. So a fade
+   to -4 that is replaced by -4 or by 0 never has "the same target": from volume 100 with ticks 80, ticks
+   becomes |-100 * 80 / 4| = 2000, a step of 1 down every 20 ticks.
+4. If |D| < ticks, the ramp makes steps of 1 (up or down), one every floor(ticks / |D|) ticks, the first
+   after that many ticks. This period must stay below 65536.
+5. Otherwise it makes a step every tick. The step S, 16 bits signed, is D * 32 / ticks for volume and pan,
+   and D / ticks for note and bend, with the remainder dropped toward zero.
+
+There are 64 ramps for all sounds together. If none is free, the target is set at once.
+
+### Stepping
+
+A step reads the sound's present value, computes the new one, sets it as 0x1B, 0x1E or 0x1F would, and ends
+the ramp if the new value is the target. For volume and pan in case 5, the new value is
+
+    floor((present * 32 + S) / 32)
+
+with floor toward minus infinity. The fraction is not kept from tick to tick, so the move is not as long as
+asked for: going up, each tick adds floor(S / 32); going down, it takes away |S| / 32 rounded up. For
+example, a tone sound's volume goes from 127 to 0 in 120 ticks with S = -33: 2 per tick, done after 64
+ticks. From 0 to 127 it goes with S = 33: 1 per tick, done after 127 ticks. For note and bend the new value
+is present + S, with the same kind of error. In each case a value that would pass the target becomes the
+target.
+
+The steps can take less or more time than asked for, so a ramp ends when the value arrives, not at a fixed
+tick.
+
+### 0x22: volume
+
+The target is floor(volume * base / 1024), limited to 127 at the top, with base the record's volume (the
+base volume of a block sound). The volume -4 is special: the target is 0, and the sound ends when it arrives
+there. Values from 0 on are the ones to use otherwise.
+
+- **Streams**: base is the volume the stream was started with. A stream started at volume 512 (63 of 127)
+  can only be raised to 63 by a ramp to 1024, while 0x1B with 1024 gives 127.
+- **Group music**: base is 0, because the driver does not set it for this type.
+  Every ramp of a group's volume therefore goes to silence, whatever volume is asked for.
+- **Block sounds**: each step sets the volume n as 0x1B with the volume -n does, and that gives n, so the next step
+  starts from n (with the LFO offset, limited to 0..127).
+
+**The end of a fade to -4.** The step that arrives at 0 sets the volume to 0, ends the ramp, and the sound is
+stopped in the same tick: its voices are released, as with 0x15.
+
+For group music, *the sequences are not stopped*: those that play go on at volume 0, though the group counts as
+ended. They still run their events, and their scripts then work on wrong memory, because there is no group any
+more *(the scripts: read, not run)*. Starting the group again gives a new handle, but no music: a sequence that
+still plays is left alone, silent, and if it is the one that the music goes to, the group ends at once. Only
+0x18 clears this: the sequences play on from memory that is free when the music is unloaded, also by export 30.
+**A new driver should stop the group's sequences together with the group here**, as 0x15 does; then a new start
+plays. The other ways to end a group work: 0x15, and -4 with ticks 0.
+
+With ticks 0, -4 stops the sound at once, a group with its sequences, as 0x15 does, but ends a volume ramp that
+is under way before that. If the stop leaves the sound playing with its release part, the volume stays where it
+is, while a ramp goes on after 0x15.
+
+Three cases of -4 do not stop the sound:
+
+- its volume is already 0 and ticks is not 0: only a running ramp is ended, and the sound plays on, silent;
+- none of the 64 ramps is free: the volume becomes 0 and the sound plays on;
+- mode 3 replaces a ramp whose target was exactly 0 (not -4): the same.
+
+### 0x23: pan
+
+Direction 1 (or more) goes up, -1 (or less) goes down, 0 takes the shorter way, and up if both are 180 degrees.
+In full, D and the way are found like this:
+
+1. The way is the direction given; for 0 it is up for now.
+2. If the way is up and D is negative, 360 is added to D; if it is down and D is positive, 360 is taken away.
+3. If the direction given was 0 and |D| is now above 180, the way becomes down, and 360 is taken away from D.
+
+"Starting one" looks at this D, so a way of a whole turn is none: from 360 to 0 with direction 0 or 1, D is 0, a
+running ramp ends, and the pan is not set. In mode 4, and so with flag 4 of 0x21, D = 0 gives 0 ticks: the pan
+is set at once, which writes the volumes of a sequence once more.
+
+In mode 3 the distance between the old and the new target is made to match **the way** as in step 2, for
+direction 0, too: the way counts there, not the sign of D. The two differ only if the present pan lies outside
+0..359: from -357 to 333 with direction 0, D is 690 at first, then 330, and the way is nevertheless down. Then
+an old target of 82 gives -109, not 251, and 11 ticks become 330 * 11 / 109 = 33. `sc_pan_ramps.py` checks this
+for block sounds, sequences and streams.
+
+In mode 4 ticks is the time for 180 degrees: it becomes floor(ticks * |D| / 180) before all else, and a result
+of 0 sets the pan at once.
+
+P is the pan as it was last set. For block sounds it was brought into 0..359; for other types it can lie
+outside, and then the first distance is wrong by as much.
+
+The pan crosses between 359 and 0 on its way. A step goes from the present pan P to n, which "Stepping"
+gives:
+
+1. If n is 360 or more, n and P are both lowered by 360; if n is below 0, both are raised by 360. This is done
+   once, not until they are in range.
+2. If the step reaches or passes the target, before or after this shift, the pan becomes the target and the
+   ramp ends.
+3. Otherwise the pan becomes n, after the shift.
+
+This is complete for targets from 0 to 359, wherever P is, with one exception that a game does not meet: a
+distance of 1024 or more in 1 tick does not fit in S, which wraps, and the ramp can then run away. A
+replacement should not limit S here; the ramp then ends in its first step.
+
+With a target outside 0..359 the original looks for the target only on one side of the border, and most such
+ramps go round until the sound ends or another command ends them. **A replacement should bring the target
+into 0..359 first** (adding or taking away 360 as often as needed); then every ramp ends. The rule above
+alone is not enough for that. -1 and -2 have no meaning of their own in this command, except that with ticks
+0 they act as in 0x1B.
+
+### 0x24 and 0x25: note and pitch bend
+
+A note ramp does nothing if the sound's present note value is 0, which includes all types without a note
+(0x1D). A bend ramp on a type without a bend changes nothing that can be heard, but it uses one of the 64
+ramps. Because the bend always reads as 0, it goes on until the sound ends, unless its first step reaches
+the target. For a block sound P is the bend from outside, without the LFOs'.
+
+### Ramps that are lost
+
+When a sound ends while a ramp of it runs, the ramp is never given back. Each time takes one of the 64 for
+good, until the driver is shut down (0x01) and started again. When all are
+lost, ramps act at once, and 0x22 with -4 and a time only silences the sound without ending it. A new driver
+should give them back; there is nothing here that a game could rely on.
+
 ## Groups
 
 A group and its sequences form a row, with the group at its head. A command to the group goes to all of them.
@@ -272,6 +435,10 @@ done for each voice found comes on top. The operations with a pass, and what a p
 
 So one value set costs about 900 instructions for its pass, and a stop about 1050.
 
+- **Values.** 0x1B makes one pass for volume and pan together; 0x1E, 0x1F and 0x20 make one each. 0x21 makes one
+  for volume and pan together, one for the modifier and one for the bend, so three with all of them: about 2700
+  instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan as before. The
+  modifier, the bend and the note are not compared, and always make their pass.
 - **Sounds without voices** make the same passes with all 48 voices.
 - **0x18** stops each sound with one pass (with silence), and then examines all 48 voices once more to silence
   them, also when nothing plays. **Unloading a bank** makes a pass for each sound of it that still plays.
@@ -279,6 +446,7 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
 No pass is made for:
 
 - a stale handle, or 0x19;
+- the start of a ramp with ticks other than 0 (0x22 to 0x25);
 
 ## Exported functions
 

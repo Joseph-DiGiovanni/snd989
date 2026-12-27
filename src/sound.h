@@ -12,9 +12,12 @@ enum sound_type {
 };
 enum { HANDLE_TYPE_SHIFT = 24, HANDLE_TYPE_MASK = 31, HANDLE_PLACE_SHIFT = 16, HANDLE_PLACE_MASK = 255 };
 
+struct ramp;
+
 /* What all types of sounds have in common; each has its own structure that begins with this. */
 struct sound {
     struct sound *next, *prev;          /* the playing sounds, in the order in which they were started */
+    struct ramp *ramps;
     u32 handle;
     const void *record;                 /* of the bank */
     u8 type, channel;
@@ -22,6 +25,7 @@ struct sound {
     s16 volume;                         /* 0 to 127 */
     s16 pan;
     s16 modifier;                       /* added to the note, 1/128 of a semitone */
+    s16 ramp_base;                      /* what a ramp's goal of 1024 stands for */
 };
 
 /* What a type of sound does its own way. A NULL is for what it does not do at all. */
@@ -51,6 +55,7 @@ struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
 void tones_reset(void);
+void sounds_tick(void);
 
 /* A sound is entered when it is ready to play, at the end of the row, and gets its handle. */
 void sound_new_handle(struct sound *s);
@@ -90,6 +95,9 @@ void sound_walk_end(struct sound_walk *walk);
 /* What a volume of the game makes of one on the scale of 127: SND_VOLUME_KEEP leaves it, a negative one is
  * the volume itself. */
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base);
+
+/* The command that sets several things at once; `what` is a mask of SND_SET_... */
+u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend);
 
 /* The note, with the fine note, that is split as the game's words are. */
 static inline s8 note_of(s32 value) { return value / 128; }

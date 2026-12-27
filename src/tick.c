@@ -8,6 +8,7 @@
 #include "interrupts.h"
 #include "module.h"
 #include "reverb.h"
+#include "sound.h"
 #include "thread.h"
 #include "voice.h"
 
@@ -34,6 +35,7 @@ static u32 timer_interrupt(void *arg)
 static void tick_once(void)
 {
     tick_count++;
+    sounds_tick();
     voices_send_key_offs();
     voices_send_key_ons();
     reverb_tick();

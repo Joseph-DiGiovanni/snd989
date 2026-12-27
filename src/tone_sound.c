@@ -70,6 +70,7 @@ u32 tone_sound_play(const struct music_bank *bank, const struct music_record *re
             t->sound.volume = volume_of_game(volume, record->volume);
             t->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? record->pan : pan;
             t->sound.modifier = modifier;
+            t->sound.ramp_base = record->volume;
             t->voices[0] = t->voices[1] = 0;
             t->note = record->note;
             t->fine = record->fine;

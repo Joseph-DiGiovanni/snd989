@@ -5,6 +5,7 @@
 
 #include "bank.h"
 #include "iop.h"
+#include "ramp.h"
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
@@ -108,6 +109,7 @@ void sound_enter(struct sound *s)
 void sound_end(struct sound *s)
 {
     s->handle &= ~SND_HANDLE_PLAYING;
+    ramps_give_back(s);
     for (struct sound_walk *w = walks; w; w = w->outer)
         if (w->at == s)
             w->at = s->prev;
@@ -126,7 +128,20 @@ void sounds_reset(void)
 {
     first_sound = last_sound = NULL;
     walks = NULL;
+    ramps_reset();
     tones_reset();
+}
+
+void sounds_tick(void)
+{
+    struct sound_walk walk;
+    struct sound *s;
+
+    sound_walk_start(&walk);
+    while ((s = sound_walk_next(&walk)))
+        if (!s->paused && ramps_step(s))
+            sound_stop(s, false);
+    sound_walk_end(&walk);
 }
 
 /* What sounds of all types do */
@@ -385,4 +400,25 @@ s32 snd_get_nothing(u32 handle)
 {
     (void)handle;
     return 0;
+}
+
+u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend)
+{
+    enum { SMOOTH_TIME = 30 };      /* for half a circle */
+    struct sound_change change = sound_begin_change(handle);
+    struct sound *s = change.sound;
+
+    if (s) {
+        if (what & (SND_SET_VOLUME | SND_SET_PAN))
+            set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP,
+                           what & SND_SET_PAN ? pan : SND_PAN_KEEP);
+        if (what & SND_SET_PAN_SMOOTHLY)
+            ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_HALF_CIRCLE);
+        if (what & SND_SET_MODIFIER)
+            set_modifier(s, modifier);
+        if (what & SND_SET_BEND)
+            set_bend(s, bend);
+    }
+    sound_end_change(change);
+    return s ? handle : 0;
 }

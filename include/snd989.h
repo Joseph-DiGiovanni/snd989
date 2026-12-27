@@ -40,6 +40,11 @@ enum snd_command {
     CMD_SET_NOTE,
     CMD_SET_BEND,
     CMD_SET_MODIFIER,
+    CMD_SET_SEVERAL,
+    CMD_RAMP_VOLUME,
+    CMD_RAMP_PAN,
+    CMD_RAMP_NOTE,
+    CMD_RAMP_BEND,
     CMD_ALLOC = 0x39,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
@@ -69,8 +74,17 @@ enum snd_command {
 #define SND_NO_HANDLE 0xFFFFFFFFu
 
 /* Volumes and pans with a meaning of their own */
-enum { SND_VOLUME_FULL = 0x400, SND_VOLUME_KEEP = 0x7FFFFFFF };
+enum { SND_VOLUME_FULL = 0x400, SND_VOLUME_KEEP = 0x7FFFFFFF, SND_VOLUME_FADE_AND_STOP = -4 };
 enum { SND_PAN_OF_BANK = -1, SND_PAN_KEEP = -2 };
+
+/* Flags of CMD_SET_SEVERAL */
+enum {
+    SND_SET_VOLUME = 1,
+    SND_SET_PAN = 2,
+    SND_SET_PAN_SMOOTHLY = 4,
+    SND_SET_MODIFIER = 8,
+    SND_SET_BEND = 0x10
+};
 
 /* What a module can hang into the driver */
 typedef void (*snd_error_handler)(s32 code, u32 a, u32 b, u32 c, u32 d);
@@ -129,6 +143,10 @@ void snd_set_bend(u32 handle, s32 bend);
 s32 snd_get_bend(u32 handle);
 void snd_set_modifier(u32 handle, s32 modifier);
 s32 snd_get_nothing(u32 handle);
+void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode);                                  /* 40 */
+void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode);
+void snd_ramp_note(u32 handle, s32 note, s32 ticks, s32 mode);
+void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode);
 s32 snd_read_to_iop(u32 sector, u32 count, void *to);
 s32 snd_read_sync(s32 mode);
 s32 snd_break_read(void);                                                                           /* 65 */

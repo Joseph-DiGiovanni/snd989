@@ -71,6 +71,21 @@ def tone_sound_handles(d):
 
 
 @scenario()
+def handles_are_looked_up_only_for_types_with_a_use(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(0x1D, 0x82040001)
+    d.cmd(0x1E, 0x81200001, 7680)
+    d.cmd(0x1F, 0x82040001, 0)
+    d.cmd(0x13, -1)
+    d.cmd(0x14, 0x83000001)
+    d.cmd(0x1B, -1, 0, 0)
+    d.check("errors", len(d.sim.trace("callback")), 0)
+    d.cmd(0x24, 0x82040001, 1, 1, 0)
+    d.check("a ramp", len(d.sim.trace("callback")), 0)
+
+
+@scenario()
 def tone_sounds(d):
     d.start()
     catch_errors(d)
