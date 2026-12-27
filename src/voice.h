@@ -47,6 +47,7 @@ struct voice {
     u32 start_tick;
     struct volume_pair pair;        /* without the channel's volume */
     u8 state, last_key;
+    bool in_release;
     u8 silent_checks;               /* how many more readings of a silent envelope end it */
     u8 priority, channel;
     /* pitch */
@@ -55,8 +56,11 @@ struct voice {
     s16 bend, modifier;
     /* the parts of the level that belong to the tone, and what the types of sounds keep here */
     s8 tone_volume;
-    s8 program_volume;              /* tone sounds */
+    s8 program_volume;              /* music and tone sounds */
     s16 tone_pan;                   /* the program's included */
+    s8 velocity;                    /* music */
+    u8 midi_channel;
+    bool sustained;
 };
 extern struct voice voices[VOICES];
 
@@ -155,6 +159,9 @@ static inline bool mask_has(const u32 mask[CORES], const struct voice *v)
     return mask[voice_core(v)] & voice_bit(v);
 }
 static inline bool mask_is_empty(const u32 mask[CORES]) { return !(mask[0] | mask[1]); }
+
+/* The start of the row of playing voices */
+struct voice *voices_first_playing(void);
 
 /* Go through the voices of a mask in rising order. The mask must not change meanwhile. The first one examines all
  * voices, as the original does for whatever is done to a sound: games can notice how long that takes. The second

@@ -220,7 +220,11 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `01` | [shutdown](#shutdown-command-0x01) **W** | | none | this |
 | `02` | load a bank from a file **W** | byte offset of the bank in the file; file name (zero-terminated, from word 1) | bank, or 0 | [40](40-banks.md) |
 | `03` | load a bank from disc sectors **W** | sector; byte offset from it | bank, or 0 | 40 |
+| `04` | load music sequences from a file **W** | byte offset; file name from word 1 | sequence, or 0 | 40 |
+| `05` | load music sequences from disc sectors **W** | sector; byte offset | sequence, or 0 | 40 |
 | `06` | unload a bank | bank | none | 40 |
+| `07` | unload music sequences | sequence | none | 40 |
+| `08` | connect loaded banks to each other | | none | 40 |
 | `09` | set a volume channel | channel; volume | none | [20](20-voices.md) |
 | `0A` | get a volume channel | channel | volume | 20 |
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
@@ -502,6 +506,10 @@ as there unless shown; a function without a result returns nothing useful.
 | 9 | `02`: (const char *file, int offset) | 40 |
 | 10 | `03`: (sector, offset) | 40 |
 | 11 | `06` | 40 |
+| 12 | `04`: (const char *file, int offset) | 40 |
+| 13 | `05` | 40 |
+| 14 | `07` | 40 |
+| 15 | `08` | 40 |
 | 16 | `09` | 20 |
 | 17 | `0A` | 20 |
 | 18 | `0B` | 20 |
@@ -600,12 +608,15 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `10` | no memory to pass the samples through | | 40 |
 | `11` | bank's body could not be read | | 40 |
 | `12` | samples could not be sent to the sound chip | | 40 |
+| `13` | the sequences in a bank could not be loaded | | 40 |
 | `14` | unload: bank is 0 | | 40 |
 | `15` | unload: no such music bank | | 40 |
 | `16` | unload: no such block bank | | 40 |
+| `17` | no memory for sequences | bytes | 40 |
 | `19` | samples of another bank are still being sent | | 40 |
 | `1A` | no sound chip memory for a bank | bytes | 40 |
 | `1B` | the place a bank wants in sound chip memory is not free | bytes, address | 40 |
+| `1C` | music without a sequence | | 50 |
 | `20` | no sound chip memory | bytes | this |
 | `21` | list of free sound chip memory is full; the address is not told | | this |
 | `22` | allocation at an address goes past the free piece | | this |
@@ -658,6 +669,8 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `56` | no sound chip memory for reverb | | 20 |
 | `57` | reverb type larger than what was set aside | | 20 |
 | `58` | enough sound chip memory for reverb, but not in the right place | | this |
+| `5A` | sequence a sound names is not loaded | its number | 40 |
+| `5B` | bank a sequence names is not loaded | its number | 40 |
 
 Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not
 reported.

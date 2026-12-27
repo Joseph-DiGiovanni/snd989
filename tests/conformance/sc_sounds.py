@@ -55,6 +55,12 @@ def tone_bank(records, *programs):
 
 
 LONG = mb.track((0, mb.note_on(0, 60)), (7936, mb.end()))
+NOTE = mb.track((0, mb.note_on(0, 60)), (480, mb.end()))
+
+
+def sequences_bank(*volumes, events=LONG, repeats=0):
+    return mb.music_bank([mb.program([tone()])], records=[mb.music_record(4, "SEQ", v, repeat=repeats) for v in volumes],
+                         music=mb.sequence(events, "SEQB", mb._id("SEQ")), id="SEQB")
 
 
 # ---- helpers ----
@@ -166,6 +172,17 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
 
 
 @scenario()
+def bank_minus_one_is_the_first_block_bank(d):
+    d.start()
+    d.bank(sequences_bank(127))
+    d.bank(block_bank([[play(pan=90)]]))
+    d.bank(block_bank([[play(pan=270)]]))
+    d.check("handle", d.handle(start(d, -1)), "#1")
+    d.ticks(2)
+    d.check("voice", d.voice(0))
+
+
+@scenario()
 def start_without_a_result(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -200,6 +217,18 @@ def start_values(d):
 
 
 @scenario()
+def music_started_with_a_negative_volume(d):
+    d.start()
+    bank = d.bank(sequences_bank(127, 60))
+    for index, volume in ((0, -FULL), (0, -300), (1, -FULL), (0, FULL)):
+        h = start(d, bank, index, volume)
+        d.ticks(2)
+        d.check(f"{volume} of sound {index}", registers(d))
+        d.cmd(0x15, h)
+        d.ticks(2)
+
+
+@scenario()
 def handles_begin_again_after_a_shutdown(d):
     for _ in range(2):
         d.start()
@@ -216,6 +245,17 @@ def block_sounds_limit(d):
     d.start()
     bank = d.bank(block_bank([WAIT]))
     d.check("started", [int(start(d, bank) != 0) for _ in range(66)], [1] * 64 + [0, 0])
+
+
+@scenario()
+def sequence_33_gives_minus_one(d):
+    d.start()
+    bank = d.bank(sequences_bank(127))
+    results = d.batch(*[(0x11, bank, 0, FULL, -1, 0, 0)] * 34)
+    d.check("started", [r if r == -1 else int(r != 0) for r in results], [1] * 32 + [-1, -1])
+    d.check("is it playing", d.cmd(0x19, results[32]), 0)
+    d.cmd(0x15, results[3])
+    d.check("the free slot", start(d, bank) & 0xFFFFFFFF, 0x81030003)
 
 
 @scenario()
@@ -491,6 +531,21 @@ def fade_and_stop_that_does_not_stop(d):
 
 
 @scenario()
+def sequence_volume_ramps(d):
+    """Without the loss of block sounds, but with steps rounded down."""
+    d.start()
+    bank = d.bank(sequences_bank(127, 80))
+    for index in (0, 1):
+        for first, goal, ticks in ((FULL, 0, 120), (FULL, 512, 20), (100, FULL, 60), (100, 3000, 200), (FULL, STOP, 50)):
+            h = start(d, bank, index, first)
+            d.ticks(2)
+            d.cmd(0x22, h, goal, ticks, 2)
+            follow(d, f"sound {index}, {first} to {goal} in {ticks}", 130)
+            busy(d, "playing", h, expected=[int(goal != STOP)])
+            d.cmd(0x18)
+
+
+@scenario()
 def note_and_bend_ramps(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -589,6 +644,31 @@ def ramps_that_replace_ramps(d):
 
 
 @scenario()
+def mode_3_after_a_fade_to_minus_4(d):
+    """The old target counts as -4, the new one as 0: 100 * 80 / 4 = 2000 ticks, so a step every 20 ticks."""
+    d.start()
+    music, block = d.bank(sequences_bank(100)), d.bank(block_bank([[play()], 100]))
+    for bank in music, block:
+        for goal in STOP, 0:
+            h = start(d, bank)
+            d.ticks(2)
+            d.cmd(0x22, h, STOP, 80, 2)
+            d.cmd(0x22, h, goal, 80, 3)
+            last, changes = registers(d), []
+            for tick in range(1, 2101):
+                d.ticks()
+                if (now := registers(d)) != last:
+                    changes.append((tick, now))
+                    last = now
+            d.check("changes", changes)
+            if bank == music:
+                d.check("the first steps", [tick for tick, _ in changes[:3]], [20, 40, 60])
+            busy(d, f"after a ramp to {goal}", h, expected=[int(goal == 0)])
+            d.cmd(0x18)
+            d.ticks(2)
+
+
+@scenario()
 def setting_does_not_end_a_ramp(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -677,6 +757,26 @@ def pause_does_not_count(d):
 
 
 @scenario()
+def pause_stops_grains_and_events(d):
+    d.start()
+    block = d.bank(block_bank([[pause(), play(), pause(20), play(), pause(20)]]))
+    music = d.bank(sequences_bank(127, events=NOTE, repeats=1))
+    sounds = [start(d, block), start(d, music)]
+    d.ticks(10)
+    for h in sounds:
+        d.cmd(0x13, h)
+    d.ticks(200)
+    busy(d, "after a long pause", *sounds, expected=[1, 1])
+    for h in sounds:
+        d.cmd(0x14, h)
+    out = []
+    for _ in range(130):
+        d.ticks()
+        out.append((d.playing(), [int(d.cmd(0x19, h) == h) for h in sounds]))
+    d.check("goes on where it was", out)
+
+
+@scenario()
 def pause_by_channel(d):
     d.start()
     bank = d.bank(block_bank(*([[play()], 127, channel] for channel in (0, 1, 2, 3))))
@@ -730,6 +830,18 @@ def stop_releases(d):
         d.ticks()
         out.append(d.playing())
     d.check("voices", out)
+
+
+@scenario()
+def one_shot_music(d):
+    d.start()
+    bank = d.bank(sequences_bank(127, events=NOTE, repeats=2))
+    h = start(d, bank)
+    life = 0
+    while d.cmd(0x19, h) and life < 1000:
+        d.ticks()
+        life += 1
+    d.check("ticks", life)
 
 
 @scenario()

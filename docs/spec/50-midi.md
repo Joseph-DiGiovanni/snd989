@@ -1,0 +1,370 @@
+# Music: sequences and instruments
+
+Confirmed by running the original in the simulator with made-up sequences, except what is marked *(read, not
+run)*. The counts under "What the game uses" come from the data on its disc.
+
+A music sound plays *sequences*: standard MIDI events in a compact form, with a small script language in
+system-exclusive events. The bank file ([40-banks.md](40-banks.md)) holds the data; this page says what
+playing it does. Bytes of the event stream are unsigned unless it is said otherwise.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| sequence | one playing stream of events, with its own position, tempo and 16 channels |
+| sequence block | its data in the bank, tagged `MID `: starting tempo, pulses per quarter note, instrument bank, events |
+| group | a set of sequence blocks, its *parts*, numbered from 0, tagged `MMID`; parts play one at a time or together, and scripts in them start and stop each other |
+| register | one of 16 signed bytes of a playing group, 0 to 15, that scripts and the game read and write |
+| level | one number, 0 to 127, shared by the whole driver, that scripts test |
+| pulse | the MIDI time unit: a quarter note is `ppq` pulses |
+| tick | the driver's tick, 1/240 of a second |
+
+Limits: 32 single sequences and 4 groups play at once. A part belongs to its group and takes none of the 32. A
+part has one state only, so it cannot play twice at once.
+
+## Starting
+
+[30-sounds.md](30-sounds.md) describes commands 0x11 and 0x12 (bank, index, volume, pan, pitch modifier, pitch
+bend). A sound of kind 4 plays one sequence and a sound of kind 5 plays a group. In both:
+
+- *Volume*: 0x7FFFFFFF stands for 1024. The sound's volume is `(volume * record volume) >> 10`, shift of a
+  signed number, kept in 16 bits, then values above 127 become 127. Negative values are not caught.
+- *Pan*: -1 and -2 mean the record's pan; another value is taken as it is, in degrees.
+- *Pitch modifier*: kept, in 1/128 of a semitone, signed 16 bits.
+- *Pitch bend*: ignored.
+- The volume channel is the record's.
+
+**Kind 4.** The record's data is either a sequence block or a group block. With a group block the record's
+part index picks the part, which is then played as a single sequence.
+
+| Case | Result |
+|---|---|
+| the record has no data | error 0x1C, result 0 |
+| part index above the last part | error 0x1D, result 0 |
+| the sequence's instrument bank is not linked | result 0, no message |
+| 32 sequences already play | result -1 |
+| otherwise | the sound's handle |
+
+The record's repeat count is kept as a byte; see "End of the track".
+
+**Kind 5.**
+
+| Case | Result |
+|---|---|
+| the record has no data | error 0x59, result 0 |
+| this group block is already playing | result 0, nothing changes |
+| 4 groups already play | result 0 |
+| otherwise | the group's handle; part 0 is started as in "Starting a part" |
+
+The handle is given even if part 0 could not start (its instrument bank is missing); the group then ends on
+the next tick. A group block counts as playing until its group ends or is stopped. The repeat count of a kind
+5 record is ignored.
+
+Starting reads the first delta time only in the next tick, so nothing sounds before that.
+
+### Starting a part
+
+Starting a part does nothing if the part already plays or its instrument bank is not linked. Otherwise the
+part takes the volume, pan, pitch modifier, volume channel and paused state of whoever starts it (the group
+for part 0, afterwards the part whose script asks), and begins with a new sequence state and no limit on
+repeats. Parts of a group all have the group's sound record.
+
+### New sequence state
+
+| Item | Value |
+|---|---|
+| position | first byte of the events |
+| tempo, `ppq` | from the sequence block |
+| instrument bank | the one the sequence block names |
+| each channel: program | 0 |
+| each channel: volume | 127 |
+| each channel: pan | 0 degrees (center) |
+| each channel: bend | 0 |
+| each channel: sustain | off |
+| each channel: muted | no |
+
+Rewinding at the end of the track is not a new start: it changes only the position.
+
+**The first byte of a part reads as 0.** Starting a part, and each rewind of it, puts 0 in the byte at 0xDC of
+its sequence block, which is where the events begin in every file known. The first delta time of a part is
+thus 0 whatever the file says; one of several bytes would lose its first byte and leave the rest to be read as
+an event. A sequence of kind 4 is not touched, and its first delta time is honored.
+
+## Order of work in a tick
+
+Each tick runs all playing sounds in the order they were started. A sound started while the tick runs (a part
+started by a script) goes to the end of that order and so has its first tick in the same tick. In a new group,
+part 0 comes before the group itself.
+
+- A paused sequence is skipped: its countdown stands still.
+- A group has no events. In its own turn it ends if none of its parts plays. A group whose only part ends thus
+  ends in the same tick if that part comes before the group in the order (part 0 of its first start), and in
+  the next tick if it comes after.
+- When a sequence ends, it is stopped as described in "Stop".
+
+Key-on and key-off commands go to the sound chip after all sounds have had their turn;
+[20-voices.md](20-voices.md) gives the order.
+
+## Time
+
+The arithmetic is in integers. `T` = 4170 is the driver's idea of a tick in microseconds. (It is 100000000 /
+23976, and slightly more than the timer's real period of about 4166.7.) `tempo` is microseconds per quarter
+note. All divisions drop the remainder.
+
+Step, in hundredths of a pulse per tick, computed at the first tick and again at each tempo event:
+
+    step = (T * 1000) / (tempo / (ppq / 10))
+
+A delta time is a standard variable-length number: seven bits per byte, most significant first, the top bit
+set on all but the last byte. There is no limit of four bytes.
+
+Wait in ticks for `p` pulses:
+
+    wait(p) = ((tempo * p) / ppq - 1 + T) / T
+
+This is the time in microseconds divided by `T` and rounded up, and 0 for a time of 0. The arithmetic is
+unsigned and wraps at 32 bits, so `tempo * p` must be below 2^32 for the wait to be right; at 120 quarter
+notes a minute that is 8589 pulses.
+
+**First tick.** The step is computed. With `p` the first delta time, the sequence waits `wait(p)` ticks. The
+rounding error of this first wait is forgotten: the carry is set to 0. If the wait is 0 the first events are
+handled in this same tick.
+
+**Later ticks.** The countdown goes down by one. While it is 0, events are handled: one event, then the next
+delta time `p`, with the carry `c` (signed, hundredths of a pulse):
+
+1. `d = 100 * p + c`.
+2. If `d` is negative or `d < step / 2`, the next event is handled at once in this tick, and `c = d`.
+3. Otherwise `w = wait(d / 100)`, the countdown becomes `w`, and `c = d - step * w`. If `w` is 0 (`d` below
+   100 with a small step), `c = d` and the next event also comes at once.
+
+A countdown of `w` set in one tick makes the next event fall `w` ticks later. Any number of events can be
+handled in one tick. After a rewind or a tempo event the same rules go on with the carry as it was.
+
+Example: tempo 342857, `ppq` 480 gives `step` = 583. Delta times 0, 240, 240, 240, 240, 1, 1, 1, 1, 1 give
+waits 0, 42, 41, 41, 41, 0, 0, 0, 0, 1 and carries 0, -486, -389, -292, -195, -95, 5, 105, 205, -278.
+
+`ppq` is a signed 16-bit number. `ppq` below 10, or a tempo so small that `tempo / (ppq / 10)` is 0, divides
+by zero and stops the console's sound processor *(read, not run)*. A replacement should end the sequence.
+
+## Events
+
+If the byte at the position has its top bit set it becomes the *status* and is passed over; otherwise the last
+status holds (running status). Unlike the MIDI standard, **every** status is kept, 0xF0 and 0xFF included: a
+data byte after a system-exclusive or meta event would be read as another one of that kind. The status is not
+reset by a rewind. Before the first status it is 0, and a data byte there counts as an event that is not known.
+
+`ch` is the low four bits of the status.
+
+| Status | Data bytes | Effect |
+|---|---|---|
+| 0x80 | key, velocity | note off; the velocity is ignored |
+| 0x90 | key, velocity | velocity 0: note off, even on a muted channel. Otherwise note on, unless the channel is muted |
+| 0xA0 | | not known, see below |
+| 0xB0 | controller, value | see "Controllers" |
+| 0xC0 | program | the channel's program for later notes |
+| 0xD0 | key | **note off**, with one data byte. This is the compact form the game's music uses for most of its note offs. It is not channel pressure |
+| 0xE0 | low, high | pitch bend |
+| 0xF0 | | first data byte 0x75: script, see below. Otherwise everything through the next 0xF7 is passed over, without a message, and the sequence goes on |
+| 0xF1 to 0xFE | | not known, see below |
+| 0xFF | type | meta event, see below |
+
+0xF0 and 0xFF events have no length after them, except where the table below says so.
+
+*Events that are not known* are not reported, and do not end the sequence: **only the status is passed over**. What
+follows it, the type of a meta event included, is read as the next delta time, and the bytes after that as an event.
+So the music goes on, with a wait or notes that nobody wrote: A0 3C 01 waits for 60 pulses, then 01 is a data byte
+while the status is still A0, so that it is not passed over but read once more, as a wait of 1. A replacement has to do
+the same; music with such events is not known.
+
+### Meta events
+
+| Type | Following bytes | Effect |
+|---|---|---|
+| 0x2F | (not read) | end of the track |
+| 0x51 | one byte, not looked at (3 in a standard file), then the tempo in three bytes, most significant first | new tempo and step. The delta time after the event already uses them |
+| other | | not known, see below |
+
+**End of the track.** The repeat count of the sound record, an unsigned byte `r`, says how often the track
+plays:
+
+| `r` | Plays |
+|---|---|
+| 0, or 129 to 255 | without end |
+| 1 to 128 | `r` times, then the sequence ends |
+
+To repeat, the position goes to the first byte of the events, and the delta time read next is the track's
+first. Notes that sound go on sounding, and programs, volumes, pans, bends, sustain, mutes, tempo and carry
+stay as they are. There are no other loop points; parts of a group always repeat without end and must be ended
+by a script. A track that is empty of time (all delta times 0) would never leave the tick, so silent parts
+need the next rule. For a track that has no time a replacement should end the sequence.
+
+**Silent parts.** The handle word that a sequence block carries in the file ([40-banks.md](40-banks.md)) gives
+the part's kind in bits 24 to 28. Ordinary parts have 3 there. A part with 0 is started, stopped, paused and
+counted as playing like any other, but its events are never read: it makes no sound, runs no script and never
+ends by itself. It keeps the group playing in silence until something stops it.
+
+### Controllers
+
+| Controller | Effect |
+|---|---|
+| 0, bank select | the sequence's instruments now come from the loaded bank whose *number* (a byte in the bank, [40-banks.md](40-banks.md)) is the value. Banks of the `SBv2` kind are searched first. If there is none, the sequence ends, without a message |
+| 7, volume | the channel's volume, 0 to 127 |
+| 10, pan | the channel's pan, in degrees: value 64 or more: `(value - 64) * 90 / 63`; below 64: `270 + value * 90 / 64` |
+| 64, sustain | value 64 or more: on. Below: off, and the notes it held are released |
+| any other | passed over, silently. This includes 1 modulation, 11 expression, 6/38/100/101 parameters, 120 to 123 |
+
+Pan 64 is 0 degrees (center), 127 is 90, 0 is 270 and 63 is 358. Volume and pan apply to later notes only:
+notes that already sound keep their level until the sound's own volume or pan is set (see "Volume, pan and
+pitch while playing"), which picks up the channel's new values.
+
+## Notes
+
+### Note on
+
+The channel's program picks an instrument of the sequence's bank. A program number at or above the bank's
+count gives error 0x4E and no sound. The instrument's tones are looked through in file order, 32 of them at
+most, and **each** tone whose key range holds the key (`low <= key <= high`) starts a voice of its own. No
+tone, no sound, no message. Tones have no velocity ranges.
+
+For each such tone, in order:
+
+1. A voice is asked for with the sound's volume channel and the tone's priority
+   ([20-voices.md](20-voices.md)). If none is given, this tone is dropped and the next is tried.
+2. The level and pan are combined as below.
+3. The voice starts with the key as its note, fine tuning 0, the channel's bend and the sound's pitch
+   modifier. Its sample, envelope and reverb flag are the tone's; [20-voices.md](20-voices.md) has the
+   details. No other tone flag matters here.
+
+Notes of the same key do not replace each other: a second note on adds voices.
+
+### Level and pan of a voice
+
+All factors but the sound's volume are bytes of 0 to 127. There is no velocity curve. Every division drops the
+remainder, in this order:
+
+    a = velocity * channel volume / 127
+    b = a * 256 * tone volume / 127
+    c = b * instrument volume / 127
+    level = c * sound volume / 127
+
+    angle = channel pan + sound pan + tone pan + instrument pan    (degrees, taken modulo 360)
+
+`level` is at most 32512. The level and the angle become a left and right volume by the output mode and the
+pan table, and then the volume channel is applied; both are in [20-voices.md](20-voices.md).
+
+### Pitch of a voice
+
+The note number in 1/128 of a semitone is
+
+    key * 128 + sound pitch modifier + bend offset
+
+    bend offset = down * bend * 128 / 32768     for bend < 0
+                = up * bend * 128 / 32767       for bend >= 0
+
+both divisions rounding toward zero. `down` and `up` are the tone's bend ranges in semitones. The conversion
+of the note number, the tone's center note and its fine tuning to the chip's pitch is in
+[20-voices.md](20-voices.md).
+
+### Pitch bend
+
+With `v` = low 7 bits of the first data byte + 128 * the low 7 bits of the second (0 to 16383), the channel's
+bend becomes
+
+    bend = v * 65535 / 16383 - 32768
+
+so 0 gives -32768, 8192 (the MIDI center) gives +1, and 16383 gives 32767. At the center the offset still
+rounds to 0. The new bend is used by later notes and at once by all voices of the channel, whose pitch
+registers are written in this tick, in the order the voices were started.
+
+### Note off and sustain
+
+A note off acts on every voice the sequence started on that channel with that key, whatever tone it plays and
+however many notes of that key are held:
+
+- channel's sustain off: the voice is keyed off and goes into its envelope's release;
+- sustain on: the voice is marked as held.
+
+Sustain off keys off the marked voices of that channel. Voices whose key is still down are not marked and go
+on. A key-off of a voice already in its release changes nothing.
+
+A voice stays with its sequence for bends, volume, pan and pitch changes during its release, until it is free
+or taken by another sound.
+
+Unloading a bank silences the music that came with it at once ([40-banks.md](40-banks.md)). Other music that is
+unloaded is released, and that does not end the above in the original: a part of music loaded later that comes
+to lie at the same address takes such a voice for its own, and pauses, bends and volume changes reach it. A
+replacement should let go of the voices of music that is unloaded; they go on with their release.
+
+### Muted channels
+
+A script can mute channels of its own part ("filter" below). A muted channel starts no notes. Everything else
+on the channel is handled, note offs included; notes already sounding are not cut.
+
+## Volume, pan and pitch while playing
+
+These are commands 0x1B, 0x20, 0x21 and the ramps of [30-sounds.md](30-sounds.md), and what they do to music.
+
+**Volume and pan.**
+
+- *Volume* `V`: 0x7FFFFFFF leaves the volume. A negative one sets the sound's volume to `-V` directly (scale 0
+  to 127). Otherwise the volume is `(V * record volume) >> 10`. Above 127 becomes 127.
+- *Pan*: -2 leaves it, -1 sets the record's pan, any other value is the new pan in degrees.
+- Then for every voice of the sequence, in the order they were started, the level and angle are computed again
+  by the formulas above, with the voice's own velocity, tone and instrument and the channel's **present** volume
+  and pan. The left and right volumes are written to the chip at once, left first, also if the sound is paused
+  ([20-voices.md](20-voices.md), "Pause").
+
+**Pitch modifier.** The new value replaces the old one for later notes and for all voices of the sequence. Their
+pitch registers are written at once, also if the sound is paused. A sequence that is paused does not go on, so
+events write nothing then.
+
+**On a group**, both set the group's own values, which part 0 took at its start and which have no sound of
+their own, and then do the same to every part that plays. The values go from part to part when scripts start
+parts, so the music keeps them.
+
+**Note and pitch bend** commands (0x1D to 0x1F) do nothing to sequences and groups.
+
+**Volume ramps on a group** *(a fault)*: a ramp scales its goal by a copy of the record's volume that is set
+when a single sequence starts, but never for a group, where it stays 0. A ramp of a group's volume therefore
+always goes to 0, whatever goal was given. A driver with the same output keeps this. A ramp to -4 ends the
+group but not its parts, which go on at volume 0 with no group above them ([30-sounds.md](30-sounds.md), "The
+end of a fade to -4"); their scripts then read and write registers in the wrong memory. A replacement should
+stop the parts with the group.
+
+## Stop, pause, continue
+
+**Stop** of a sequence, by command, at its end or by a script: every voice that belongs to it is keyed off and
+goes into its release; if the sequence is paused, the voices are silenced at once instead. Voices already in
+their release go on fading. Stopping a group by its handle stops the group and all its parts. "Stop all
+sounds" silences at once. A part stopped by a script or by its own end leaves the other parts playing.
+
+**Pause** sets left volume, right volume and pitch of each voice of the sequence to 0 and stops its clock. The
+envelopes go on, so a decaying note may die while paused. **Continue** computes the three values again from
+the voice's present state and writes them (left, right, pitch), and the clock goes on with the countdown and
+carry it had, so no pulse is lost. On a group, both act on the group and all its parts.
+
+A group counts as playing (command 0x19) until its last part ends; its parts have no handles for the game.
+
+## Messages
+
+| Error | Cause |
+|---|---|
+| 0x1C | kind 4 without data |
+| 0x1D | part index out of range |
+| 0x4E | program number out of range |
+| 0x59 | kind 5 without data |
+
+The form of the message is in [10-module.md](10-module.md).
+
+## What the game uses
+
+Counted in all music of the disc, reading each track once from its first byte:
+
+- Of the 21 pieces 17 are of kind 5: 16 groups of 3 parts and one of 5. The other four are sequences of kind 4.
+  `ppq` is 480, the record volume 127, pan 0 or 64, volume channel 1.
+- Events: 0x90, also with a velocity of 0, 0xD0, 0xC0, meta 0x2F and 0x51, 17 system-exclusive events that are
+  not scripts, and scripts. No 0x80, 0xB0 or 0xE0. Running status is common.
+- Script operations: 0x0B, 0x0C, 0x0F to 0x13 and 0x16.
+- Register 0, macros 0 to 3, filters 0 to 2 and 9, and filters of up to 16 triples.
+- Part 0 of a group begins with a script. Every track has a 0x2F event.

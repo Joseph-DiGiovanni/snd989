@@ -31,6 +31,8 @@ static bool run_load(u32 command, const u32 *a, u32 *result)
     switch (command) {
     case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0]); return true;
     case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1]); return true;
+    case CMD_LOAD_MUSIC_FILE: *result = snd_load_music_file((const char *)&a[1], a[0]); return true;
+    case CMD_LOAD_MUSIC_DISC: *result = snd_load_music_disc(a[0], a[1]); return true;
     default: return false;
     }
 }
@@ -52,6 +54,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_STOP: snd_stop(); break;
 
     case CMD_UNLOAD_BANK: snd_unload_bank(a[0]); break;
+    case CMD_UNLOAD_MUSIC: snd_unload_music(a[0]); break;
+    case CMD_LINK_BANKS: snd_link_banks(); break;
     case CMD_LOAD_ERROR: *result = snd_load_error(); break;
 
     case CMD_SET_CHANNEL_VOLUME: snd_set_channel_volume(a[0], a[1]); break;
@@ -211,6 +215,6 @@ bool commands_start(void)
         return false;
     }
     memset(reply, 0, REPLY_WORDS * sizeof *reply);
-    return thread_start(command_thread, priority, STACK_SIZE) > 0
-        && thread_start(load_thread, priority + 1, STACK_SIZE) > 0;
+    return thread_start(command_thread, priority, LARGE_STACK_SIZE) > 0
+        && thread_start(load_thread, priority + 1, LARGE_STACK_SIZE) > 0;
 }

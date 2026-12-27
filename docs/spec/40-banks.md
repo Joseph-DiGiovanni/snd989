@@ -10,6 +10,7 @@ kinds, told apart by a tag:
 | Tag | Name here | Holds |
 |---|---|---|
 | `SBlk` | block bank | block sounds: lists of grains ([60-blocks.md](60-blocks.md)) |
+| `SBv2` | music bank | programs of tones, and the records of tone sounds and of music ([30-sounds.md](30-sounds.md), [50-midi.md](50-midi.md)) |
 
 Music data proper, the *sequences*, comes with a music bank as a third part of its file, or in a file of its
 own.
@@ -201,6 +202,12 @@ The data is one *sequence block* or one *group block* that contains sequence blo
 | +0x28 | u32 | handle word, in a part of a group only: bits 24 to 28 its kind, bits 16 to 23 its index in the group |
 | +0x2C | 176 bytes | room for the playing part's state; what the file has there means nothing |
 
+The event stream is described in [50-midi.md](50-midi.md). A new driver may keep a part's state elsewhere, but
+three things of the original's way are to be kept:
+
+- **The kind in the handle word is data.** It is 3 in ordinary parts. In a part with 0 there, and 0 at +6, the
+  event stream can be empty (the bytes 00 FF 2F 00). Such a part counts as playing, but its events are never
+  read, so it does not end; see "Silent parts" in [50-midi.md](50-midi.md).
 - When a part of a group starts, the byte at +0xDC of its block is set to 0. With the event stream at 0xDC
   this is its first delta time; it is 0 in every part on the disc, so nothing changes.
 - **A sequence without a group has no such room.** From +0x28 on there may be events already, which nobody may

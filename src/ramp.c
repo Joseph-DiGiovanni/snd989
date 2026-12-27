@@ -230,7 +230,7 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
 
     if (ends_sound && ticks == 0) {
         give_back(find_ramp(s, RAMP_VOLUME));
-        sound_stop(s, false);
+        sound_stop(s, false, true);
         return;
     }
     start_ramp(s, RAMP_VOLUME, goal, 0, ticks, mode);

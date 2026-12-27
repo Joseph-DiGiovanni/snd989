@@ -207,10 +207,78 @@ def unload_cuts_effects(d):
     d.ticks(10)
 
 
+def linked_banks():
+    """A bank with two tone sounds, and one with a record of every kind of link to it."""
+    programs = [mb.program([mb.tone(n)]) for n in range(4)]
+    target = [mb.tone_record(1, 60, vol=100, channel=2, pan=30), mb.tone_record(2, 64, vol=90, channel=3, pan=300, kind=2)]
+    own = dict(vol=50, channel=1, pan=10)
+    links = [mb.tone_record(3, 40, kind=6, bank="AAAA", index=1, **own), mb.tone_record(3, 50, kind=7, bank="AAAA", index=1, **own),
+             mb.tone_record(3, 40, kind=8, bank=1, index=0, **own), mb.tone_record(3, 50, kind=9, bank=1, index=0, **own),
+             mb.tone_record(3, 50, kind=10, bank=1, **own), mb.tone_record(3, 52, kind=11, bank=1, **own),
+             mb.tone_record(0, 53, kind=12, bank=1, **own), mb.tone_record(1, 55, bank="????", **own),
+             mb.tone_record(kind=6, bank="AAAA", index=5), mb.tone_record(kind=6, bank="AAAA", index=2)]
+    return (mb.music_bank(programs, records=target, samples=waves(4, 5), id="AAAA", number=1),
+            mb.music_bank(programs, records=links, samples=waves(4, 15), id="BBBB", number=2))
+
+
+@scenario()
+def links_between_banks(d):
+    """Every kind of link; then the other bank goes."""
+    d.start()
+    target, linking = linked_banks()
+    a, b = load(d, target), load(d, linking)
+    for i in range(10):
+        d.check(f"record {i}", play(d, b, i))
+        d.check(f"record {i} loops", d.cmd(0x1A, b, i))
+        d.check(f"record {i} note", d.cmd(0x1C, b, i))
+        d.ticks(2)
+    d.cmd(0x18)
+    d.cmd(6, a)
+    d.cmd(8)
+    d.check("own", play(d, b, 7))
+    for i in range(7):
+        d.check(f"record {i}, its bank gone", play(d, b, i), 0)
+    d.ticks(2)
+
+
+@scenario()
+def first_bank_of_a_name(d):
+    """Of banks with the same id or number the one loaded first is linked."""
+    d.start()
+    target, linking = linked_banks()
+    load(d, target)
+    load(d, target)
+    b = load(d, linking)
+    for i in (0, 2, 5):
+        d.check(f"record {i}", play(d, b, i))
+        d.ticks(2)
+
+
 # ---- sequences of their own ----
 
 def held(id, key):
     return mb.group([mb.sequence(mb.track((0, mb.note_on(0, key, 100)), (0x4000, mb.end())), id)], id)
+
+
+def sequences(d, block):
+    """Command 0x05 needs a disc and 0x04 a file; this is one of a folder that lives as long as the call."""
+    with files(sequences=mb.sequence_file(block)) as folder:
+        return d.load(4, 0, name(folder, "sequences"))
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def single_sequence(d):
+    """A sequence block without a group."""
+    d.start()
+    bank = load(d, mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1), records=[mb.music_record(kind=4, sequence="ONE ")]))
+    music = sequences(d, mb.sequence(mb.track((0, mb.note_on(0, 60)), (0x4000, mb.end())), id="ONE "))
+    d.cmd(8)
+    h = play(d, bank)
+    d.check("started", h != 0, True)
+    d.ticks(5)
+    d.cmd(7, music)
+    d.check("stopped", d.cmd(0x19, h), 0)
+    d.ticks(3)
 
 
 # ---- files ----
@@ -238,6 +306,21 @@ def name(folder, title):
 def file_steps(d):
     """How the files were opened, read and closed so far, without the moves in between."""
     return [(r.what, r.argument, r.result if r.what == 2 else 0) for r in d.sim.trace("file") if r.what != 3]
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def no_such_file(d):
+    """0x02 says so in 0x52, 0x04 leaves there what was before."""
+    d.start()
+    with files(bad=patched(effects(), 0, 2)) as folder:
+        d.check("sequences", d.load(4, 0, name(folder, "none")), 0)
+        d.check("sequences: last error", d.cmd(0x52), 0)
+        d.check("bank", d.load(2, 0, name(folder, "none")), 0)
+        d.check("bank: last error", d.cmd(0x52), 0x100)
+        d.check("not a bank", d.load(2, 0, name(folder, "bad")), 0)
+        d.check("not a bank: last error", d.cmd(0x52), 0)
+        d.check("steps", [s[0] for s in file_steps(d)][-3:], [1, 2, 0])
+    state(d, "after")
 
 
 @scenario(iso=True)
@@ -295,6 +378,21 @@ def no_memory_for_the_samples(d):
     d.check("free again", still_free(d, 0x100), True)
 
 
+@scenario(options=dict(root=tempfile.gettempdir()))
+def no_memory_for_sequences(d):
+    """Of a bank, which goes again with its samples, and alone."""
+    d.start()
+    long = mb.sequence(mb.track((0, mb.end())) + bytes(0x3000))
+    data = mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1), music=mb.group([long]))
+    leave(d, 0x1000)
+    d.check("bank", d.bank(data), 0)
+    d.check("bank: last error", d.cmd(0x52), 0x102)
+    state(d, "after")
+    d.check("alone", sequences(d, long), 0)
+    d.check("alone: last error", d.cmd(0x52), 0x102)
+    d.check("free again", still_free(d, 0x1000), True)
+
+
 @scenario(iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
@@ -303,6 +401,34 @@ def disc_reads_of_a_block_bank(d):
     d.cmd(8)
     d.check("sound", play(d, bank))
     d.ticks(60)
+
+
+@scenario(iso=True)
+def disc_byte_offsets(d):
+    """A sector less and 2048 bytes more is the same place."""
+    d.start()
+    music, _ = DISC
+    for back in (1, 3):
+        bank = d.load(3, music - back, 2048 * back)
+        d.check(f"back {back}", bank != 0)
+        d.cmd(6, bank)
+        d.ticks(4)
+    d.check("somewhere else", d.load(3, music, 4))
+    d.check("last error", d.cmd(0x52))
+
+
+@scenario(iso=True)
+def disc_errors(d):
+    """A read fails in each part of a load; the load after it is good."""
+    d.start()
+    music, _ = DISC
+    for sector, error in ((0, 0x30), (1, 0x14), (2, 0x31), (181, 0x15), (182, 0x13)):
+        d.sim.cd_fault(music + sector, 1, error, 1)
+        d.check(f"fault at {sector}", d.load(3, music, 0))
+        d.check(f"fault at {sector}: last error", d.cmd(0x52))
+    bank = d.load(3, music, 0)
+    d.check("good", bank != 0)
+    d.check("good: last error", d.cmd(0x52))
 
 
 @scenario(iso=True)

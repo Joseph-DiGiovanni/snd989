@@ -17,6 +17,7 @@ struct ramp;
 /* What all types of sounds have in common; each has its own structure that begins with this. */
 struct sound {
     struct sound *next, *prev;          /* the playing sounds, in the order in which they were started */
+    struct sound *follower, *leader;    /* its neighbors in the row of its family */
     struct ramp *ramps;
     u32 handle;
     const void *record;                 /* of the bank */
@@ -45,7 +46,7 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class tone_class, stream_class, block_class;
+extern const struct sound_class tone_class, sequence_class, stream_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
 
 /* Sounds of a type live in an array of structures. */
@@ -58,6 +59,7 @@ struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
 void tones_reset(void);
+void music_reset(void);
 void blocks_reset(void);
 void sounds_tick(void);
 
@@ -66,7 +68,11 @@ void sound_new_handle(struct sound *s);
 void sound_enter(struct sound *s);
 /* Takes it out of all lists. Its handle is stale then. */
 void sound_end(struct sound *s);
-void sound_stop(struct sound *s, bool silence);
+/* Without followers, only this one of its family. */
+void sound_stop(struct sound *s, bool silence, bool followers);
+void sound_add_follower(struct sound *leader, struct sound *s);
+/* Its neighbors are joined. */
+void sound_leave_family(struct sound *s);
 /* What pausing and continuing are to a type whose voices do all of its sound. */
 void sound_pause_voices(struct sound *s);
 void sound_resume_voices(struct sound *s);

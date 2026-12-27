@@ -19,15 +19,17 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := bank.c block_sound.c commands.c disc.c error.c grain.c load.c memory.c module.c oscillator.c \
-           ramp.c random.c reverb.c sound.c spu_memory.c stream.c stream_file.c thread.c tick.c transfer.c \
-           voice.c volume.c imports.S exports.S tone_sound.c
+SOURCES := bank.c block_sound.c commands.c disc.c error.c grain.c load.c memory.c module.c music.c \
+           oscillator.c ramp.c random.c reverb.c sound.c spu_memory.c stream.c stream_file.c thread.c \
+           tick.c transfer.c voice.c volume.c imports.S exports.S tone_sound.c
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx
 
-build/%.c.o: src/%.c Makefile | build/tables/pan_tables.h build/tables/cosine.h
-	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MT $@ -c -o $@ $<
+build/%.c.o: src/%.c src/hazards.py Makefile | build/tables/pan_tables.h build/tables/cosine.h
+	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MT $@ -S -o $(@:.o=.s) $<
+	$(PYTHON) src/hazards.py $(@:.o=.s)
+	$(CC) $(TARGET) -c -o $@ $(@:.o=.s)
 
 build/%.S.o: src/%.S Makefile
 	@mkdir -p $(@D)
@@ -55,7 +57,7 @@ size: build/989snd.irx
 	$(SIZE) build/989snd.rel
 
 clean:
-	rm -rf build/*.o build/*.d build/989snd.* build/tables
+	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables
 
 .DELETE_ON_ERROR:
 .PHONY: all size clean

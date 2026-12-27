@@ -1,0 +1,394 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * Music: sequences of MIDI events. */
+#include "music.h"
+
+#include "error.h"
+#include "iop.h"
+#include "tick.h"
+
+enum { SEQUENCES = 32 };
+enum { NOT_BEGUN = -1 };
+enum { HUNDREDTHS = 100, PAN_CENTER = 64 };
+
+static struct sequence sequences[SEQUENCES];
+
+static struct sequence *sequence_of(struct sound *s) { return (struct sequence *)s; }
+
+void music_reset(void)
+{
+    sound_pool_set(SOUND_SEQUENCE, sequences, SEQUENCES, sizeof sequences[0]);
+}
+
+/* Starting */
+
+static void set_common(struct sound *s, const struct music_record *record, s32 volume, s32 pan, s16 modifier)
+{
+    s->record = record;
+    s->channel = record->channel;
+    s->volume = volume_of_game(volume, record->volume);
+    s->pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? record->pan : pan;
+    s->modifier = modifier;
+}
+
+static void reset_channels(struct sequence *q)
+{
+    q->sustained = 0;
+    memset(q->bends, 0, sizeof q->bends);
+    memset(q->programs, 0, sizeof q->programs);
+    memset(q->volumes, FULL_VOLUME, sizeof q->volumes);
+    memset(q->pans, PAN_CENTER, sizeof q->pans);
+}
+
+/* The state of a sequence that has not begun. */
+static void reset_sequence(struct sequence *q, const struct sequence_block *block, u8 repeats)
+{
+    q->block = block;
+    q->bank = block->bank;
+    q->position = block->events;
+    q->tempo = block->tempo;
+    q->countdown = NOT_BEGUN;
+    q->carry = 0;
+    q->has_time = false;
+    q->status = 0;
+    q->repeats = repeats;
+    reset_channels(q);
+}
+
+u32 sequence_play(const struct music_record *record, s32 volume, s32 pan, s16 modifier)
+{
+    const struct music_block *music = record->music;
+    const struct sequence_block *block = record->music;
+    struct sequence *q;
+
+    if (!music) {
+        report_error(ERR_SEQUENCE_NO_MUSIC);
+        return 0;
+    }
+    if (music->tag != TAG_SEQUENCE || !block->bank)
+        return 0;
+    q = sequence_of(sound_take_place(SOUND_SEQUENCE));
+    if (!q)
+        return SND_NO_HANDLE;       /* what the original gives, and no handle at all */
+    set_common(&q->sound, record, volume, pan, modifier);
+    q->sound.ramp_base = record->volume;
+    reset_sequence(q, block, record->repeats);
+    sound_new_handle(&q->sound);
+    sound_enter(&q->sound);
+    return q->sound.handle;
+}
+
+/* Notes */
+
+static void set_level(const struct sequence *q, struct voice *v)
+{
+    s32 level = v->velocity * q->volumes[v->midi_channel] / FULL_VOLUME;
+
+    level = level * LEVEL_UNIT * v->tone_volume / FULL_VOLUME;
+    level = level * v->program_volume / FULL_VOLUME;
+    level = level * q->sound.volume / FULL_VOLUME;
+    volume_set_pair(&v->pair, level, midi_pan_angle(q->pans[v->midi_channel]) + q->sound.pan + v->tone_pan);
+}
+
+static void note_on(struct sequence *q, u32 channel, s8 key, s8 velocity)
+{
+    const struct program *program = bank_program(q->bank, q->programs[channel]);
+    const struct tone *tone = NULL;
+
+    if (!program)
+        return;
+    voices_lock();
+    while ((tone = program_next_tone(program, key, tone))) {
+        struct voice *v = voice_allocate(q->sound.channel, tone->priority);
+        if (!v)
+            continue;
+        voice_set_tone(v, tone);
+        v->program_volume = program->volume;
+        v->tone_pan += program->pan;
+        v->velocity = velocity;
+        v->midi_channel = channel;
+        v->sustained = false;
+        v->note = key;
+        v->fine = 0;
+        v->bend = q->bends[channel];
+        v->modifier = q->sound.modifier;
+        set_level(q, v);
+        voice_start(v, &q->sound, tone);
+    }
+    voices_unlock();
+}
+
+/* The voices of a sequence, those in their release included, in the order in which they were started. */
+static struct voice *next_voice(const struct sequence *q, struct voice *v)
+{
+    while (v && v->owner != &q->sound)
+        v = v->next;
+    return v;
+}
+#define FOR_EACH_VOICE_OF(q, v) \
+    for (struct voice *v = next_voice(q, voices_first_playing()); v; v = next_voice(q, v->next))
+
+static void note_off(struct sequence *q, u32 channel, s8 key)
+{
+    bool hold = q->sustained >> channel & 1;
+
+    voices_lock();
+    FOR_EACH_VOICE_OF (q, v)
+        if (v->midi_channel == channel && v->note == key) {
+            if (hold)
+                v->sustained = true;
+            else
+                voice_stop(v);
+        }
+    voices_unlock();
+}
+
+static void let_go_of_held(struct sequence *q, u32 channels)
+{
+    voices_lock();
+    FOR_EACH_VOICE_OF (q, v)
+        if (v->sustained && channels >> v->midi_channel & 1)
+            voice_stop(v);
+    voices_unlock();
+}
+
+static void set_bend(struct sequence *q, u32 channel, u32 wheel)
+{
+    q->bends[channel] = wheel * 65535 / 16383 - 32768;
+    voices_lock();
+    FOR_EACH_VOICE_OF (q, v)
+        if (v->midi_channel == channel) {
+            v->bend = q->bends[channel];
+            voice_write_pitch(v);
+        }
+    voices_unlock();
+}
+
+/* Events. Each is read behind its status, and leaves the position at what follows it. */
+
+static enum event_result control(struct sequence *q, u32 channel, u32 controller, u32 value)
+{
+    enum { BANK_SELECT = 0, VOLUME = 7, PAN = 10, SUSTAIN = 64, SWITCHED_ON = 64 };
+    const struct music_bank *bank;
+
+    switch (controller) {
+    case BANK_SELECT:
+        bank = bank_of_number(value);
+        if (!bank)
+            return EVENT_ENDS_SEQUENCE;
+        q->bank = bank;
+        break;
+    case VOLUME:
+        q->volumes[channel] = value;
+        break;
+    case PAN:
+        q->pans[channel] = value;
+        break;
+    case SUSTAIN:
+        if (value >= SWITCHED_ON) {
+            q->sustained |= 1u << channel;
+        } else {
+            q->sustained &= ~(1u << channel);
+            let_go_of_held(q, 1u << channel);
+        }
+        break;
+    }
+    return EVENT_DONE;
+}
+
+/* A tempo with which there is no time to count ends the sequence. */
+static enum event_result set_tempo(struct sequence *q, u32 tempo)
+{
+    s32 tens = q->block->pulses_per_quarter / 10;
+    u32 tenth = tens > 0 ? tempo / tens : 0;
+
+    if (!tenth)
+        return EVENT_ENDS_SEQUENCE;
+    q->tempo = tempo;
+    q->pulses_per_tick = TICK_MICROSECONDS * 1000 / tenth;
+    return EVENT_DONE;
+}
+
+static enum event_result meta_event(struct sequence *q)
+{
+    enum { END_OF_TRACK = 0x2F, TEMPO = 0x51, MOST_REPEATS = 128 };
+    const u8 *p = q->position;
+
+    switch (p[0]) {
+    case END_OF_TRACK:
+        if (q->repeats && q->repeats <= MOST_REPEATS && --q->repeats == 0)
+            return EVENT_ENDS_SEQUENCE;
+        /* A track without any time in it would go round here for ever. */
+        if (!q->has_time)
+            return EVENT_ENDS_SEQUENCE;
+        q->has_time = false;
+        q->position = q->block->events;
+        return EVENT_DONE;
+    case TEMPO:
+        q->position = p + 5;
+        return set_tempo(q, p[2] << 16 | p[3] << 8 | p[4]);
+    default:
+        return EVENT_DONE;
+    }
+}
+
+static enum event_result system_event(struct sequence *q)
+{
+    enum { END = 0xF7 };
+
+    while (*q->position++ != END)
+        ;
+    return EVENT_DONE;
+}
+
+/* Of an event that the driver does not know only the status is passed over: what follows it counts as the
+ * time until the next event, and so on. */
+static enum event_result event(struct sequence *q)
+{
+    u32 channel;
+    const u8 *p;
+
+    if (*q->position & 0x80)
+        q->status = *q->position++;
+    p = q->position;
+    channel = q->status & 15;
+    switch (q->status >> 4) {
+    case 0x8:
+        note_off(q, channel, p[0]);
+        q->position += 2;
+        break;
+    case 0x9:
+        if (!p[1])
+            note_off(q, channel, p[0]);
+        else
+            note_on(q, channel, p[0], p[1]);
+        q->position += 2;
+        break;
+    case 0xB:
+        q->position += 2;
+        return control(q, channel, p[0], p[1]);
+    case 0xC:
+        q->programs[channel] = p[0];
+        q->position++;
+        break;
+    case 0xD:
+        /* The converter writes note-offs like this, without a velocity. */
+        note_off(q, channel, p[0]);
+        q->position++;
+        break;
+    case 0xE:
+        set_bend(q, channel, (p[0] & 0x7F) | (p[1] & 0x7F) << 7);
+        q->position += 2;
+        break;
+    case 0xF:
+        if (q->status == 0xFF)
+            return meta_event(q);
+        if (q->status == 0xF0)
+            return system_event(q);
+        break;
+    }
+    return EVENT_DONE;
+}
+
+/* Time */
+
+static u32 read_delta(struct sequence *q)
+{
+    u32 value = 0;
+
+    do {
+        value = value << 7 | (*q->position & 0x7F);
+    } while (*q->position++ & 0x80);
+    q->has_time |= value != 0;
+    return value;
+}
+
+static u32 ticks_of_pulses(const struct sequence *q, u32 pulses)
+{
+    return (q->tempo * pulses / q->block->pulses_per_quarter - 1 + TICK_MICROSECONDS) / TICK_MICROSECONDS;
+}
+
+/* The time until the next event in ticks. What rounding takes or gives is carried on to the one after it. */
+static void wait_for_next(struct sequence *q)
+{
+    s32 time = read_delta(q) * HUNDREDTHS + q->carry, ticks = 0;
+
+    if (time >= q->pulses_per_tick / 2)
+        ticks = ticks_of_pulses(q, time / HUNDREDTHS);
+    q->countdown = ticks;
+    q->carry = ticks ? time - q->pulses_per_tick * ticks : time;
+}
+
+static bool step_sequence(struct sound *s)
+{
+    struct sequence *q = sequence_of(s);
+
+    if (s->paused)
+        return false;
+    if (q->countdown == NOT_BEGUN) {
+        if (set_tempo(q, q->tempo) == EVENT_ENDS_SEQUENCE)
+            return true;
+        q->countdown = ticks_of_pulses(q, read_delta(q));
+        q->carry = 0;
+    } else {
+        q->countdown--;
+    }
+    while (q->countdown == 0) {
+        if (event(q) == EVENT_ENDS_SEQUENCE)
+            return true;
+        wait_for_next(q);
+    }
+    return false;
+}
+
+/* The rest of what sounds do */
+
+static void stop_sequence(struct sound *s, bool silence)
+{
+    voices_lock();
+    if (silence || s->paused) {
+        u32 mask[CORES] = {0, 0};
+        FOR_EACH_VOICE_OF (sequence_of(s), v)
+            if (!v->in_release)
+                mask_add(mask, v);
+        voices_silence(mask);
+    } else {
+        for (struct voice *v = voices; v < voices + VOICES; v++)
+            if (v->state == VOICE_PLAYING && v->owner == s && !v->in_release)
+                voice_stop(v);
+    }
+    voices_unlock();
+    sound_end(s);
+}
+
+static void set_sequence_volume_pan(struct sound *s, s32 volume, s32 pan)
+{
+    const struct music_record *record = s->record;
+
+    s->volume = sound_new_volume(s, volume, record->volume);
+    if (pan == SND_PAN_OF_BANK)
+        s->pan = record->pan;
+    else if (pan != SND_PAN_KEEP)
+        s->pan = pan;
+    voices_lock();
+    FOR_EACH_VOICE_OF (sequence_of(s), v) {
+        set_level(sequence_of(s), v);
+        voice_write_volume(v);
+    }
+    voices_unlock();
+}
+
+static void set_sequence_modifier(struct sound *s, s16 modifier)
+{
+    s->modifier = modifier;
+    voices_lock();
+    FOR_EACH_VOICE_OF (sequence_of(s), v) {
+        v->modifier = modifier;
+        voice_write_pitch(v);
+    }
+    voices_unlock();
+}
+
+const struct sound_class sequence_class = {
+    .step = step_sequence, .stop = stop_sequence, .pause = sound_pause_voices, .resume = sound_resume_voices,
+    .set_volume_pan = set_sequence_volume_pan, .set_modifier = set_sequence_modifier};

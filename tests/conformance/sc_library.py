@@ -313,6 +313,20 @@ def events(*bytes_):
     return bytes(bytes_)
 
 
+@scenario()
+def script_in_music_without_a_group(d):
+    """Operations that need no group are harmless there: unknown ones, and none at all."""
+    d.start()
+    track = makebank.track((0, makebank.script()), (0, makebank.script(8, 0x42)),
+                           (24, makebank.note_on(0, 60, 100)), (2000, makebank.end()))
+    bank = d.bank(makebank.music_bank([makebank.program([makebank.tone(prio=50)])], id="ONE",
+                                      records=[makebank.music_record(4, "ONE")],
+                                      music=makebank.sequence(track, "ONE", "ONE", 342857, 480)))
+    h = d.cmd(0x11, bank, 0, 0x400, 0, 0, 0)
+    d.ticks(10)
+    d.check("plays", d.cmd(0x19, h) != 0, True)
+
+
 # ---- other ----
 
 @scenario()

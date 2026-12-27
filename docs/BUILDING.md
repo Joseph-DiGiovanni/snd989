@@ -13,7 +13,7 @@ original has on its disc, `989SND.IRX`.
 |---|---|
 | clang and lld | the compiler and linker; version 23 is what is tested. MIPS has to be among clang's targets, as it is in the usual packages. An older clang may not keep to the rule that a loaded value can not be used in the next instruction; the tests with `--strict` tell |
 | `llvm-size` | only for `make size` |
-| Python 3 | makes the tables and works on the linker's output |
+| Python 3 | makes the tables and works on the compiler's output |
 | `iopfixup` | makes an IRX of a linked object; from [iop-tools](https://github.com/Joseph-DiGiovanni/iop-tools), where `make` builds it |
 
 `iopfixup` is looked for in the `PATH`, and then in `../openps2sdk/iop-tools`. Another place is given with
@@ -28,13 +28,15 @@ tables by which the kernel finds it.
 
 1. `src/tables.py` writes the tables for panning and for the oscillators into `build/tables/`, from their
    formulas.
-2. clang compiles each file, for a MIPS I processor without floating point.
-3. `ld.lld -r` with `src/module.ld` joins the objects, imports first, and keeps the relocations.
-4. `src/addresses.py` works out the addresses in the joined object again. The linker can leave one 0x10000 too
+2. clang compiles each file to assembly, for a MIPS I processor without floating point.
+3. `src/hazards.py` puts `nop` where clang leaves too little room between reading the result of a
+   multiplication or division and starting the next one. MIPS I wants two instructions there.
+4. `ld.lld -r` with `src/module.ld` joins the objects, imports first, and keeps the relocations.
+5. `src/addresses.py` works out the addresses in the joined object again. The linker can leave one 0x10000 too
    low, depending on where a file's data comes to lie.
-5. `src/relocations.py` gives each high half of an address a low half of its own, as the console's loader
+6. `src/relocations.py` gives each high half of an address a low half of its own, as the console's loader
    wants them in pairs and clang shares them.
-6. `iopfixup` turns the result into an IRX that begins at `module_start`.
+7. `iopfixup` turns the result into an IRX that begins at `module_start`.
 
 ## Testing a build
 

@@ -9,9 +9,11 @@
 
 /* The offsets of the file are made into pointers at loading. */
 enum { TAG_BLOCK_BANK = TAG('S', 'B', 'l', 'k'), TAG_MUSIC_BANK = TAG('S', 'B', 'v', '2') };
+enum { TAG_SEQUENCE = TAG('M', 'I', 'D', ' '), TAG_GROUP = TAG('M', 'M', 'I', 'D') };
 
 enum bank_flags {
     BANK_CHOOSES_ADDRESS = 4,   /* the driver decides where the samples go */
+    BANK_HAS_MUSIC = 8,         /* the driver's: loaded with sequences of its own */
 };
 
 /* What both kinds of banks begin with */
@@ -94,6 +96,16 @@ struct music_bank {
 };
 _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 
+/* The head of a sequence, or of a group of them; after this their structures differ. */
+struct music_block {
+    u32 tag;
+    s8 unused[2];
+    s8 kind;                            /* what they are in the file means nothing to the driver */
+    s8 part_count;
+    u32 id;
+    struct music_block *next;
+};
+
 void banks_unload_all(void);
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
@@ -103,11 +115,16 @@ const struct program *bank_program(const struct music_bank *bank, s32 number);
 /* The tones of a program whose keys include the note, one after another; only the first 32 tones count. */
 const struct tone *program_next_tone(const struct program *program, s32 note, const struct tone *after);
 
+/* Banks by their number: music banks first, in the order in which they were loaded. NULL if there is none. */
+struct music_bank *bank_of_number(s8 number);
 /* Also for -1, which stands for the first bank there is */
 bool bank_is_loaded(s32 handle);
+bool music_is_loaded(const struct music_block *music);
+
 /* Entering what a load has brought into the lists, and taking it out */
 void block_bank_prepare(struct block_bank *bank);
 void music_bank_prepare(struct music_bank *bank);
+void music_prepare(struct music_block *music);
 
 
 #endif

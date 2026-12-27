@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  *
- * What is the same for sounds of all types: handles, the row of playing sounds, and the commands. */
+ * What is the same for sounds of all types: handles, the row of playing sounds, families, and the
+ * commands. */
 #include "sound.h"
 
 #include "bank.h"
@@ -11,6 +12,7 @@
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
     [SOUND_TONE] = &tone_class,
+    [SOUND_SEQUENCE] = &sequence_class,
     [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
@@ -108,10 +110,24 @@ void sound_enter(struct sound *s)
     last_sound = s;
 }
 
+/* What came after the one that has left last. A stop needs it, as its sound can get followers until then. */
+static struct sound *left_behind;
+
+void sound_leave_family(struct sound *s)
+{
+    left_behind = s->follower;
+    if (s->leader)
+        s->leader->follower = s->follower;
+    if (s->follower)
+        s->follower->leader = s->leader;
+    s->leader = s->follower = NULL;
+}
+
 void sound_end(struct sound *s)
 {
     s->handle &= ~SND_HANDLE_PLAYING;
     ramps_give_back(s);
+    sound_leave_family(s);
     for (struct sound_walk *w = walks; w; w = w->outer)
         if (w->at == s)
             w->at = s->prev;
@@ -132,6 +148,7 @@ void sounds_reset(void)
     walks = NULL;
     ramps_reset();
     tones_reset();
+    music_reset();
     blocks_reset();
 }
 
@@ -145,15 +162,51 @@ void sounds_tick(void)
         bool ended = class_of(s)->step && class_of(s)->step(s);
         if (!ended && !s->paused && sound_plays(s))
             ended = ramps_step(s);
+        /* What a sound has started goes on without it. */
         if (ended)
-            sound_stop(s, false);
+            sound_stop(s, false, false);
     }
     sound_walk_end(&walk);
 }
 
-/* What sounds of all types do */
+/* Families */
 
-void sound_stop(struct sound *s, bool silence) { class_of(s)->stop(s, silence); }
+static struct sound *family_end(struct sound *s)
+{
+    while (s->follower)
+        s = s->follower;
+    return s;
+}
+
+/* The new one may bring followers of its own. */
+void sound_add_follower(struct sound *leader, struct sound *s)
+{
+    struct sound *end = family_end(leader);
+
+    end->follower = s;
+    s->leader = end;
+}
+
+void sound_stop(struct sound *s, bool silence, bool followers)
+{
+    for (int steps = 0; s && steps < MOST_STEPS; steps++) {
+        left_behind = s->follower;      /* for one that does not leave now */
+        class_of(s)->stop(s, silence);
+        s = followers ? left_behind : NULL;
+    }
+}
+
+static void sound_pause_family(struct sound *s)
+{
+    for (; s; s = s->follower)
+        class_of(s)->pause(s);
+}
+
+static void sound_continue_family(struct sound *s)
+{
+    for (; s; s = s->follower)
+        class_of(s)->resume(s);
+}
 
 void sound_pause_voices(struct sound *s)
 {
@@ -185,7 +238,7 @@ void sounds_stop_of_record(const void *record, bool silence)
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
         if (s->record == record)
-            sound_stop(s, silence);
+            sound_stop(s, silence, true);
     sound_walk_end(&walk);
 }
 
@@ -243,7 +296,7 @@ void snd_pause(u32 handle)
     struct sound *s = change.sound;
 
     if (s)
-        class_of(s)->pause(s);
+        sound_pause_family(s);
     sound_end_change(change);
 }
 
@@ -253,7 +306,7 @@ void snd_continue(u32 handle)
     struct sound *s = change.sound;
 
     if (s)
-        class_of(s)->resume(s);
+        sound_continue_family(s);
     sound_end_change(change);
 }
 
@@ -277,9 +330,9 @@ static void set_channels_paused(u32 channels, bool paused)
     while (call != CALL_REFUSED && (s = sound_walk_next(&walk)))
         if (channels >> s->channel & 1 && s->paused != paused) {
             if (paused)
-                class_of(s)->pause(s);
+                sound_pause_family(s);
             else
-                class_of(s)->resume(s);
+                sound_continue_family(s);
         }
     sound_walk_end(&walk);
     voices_end_call(call);
@@ -295,7 +348,7 @@ void snd_stop_sound(u32 handle)
     struct sound *s = change.sound;
 
     if (s)
-        sound_stop(s, false);
+        sound_stop(s, false, true);
     sound_end_change(change);
 }
 
@@ -316,7 +369,8 @@ void snd_stop_all(void)
     }
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
-        sound_stop(s, true);
+        if (!s->leader)
+            sound_stop(s, true, true);
     sound_walk_end(&walk);
     voices_lock();
     voices_silence(all_voices);

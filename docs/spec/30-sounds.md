@@ -13,6 +13,7 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | Type | What | Started by | Pool | Details |
 |---|---|---|---|---|
 | 0 | tone sound: tones of an instrument | 0x11, record kinds 1 to 3 | 48 | here, [voices](20-voices.md) |
+| 1 | one MIDI sequence | 0x11, record kind 4 | 32 | [50-midi.md](50-midi.md) |
 | 4 | stream from the disc | 0x2C | set by 0x2A | [70-streams.md](70-streams.md) |
 | 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
 
@@ -134,6 +135,10 @@ stolen or been keyed off: its handle is stale from the key-off on, though the re
 | 0x1F pitch bend | yes | - | - | - | yes |
 | 0x20 pitch modifier | yes | yes | with its sequences | - | yes |
 | 0x26-0x29 registers | - | - | 0x28, 0x29 | - | - |
+
+The registers are on [50-midi.md](50-midi.md): 0x26 and 0x27 read and set one global value and take no
+handle; 0x28 and 0x29 read and set the 16 registers of a group. Nothing outside can reach the
+registers of a block sound.
 
 Changes to volume, pan and pitch are written to the voices' registers inside the command, not in the next tick,
 also if the sound is paused ([20-voices.md](20-voices.md), "Pause").
@@ -475,6 +480,8 @@ No pass is made for:
 - the start of a ramp with ticks other than 0 (0x22 to 0x25);
 - a voice that is taken from a sound. The search for that voice examines all 48 too, but it is that of
   [20-voices.md](20-voices.md) and is made once for each tone when no voice is free;
+- volume, pan and bend of a sequence or a group: the sounding notes are found another way. Stopping, pausing
+  and going on do make one pass for each sequence, those of a group each their own;
 - streams, whose voices are known from their parts *(read, not run)*.
 
 Tone sounds are like block sounds in all this.

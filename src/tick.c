@@ -74,7 +74,7 @@ s32 snd_start_ticks(void)
     tick_runs = false;
     stop_timer = timer_stopped = false;
     semaphore = sema_make(0);
-    thread = thread_start(tick_thread, module_options.tick_priority, STACK_SIZE);
+    thread = thread_start(tick_thread, module_options.tick_priority, LARGE_STACK_SIZE);
     timer = AllocHardTimer(TC_SYSCLOCK, 32, 1);
     SetTimerHandler(timer, timer_compare, timer_interrupt, NULL);
     SetupHardTimer(timer, TC_SYSCLOCK, 0, 1);

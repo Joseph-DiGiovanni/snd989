@@ -73,6 +73,18 @@ def of_a_block_sound(d):
     replace(d, begin, False)
 
 
+@scenario()
+def of_a_sequence(d):
+    d.start()
+    b = d.bank(sc_sounds.sequences_bank(127))
+
+    def begin():
+        h = sc_sounds.start(d, b)
+        d.ticks(3)
+        return h
+    replace(d, begin, True)
+
+
 @sc_streams.stream_scenario()
 def of_a_stream(d):
     sc_streams.setup(d, 4)
@@ -82,3 +94,28 @@ def of_a_stream(d):
         d.ticks(60)
         return h
     replace(d, begin, True)
+
+
+@scenario()
+def of_a_whole_turn(d):
+    """From 360 to 0 there is no way to go once the distance has been made to match: a running ramp ends. Only mode 4, whose ticks become 0,
+    sets the pan."""
+    d.start()
+    h = sc_sounds.start(d, d.bank(sc_sounds.sequences_bank(127)))
+    d.ticks(3)
+    for first, goal, way in (360, 0, 0), (360, 0, 1), (0, 360, -1):
+        for running in False, True:
+            for mode in 0, 3, 4:
+                d.cmd(0x1B, h, 0x7FFFFFFF, first)
+                if running:
+                    d.cmd(0x23, h, 90, 0, 1000, 0)
+                before = len(d.sim.trace("set_param"))
+
+                def written():
+                    return sum(r.register == "VOLL" for r in d.sim.trace("set_param")[before:])
+                d.cmd(0x23, h, goal, way, 30, mode)
+                once = int(mode == 4)
+                name = f"{first} to {goal}, way {way}, mode {mode}, running {running}"
+                d.check(name, written(), once)
+                d.ticks(60)
+                d.check(f"{name}: later", written(), once)

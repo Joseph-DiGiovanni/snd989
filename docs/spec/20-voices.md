@@ -237,6 +237,12 @@ a voice that was stopped and taken again within a tick gets both, in that order.
 
 ### Key off
 
+Stopping a voice withdraws its pending key on, if any, and adds it to the pending key-off mask. The voice
+stays in state 1, keeps its priority and start tick, and goes through the tone's release. Its sound counts the
+voice as gone from the moment of the request, not from the end of the release: a tone sound whose last voice
+is stopped has ended, and later volume and pitch changes of a tone sound or an effect do not reach the
+releasing voice. Those of music do ([50-midi.md](50-midi.md)), and so do changes of the channel's volume.
+
 A voice started and stopped before the next tick never sounds. When it is free again depends on what was
 written for it earlier; see "How the end is found".
 

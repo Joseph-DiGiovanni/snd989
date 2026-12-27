@@ -234,6 +234,8 @@ struct voice *mask_next(const u32 mask[CORES], const struct voice *after)
 
 /* The pool */
 
+struct voice *voices_first_playing(void) { return first_playing; }
+
 static void set_all_ranges(s32 first, s32 last)
 {
     for (int i = 0; i < RANGED_CHANNELS; i++) {
@@ -304,6 +306,7 @@ static void enter_playing(struct voice *v)
         list_remove(v);
     }
     v->state = VOICE_PLAYING;
+    v->in_release = false;
     v->silent_checks = SILENT_CHECKS;
     v->next = NULL;
     v->prev = last_playing;
@@ -496,6 +499,7 @@ void voice_start(struct voice *v, struct sound *owner, const struct tone *tone)
 
 void voice_stop(struct voice *v)
 {
+    v->in_release = true;
     voice_queue_key_off(v);
     leave_owner(v);
 }

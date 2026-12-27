@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Loading banks from the disc and from files. */
+ * Loading banks and sequences from the disc and from files. */
 #include "load.h"
 
 #include "error.h"
@@ -130,11 +130,37 @@ static bool source_read_file(const struct source *from, u32 offset, u32 size, vo
     return false;
 }
 
-/* Banks */
+/* Sequences */
 
 struct file_part {
     u32 offset, size;
 };
+
+static struct music_block *load_music(const struct source *from, u32 offset)
+{
+    struct {
+        u32 kind, count;
+        struct file_part data;
+    } head;
+    struct music_block *music;
+
+    if (!from->read(from, offset, sizeof head, &head))
+        return NULL;
+    music = memory_alloc(head.data.size, MEMORY_MUSIC, NULL);
+    if (!music) {
+        load_error = LOAD_NO_MEMORY;
+        report_error_with(ERR_NO_MUSIC_MEMORY, head.data.size, 0, 0, 0);
+        return NULL;
+    }
+    if (!from->read(from, offset + head.data.offset, head.data.size, music)) {
+        memory_free(music);
+        return NULL;
+    }
+    music_prepare(music);
+    return music;
+}
+
+/* Banks */
 
 enum { PART_BANK, PART_SAMPLES, PART_MUSIC, PARTS };
 struct container {
@@ -219,11 +245,16 @@ static struct bank *load_body(const struct source *from, const struct container 
                               u32 buffer_size)
 {
     const struct file_part *body = &c->parts[PART_BANK], *samples = &c->parts[PART_SAMPLES];
-    struct bank *bank = (struct bank *)memory;
+    bool has_music = c->count == PARTS;
+    struct bank *bank = (struct bank *)(memory + (has_music ? sizeof(struct music_block *) : 0));
 
     if (!from->read(from, body->offset, body->size, bank)) {
         report_error(ERR_BANK_BODY_NOT_READ);
         return NULL;
+    }
+    if (has_music) {
+        bank->flags |= BANK_HAS_MUSIC;
+        *music_of_bank(bank) = NULL;
     }
     if (samples->size == 0) {
         *sample_place(bank).size = 0;
@@ -253,7 +284,8 @@ static struct bank *load_bank(const struct source *from)
         report_error(ERR_NOT_A_BANK);
         return NULL;
     }
-    memory = memory_alloc(c.parts[PART_BANK].size, MEMORY_BANK, NULL);
+    memory = memory_alloc(c.parts[PART_BANK].size + (c.count >= PARTS ? sizeof(struct music_block *) : 0),
+                          MEMORY_BANK, NULL);
     if (!memory) {
         load_error = LOAD_NO_MEMORY;
         report_error_with(ERR_NO_BANK_MEMORY, c.parts[PART_BANK].size, 0, 0, 0);
@@ -271,6 +303,14 @@ static struct bank *load_bank(const struct source *from)
     memory_free(buffer);
     if (!bank)
         memory_free(memory);
+    if (bank && c.count == PARTS) {
+        *music_of_bank(bank) = load_music(from, c.parts[PART_MUSIC].offset);
+        if (!*music_of_bank(bank)) {
+            report_error(ERR_BANK_MUSIC);
+            snd_unload_bank((s32)bank);
+            return NULL;
+        }
+    }
     return bank;
 }
 
@@ -282,6 +322,16 @@ static s32 load_bank_alone(const struct source *from)
     bank = load_bank(from);
     SignalSema(load_lock);
     return (s32)bank;
+}
+
+static s32 load_music_alone(const struct source *from)
+{
+    struct music_block *music;
+
+    WaitSema(load_lock);
+    music = load_music(from, 0);
+    SignalSema(load_lock);
+    return (s32)music;
 }
 
 /* Commands */
@@ -305,4 +355,23 @@ s32 snd_load_bank_file(const char *name, s32 offset)
     bank = load_bank_alone(&from);
     close(file);
     return bank;
+}
+
+s32 snd_load_music_disc(u32 sector, s32 offset)
+{
+    const struct source from = {source_read_disc, sector, offset};
+    return load_music_alone(&from);
+}
+
+s32 snd_load_music_file(const char *name, s32 offset)
+{
+    int file = open(name, O_RDONLY);
+    const struct source from = {source_read_file, file, offset};
+    s32 music;
+
+    if (file < 0)
+        return 0;
+    music = load_music_alone(&from);
+    close(file);
+    return music;
 }

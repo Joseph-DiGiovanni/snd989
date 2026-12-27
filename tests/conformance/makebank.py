@@ -145,6 +145,12 @@ def tempo(microseconds): return b"\xff\x51\x03" + microseconds.to_bytes(3, "big"
 def end(): return b"\xff\x2f\x00"
 
 
+def script(*operations):
+    """A script event; operations are bytes or numbers, one after another."""
+    return b"\xf0\x75" + b"".join(bytes([o]) if isinstance(o,
+                                                           int) else bytes(o) for o in operations) + b"\xf7"
+
+
 def pulses(n):
     out = [n & 127]
     while n := n >> 7:

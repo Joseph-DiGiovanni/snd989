@@ -11,6 +11,7 @@ The build described is the one of *Jak and Daxter: The Precursor Legacy*, versio
 | [20-voices.md](20-voices.md) | hardware voices: choice and theft, volume, pan, pitch, envelopes, reverb |
 | [30-sounds.md](30-sounds.md) | sounds and their handles: play, stop, pause, volume channels, markers |
 | [40-banks.md](40-banks.md) | the bank file and loading it |
+| [50-midi.md](50-midi.md) | music: sequences and instruments |
 | [60-blocks.md](60-blocks.md) | sound effects: the grains of a block sound |
 | [70-streams.md](70-streams.md) | streams from the disc |
 

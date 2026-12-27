@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT
  *
- * The banks that are loaded: their lists, and finding sounds in them. */
+ * The banks that are loaded: their lists, the links between them, and finding sounds in them. */
 #include "bank.h"
 
 #include "block_sound.h"
 #include "error.h"
 #include "iop.h"
+#include "load.h"
 #include "memory.h"
+#include "music.h"
 #include "spu_memory.h"
 #include "tick.h"
 #include "tone_sound.h"
@@ -15,6 +17,7 @@ enum { PROGRAM_TONES = 32 };            /* as many as a note looks at */
 
 static struct block_bank *first_block_bank;
 static struct music_bank *first_music_bank;
+static struct music_block *first_music;
 
 static bool is_block_bank(const struct bank *bank) { return bank->tag == TAG_BLOCK_BANK; }
 
@@ -69,11 +72,167 @@ void music_bank_prepare(struct music_bank *bank)
     LIST_APPEND(first_music_bank, bank);
 }
 
+/* The bank of an id, of music first. Sequences can only use one of those. */
+static struct music_bank *bank_of_id(u32 id)
+{
+    struct music_bank *m = first_music_bank;
+
+    while (m && m->head.id != id)
+        m = m->next;
+    return m;
+}
+
+struct music_bank *bank_of_number(s8 number)
+{
+    struct music_bank *m = first_music_bank;
+
+    while (m && m->head.number != number)
+        m = m->next;
+    return m;
+}
+
+static void sequence_block_prepare(struct sequence_block *q)
+{
+    RELOCATE(q->events, q);
+    q->bank = bank_of_id(q->bank_id);
+    if (!q->bank)
+        report_error_with(ERR_MUSIC_BANK_NOT_LOADED, q->bank_id, 0, 0, 0);
+    LIST_APPEND(first_music, &q->head);
+}
+
+void music_prepare(struct music_block *music)
+{
+    if (music->tag == TAG_SEQUENCE)
+        sequence_block_prepare((struct sequence_block *)music);
+    else
+        LIST_APPEND(first_music, music);
+}
+
+/* Links. A record may be one of another bank, which it finds by an id or a number. The file's own values stay
+ * in the record, so that each time is like the first. */
+
+static bool is_music(const struct music_record *r)
+{
+    return r->kind == RECORD_SEQUENCE || r->kind == RECORD_GROUP;
+}
+
+static void copy_linked_record(struct music_record *r, struct music_bank *bank, bool program_only)
+{
+    const struct music_record *from;
+
+    r->program_bank.bank = NULL;        /* it can not be played */
+    if (!bank || r->part < 0 || r->part >= bank->sound_count)
+        return;
+    from = &bank->sounds[r->part];
+    if (is_music(from))
+        return;
+    r->kind = from->kind;
+    r->program = from->program;
+    r->program_bank.bank = from->link_kind < RECORD_LINK ? bank : from->program_bank.bank;
+    if (program_only)
+        return;
+    r->note = from->note;
+    r->fine = from->fine;
+    r->volume = from->volume;
+    r->channel = from->channel;
+    r->pan = from->pan;
+}
+
+static void link_music(struct music_record *r)
+{
+    struct music_block *music = first_music;
+
+    while (music && music->id != r->music_id)
+        music = music->next;
+    r->music = music;
+    if (!music)
+        report_error_with(ERR_MUSIC_NOT_LOADED, r->music_id, 0, 0, 0);
+}
+
+static void link_record(struct music_record *r)
+{
+    if (is_music(r)) {
+        link_music(r);
+        return;
+    }
+    switch (r->link_kind) {
+    case RECORD_LINK:
+    case RECORD_PROGRAM_LINK:
+        copy_linked_record(r, bank_of_id(r->link_id), r->link_kind == RECORD_PROGRAM_LINK);
+        break;
+    case RECORD_LINK_BY_NUMBER:
+    case RECORD_PROGRAM_LINK_BY_NUMBER:
+        copy_linked_record(r, bank_of_number(r->link_id), r->link_kind == RECORD_PROGRAM_LINK_BY_NUMBER);
+        break;
+    case RECORD_OTHER_PROGRAM:
+    case RECORD_OTHER_PROGRAM_2:
+    case RECORD_OTHER_PROGRAM_3:
+        r->kind = r->link_kind - RECORD_OTHER_PROGRAM;
+        r->program_bank.bank = bank_of_number(r->link_id);
+        break;
+    }
+}
+
+void snd_link_banks(void)
+{
+    tick_hold();
+    for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
+        for (s32 i = 0; i < bank->sound_count; i++)
+            link_record(&bank->sounds[i]);
+    tick_release();
+}
+
 /* Unloading */
 
 static struct bank *bank_of_handle(s32 handle)
 {
     return handle == -1 ? &first_block_bank->head : (struct bank *)handle;
+}
+
+static void unload_music(struct music_block *music)
+{
+    tick_hold();
+    for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
+        for (s32 i = 0; i < bank->sound_count; i++) {
+            struct music_record *r = &bank->sounds[i];
+            if (is_music(r) && r->music == music) {
+                sounds_stop_of_record(r, false);
+                r->music = NULL;
+            }
+        }
+    LIST_REMOVE(first_music, music);
+    tick_release();
+    memory_free(music);
+}
+
+bool music_is_loaded(const struct music_block *music)
+{
+    for (const struct music_block *m = first_music; m; m = m->next)
+        if (m == music)
+            return true;
+    return false;
+}
+
+static bool music_plays(const struct music_block *music)
+{
+    for (const struct music_bank *bank = first_music_bank; bank; bank = bank->next)
+        for (const struct music_record *r = bank->sounds; r < bank->sounds + bank->sound_count; r++)
+            if (is_music(r) && r->music && r->music == music && any_sound_plays_of(r, r + 1))
+                return true;
+    return false;
+}
+
+void snd_unload_music(s32 handle)
+{
+    struct music_block *music = (struct music_block *)handle;
+    enum voice_call call;
+
+    tick_hold();
+    call = music_is_loaded(music) && music_plays(music) ? voices_wait_for_lock() : CALL_GOES_ON;
+    if (call != CALL_REFUSED && music_is_loaded(music))
+        unload_music(music);
+    voices_end_call(call);
+    tick_release();
 }
 
 static void stop_sounds_of_bank(const struct bank *bank, bool silence)
@@ -119,13 +278,16 @@ static void unload_bank(struct bank *bank)
     bool is_block = is_block_bank(bank);
     u32 spu_size = is_block ? b->spu_size : m->spu_size;
 
+    /* The music that came with the bank ends here, too, and has nothing left to fade away with. */
     snd_stop_bank_sounds((s32)bank, true);
     if (is_block)
         LIST_REMOVE(first_block_bank, b);
     else
         LIST_REMOVE(first_music_bank, m);
     snd_spu_free(is_block ? b->spu_address : m->spu_address, spu_size);
-    memory_free(bank);
+    if (bank->flags & BANK_HAS_MUSIC && *music_of_bank(bank))
+        unload_music(*music_of_bank(bank));
+    memory_free(memory_of_bank(bank));
 }
 
 bool bank_is_loaded(s32 handle)
@@ -172,6 +334,8 @@ void banks_unload_all(void)
         unload_bank(&first_music_bank->head);
     while (first_block_bank)
         unload_bank(&first_block_bank->head);
+    while (first_music)
+        unload_music(first_music);
 }
 
 /* Programs */
@@ -226,6 +390,8 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     case RECORD_TONE_EXCLUSIVE:
     case RECORD_TONE_3:
         return tone_sound_play(r->program_bank.bank, r, volume, pan, modifier, bend);
+    case RECORD_SEQUENCE:
+        return sequence_play(r, volume, pan, modifier);
     default:
         return 0;
     }

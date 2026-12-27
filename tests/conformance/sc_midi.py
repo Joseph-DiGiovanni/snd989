@@ -31,6 +31,10 @@ def tempo(delta, value):
     return makebank.pulses(delta) + makebank.tempo(value)
 
 
+def script(*operations, delta=0):
+    return makebank.pulses(delta) + makebank.script(*operations)
+
+
 def end(delta=LONG):
     """The end of the track."""
     return makebank.pulses(delta) + makebank.end()
@@ -122,6 +126,24 @@ def ticks_of(d):
 
 def registers(d, count=6, expected=None):
     return d.check("registers", [d.cmd(0x28, d.h, i) for i in range(count)], expected)
+
+
+@scenario()
+def single_block(d):
+    """Music that is one sequence block and no group."""
+    play(d, bank([on(24) + end(24)], kind=4, times=1, alone=True))
+    d.ticks(20)
+    d.check("key ons", ticks_of(d), [6])
+    playing(d, False)
+
+
+@scenario()
+def single_block_without_room(d):
+    """The events of a sequence without a group may begin at 0x28, where a part has its handle word."""
+    play(d, bank([b"".join(program(1, channel) for channel in range(8)) + on(24) + end(24)], kind=4, times=1, alone=True, begin=0x28))
+    d.ticks(20)
+    d.check("key ons", ticks_of(d), [6])
+    playing(d, False)
 
 
 # ---- filters ----

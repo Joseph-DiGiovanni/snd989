@@ -113,6 +113,18 @@ def sound_memory_by_the_library(d):
     d.check("free after", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x100, 0x200000 - 0x8100))
 
 
+@scenario(iso=True)
+def loads_from_the_disc_by_either_service(d):
+    """And by the library; the sequences of a bank alone, too."""
+    d.start()
+    for load in (lambda n, *w: d.cmd(n, *w), lambda n, *w: d.load(n, *w), lambda n, *w: export(d, {3: 10, 5: 13}[n], *w)):
+        at = load(3, 126459, 0)
+        music = load(5, 126459, 0x863C0)
+        d.check("loaded", (at != 0, music != 0), (True, True))
+        d.cmd(7, music)
+        d.cmd(6, at)
+
+
 def pitches_and_volumes(d, since):
     return [(n, v) for n, v in what(d, since) if n[:3] in ("VOL", "PIT")]
 

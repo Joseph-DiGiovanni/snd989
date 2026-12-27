@@ -4,7 +4,8 @@
 
 #include "iop.h"
 
-enum { STACK_SIZE = 2048 };
+/* The large ones are for threads that run grains. */
+enum { STACK_SIZE = 2048, LARGE_STACK_SIZE = 4096 };
 
 /* Makes a thread and starts it. The result is its number, or negative. */
 int thread_start(void (*entry)(void *arg), int priority, int stack_size);

@@ -309,7 +309,7 @@ static struct block_sound *start_block(struct block_bank *bank, s32 index, const
     while (goes_on && b->countdown == 0 && b->position != NO_POSITION)
         goes_on = run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE;
     if (!goes_on || (b->countdown == 0 && !block_has_voices(b))) {
-        sound_stop(&b->sound, false);
+        sound_stop(&b->sound, false, false);
         if (sound_plays(&b->sound))     /* with its release part */
             sound_enter(&b->sound);
         return NULL;
