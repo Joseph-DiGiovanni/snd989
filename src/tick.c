@@ -4,10 +4,11 @@
  * is done there, in the order of tick_once. */
 #include "tick.h"
 
+#include "error.h"
 #include "interrupts.h"
 #include "module.h"
-#include "snd989.h"
 #include "thread.h"
+#include "voice.h"
 
 u32 tick_count;
 
@@ -39,7 +40,8 @@ static void tick_thread(void *arg)
     for (;;) {
         SleepThread();
         ticks_owed++;
-        if (hold_count <= 0)
+        voices_wake_forgotten();
+        if (hold_count <= 0 && !voices_are_locked())
             for (; ticks_owed > 0; ticks_owed--)
                 tick_once();
     }
@@ -79,4 +81,15 @@ void tick_hold(void)
     int state = interrupts_off();
     hold_count++;
     interrupts_back(state);
+}
+
+void tick_release(void)
+{
+    int state = interrupts_off();
+    bool held = hold_count > 0;
+    if (held)
+        hold_count--;
+    interrupts_back(state);
+    if (!held)
+        report_error(ERR_HOLD_COUNT);
 }

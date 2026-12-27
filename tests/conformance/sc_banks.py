@@ -8,6 +8,10 @@ def load(d, data, link=True):
     return bank
 
 
+def play(d, bank, index=0):
+    return d.cmd(0x11, bank, index, 0x400, 0, 0, 0)
+
+
 def name(folder, title):
     return f"host:{folder}/{title}".encode() + b"\0"
 

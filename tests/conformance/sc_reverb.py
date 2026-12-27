@@ -18,5 +18,13 @@ def what(d, since):
     return [(n, v) for _, n, v in writes(d, since)]
 
 
+def off(core):
+    return [(f"EFFECT_ENABLE[{core}]", 0), (f"EVOLL[{core}]", 0), (f"EVOLR[{core}]", 0)]
+
+
 def effect(core, kind, delay=0, feedback=0):
     return "effect", (core, kind, 0, 0, delay, feedback)
+
+
+def on(core, left=0, right=0):
+    return [(f"EVOLL[{core}]", left), (f"EVOLR[{core}]", right), (f"EFFECT_ENABLE[{core}]", 1)]

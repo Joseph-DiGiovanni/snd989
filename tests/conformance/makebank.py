@@ -39,12 +39,25 @@ def square(period=56, frames=8, amplitude=0x3000, loop=True):
 SAMPLES = [square(), square(frames=20, loop=False)]
 
 
+def tone(sample=0, vol=127, pan=0, prio=64, center=-60, fine=0, bend_down=2, bend_up=2, adsr1=0x00FF,
+         adsr2=0x1FC0, flags=0,
+         low=0, high=127):
+    """The 24 bytes of a tone. The envelope unless given rises at once, stays, and falls in 1/6000 s. A center
+    note below 0 stands for a sample of 48000 Hz, others for one of 44100 Hz."""
+    return struct.pack("<BbbbhbbbbHHHII", prio, vol, center, fine, pan, low, high, bend_down, bend_up, adsr1,
+                       adsr2, flags, sample, sample)
+
+
 # ---- block sounds: a grain is (type, delay, up to 32 bytes) ----
 
 def grain(type, delay=0, *halves):
     """A grain whose arguments are signed 16-bit numbers from +8 on: loops, jumps, registers, random
     choices."""
     return type, delay, struct.pack(f"<{len(halves)}h", *halves)
+
+
+def play(tone_bytes, delay=0):
+    return 1, delay, tone_bytes
 
 
 def oscillator(target, depth, step, shape=1, number=0, other=0, width=1024, flags=0, start=0, delay=0):
@@ -119,4 +132,6 @@ def block_bank(sounds, samples=None, id=0, number=0, flags=4, spu=0x5040, spu_si
     out += records + grains + name_block + b"".join(u.ljust(16, b"\0") for u in user or [])
     return _container(kind, [out + bytes(-len(out) % 4), data])
 def midi_note_off(channel, key, velocity=0): return bytes([0x80 | channel, key, velocity])
+def bend(channel, value): return bytes([0xE0 | channel, value & 127,
+                                        value >> 7])       # 0 to 16383, 8192 the center
 def end(): return b"\xff\x2f\x00"

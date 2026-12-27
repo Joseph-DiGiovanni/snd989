@@ -39,8 +39,125 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x0A | 17 | channel | reply: a channel's volume |
 | 0x0B | 18 | mode | sets the output mode: 0 stereo with inverted rear, 1 mono, 2 plain stereo |
 | 0x0C | 19 | | reply: the output mode |
+| 0x0D | 20 | split | voice ranges for all channels |
+| 0x42 | | core | reply: mask of that core's voices that are not free |
+| | 69 | voice | returns the voice's state (below) |
+| 0x43 | 71 (may wait) | | takes the lock; reply 1, or 0 if it is taken |
+| 0x44 | 72 | channel, priority | reserves a voice; reply 0 to 47, or -1 |
+| 0x45 | 73 | voice | frees a reserved voice |
+| 0x46 | 74 | | releases the lock |
+| 0x4E | 96 | channel, first, last | voice range of a channel |
 
 *cores* is a mask: bit 0 for core 0, bit 1 for core 1. With both, core 0 is served first, completely.
+
+## The voice pool
+
+### States
+
+| State | Meaning |
+|---|---|
+| 0 | free |
+| 1 | playing: keyed on for a tone, or releasing after its key off |
+| 2 | allocated. A tone's voice is in this state only until it is started, under the same lock. Voice 0 stays in it when 0x44 reserves it |
+| 3 | reserved from outside with command 0x44 |
+| 4 | held by a stream |
+
+The driver keeps, for each voice in state 1, its order in a list of playing voices (new ones go to the end),
+and for every voice its owner (a sound), its priority (0 to 127), its volume channel and its start tick. The
+start tick is the number of ticks since start-up ([10-module.md](10-module.md)) at the time it was allocated
+or started.
+
+At start-up all are free, no key-on or key-off is pending and no voice is marked for reverb.
+
+### Voice ranges
+
+Each of the 8 channels 0 to 7 has a first and a last voice; both are included. At start-up all have 0 to 47.
+
+Command 0x4E sets one channel's range. A first voice below 0 becomes 0 and a last voice above 47 becomes 47;
+nothing else is checked. Voices already playing stay where they are. (A channel outside 0 to 7 writes outside
+the table *(read, not run)*; a replacement should ignore it.)
+
+Command 0x0D with a first word of 1 gives channel 1 the voices 0 to 23 and every other channel 24 to 47. With
+any other first word all channels get 0 to 47. Either way ranges set earlier with 0x4E are lost.
+
+Command 0x0D's second word does nothing: `MMIX` of core 1 is neither read nor written, and stays as it was after
+the start, 0xF0C, with the bits 0 and 1 off that would feed core 0's output into core 1's reverb.
+
+### Choosing a voice
+
+Input: a channel and a priority. A channel above 7 counts as 7.
+
+1. The voices of the channel's range are looked at in rising order; the first free one is taken.
+2. If none is free, the candidate is the voice of the range with the lowest priority; among equal priorities
+   the one with the earliest start tick (unsigned comparison); among equal ticks the lowest number. State is
+   not looked at: voices that are already releasing get no preference, and reserved ones (state 3) are
+   candidates too.
+3. The candidate is stolen if its priority is not above the one asked for and is below 126. Otherwise there is
+   no voice and the result is -1.
+
+A voice of equal priority is therefore stolen. Priorities 126 and 127 cannot be stolen by anything. Streams
+ask with 127.
+
+With a range whose first voice is above its last (0x4E allows it), step 1 finds nothing and the first voice
+alone is the candidate, even when it is free.
+
+Stealing tells the owning sound at once that it lost the voice (a sound that loses its last one ends), and
+frees the voice. No key off and no silence are written: the voice is heard on until the new owner's key on
+restarts it. For tones that is the next tick. For a stream or a reserved voice it can be much later, and until
+then the old sample goes on, out of anyone's control. The owner of a stolen reserved voice (state 3) is not
+told.
+
+The voice taken gets state 2, the current tick as its start tick, the priority (its low byte) and the channel.
+
+### Reserving voices from outside
+
+Command 0x44 chooses a voice as above and puts it in state 3, but voice 0 in state 2, which is as good. Nothing
+is written to the chip. The driver never checks whether the voice has ended, and gives it to no one else unless
+it is stolen; a priority of 126 or 127 prevents that. Command 0x45 makes a reserved voice free again, without a
+key off. *Defect:* when 0x44 finds no voice, the state is written in front of the table, and the result is -1
+all the same. A replacement leaves that out.
+
+Command 0x45 looks neither at the voice's state nor at its number. A voice that is no longer reserved, because
+it was stolen or because command 0x18 has freed it, may play for a sound by then: the original frees it all the
+same, the next sound can get it, and both sounds count it as theirs. A replacement should do nothing unless the
+voice is in state 3, or 2 for voice 0, and ignore a number that is not 0 to 47. (The original's use of such a
+number was *read, not run*.) A voice that has been reserved a second time cannot be told from the first time;
+the game has to forget a voice that it lost.
+
+Exports 90 and 91 put a voice (core 0 or 1, bit 0 to 23) into the pending key-on and key-off masks of the next
+tick. Export 90 leaves the voice's reverb mark as it was. Export 91 also withdraws a pending key on.
+
+Export 91 must not be used on a voice of a sound. Such a voice is free as soon as its envelope reads 0 after
+the key off, but the sound is never told: it does not end, still counts the voice as its own, and its later
+volume and pitch changes, pauses and stops hit whatever plays on the voice then. (The original also writes to
+the lowest bytes of the IOP's memory at that point.) A replacement should treat the call as a stop of that
+voice by its sound: the sound is told at once.
+
+Command 0x42 answers with bits 0 to 23, one for each voice of the core that is not in state 0.
+
+### The lock
+
+One lock protects the pool. While it is held, no tick work is done: ticks are counted and all of them are made
+up for, one after another, in the first tick after it is released. The driver takes it for the time of every
+operation on this page that goes through the voices (starting tones, volume and pitch changes of a sound, a
+channel volume 0 to 6, pause, stop).
+
+Command 0x43 tries the lock and does not wait: 1 when it was free, 0 when not. Export 71 takes a word: 0 is
+the same, anything else waits on a semaphore until the lock is free and returns 1. Waiting with interrupts
+disabled reports error 0x4F first; a failed wait reports 0x50 with the kernel's result and takes the lock all
+the same *(the latter read, not run)*.
+
+Release (0x46, export 74) always frees the lock, whoever holds it, and wakes a waiting thread. It may be
+called in an interrupt handler. Called by a thread that has disabled interrupts, it frees the lock but wakes
+nobody, and nothing is reported. A thread that waits then goes on waiting until the lock is next taken and
+released in the normal way, by a command that uses it. A replacement may wake them at the next tick. (Error 0x51 is
+meant for a result of the kernel that is neither "done" nor "already disabled"; it was never seen.)
+
+The lock does not count and does not know its owner. Commands 0x44 and 0x45 do not take it. After a successful
+0x43, any later command that takes the lock itself (starting a sound, 0x09 for channels 0 to 6, and so on)
+waits for ever, because the 0x46 that would release it comes through the same command thread. A replacement
+should let commands of the main processor go on while the lock is held by 0x43: the lock then only holds back
+the ticks.
 
 ## Volume
 

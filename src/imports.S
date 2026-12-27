@@ -32,6 +32,8 @@
         end_library
 
         library "intrman", 0x102
+        function CpuDisableIntr, 8
+        function CpuEnableIntr, 9
         function CpuSuspendIntr, 17
         function CpuResumeIntr, 18
         end_library
@@ -75,6 +77,14 @@
         function USec2SysClock, 39
         end_library
 
+        library "thsemap", 0x101
+        function CreateSema, 4
+        function SignalSema, 6
+        function iSignalSema, 7
+        function WaitSema, 8
+        function PollSema, 9
+        end_library
+
         library "timrman", 0x102
         function AllocHardTimer, 4
         function FreeHardTimer, 6
@@ -87,6 +97,7 @@
         library "libsd", 0x105
         function sceSdInit, 4
         function sceSdSetParam, 5
+        function sceSdGetParam, 6
         function sceSdSetSwitch, 7
         function sceSdSetCoreAttr, 11
         end_library

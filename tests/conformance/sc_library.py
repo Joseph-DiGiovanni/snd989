@@ -7,6 +7,7 @@ import re
 import harness
 
 ERROR = 100                             # the number of the callback that stands for the error handler
+LOCK, UNLOCK, KEY_ON, KEY_OFF = 71, 74, 90, 91
 
 
 # ---- helpers ----
@@ -45,6 +46,139 @@ def caller(d, *calls):
     at = d.sim.alloc(4 * len(code))
     d.sim.write(at, code)
     return at
+
+
+def with_interrupts_off(d, ordinal, argument=0):
+    off, on = (d.sim.function("intrman", n) for n in (8, 9))
+    return caller(d, (off, 0), (d.sim.function("snd989", ordinal), argument, True), (on, 0))
+
+
+def in_an_interrupt(d, address):
+    """Runs a function once, from the handler of a timer, 0.1 ms from now."""
+    timer = d.sim.call("timrman", 4, 1, 32, 1)
+    d.sim.call("timrman", 20, timer, 3686, caller(d, (address, 0)), 0)
+    d.sim.call("timrman", 22, timer, 1, 0, 1)
+    d.sim.call("timrman", 23, timer)
+    d.run(0.001)
+    d.sim.call("timrman", 24, timer)
+    d.sim.call("timrman", 6, timer)
+
+
+def wait_for_lock(d):
+    return d.sim.start_call(d.sim.function("snd989", LOCK), 1)
+
+
+def returned(d, thread):
+    """The result of a call in another thread, or None while it waits."""
+    try:
+        return d.sim.finish_call(thread, timeout=0.0005)
+    except TimeoutError:
+        return None
+
+
+# ---- the voice lock between threads ----
+
+@scenario()
+def a_thread_waits_for_the_lock(d):
+    d.start()
+    catch_errors(d)
+    d.check("taken", d.cmd(0x43), 1)
+    before = d.cmd(0x41)
+    thread = wait_for_lock(d)
+    d.ticks(3)
+    d.check("waits", returned(d, thread))
+    d.cmd(0x46)
+    d.check("has it", returned(d, thread), 1)
+    d.check("nobody else", d.cmd(0x43), 0)
+    d.ticks(3)
+    d.check("no tick under either", d.cmd(0x41) - before, 0)
+    export(d, UNLOCK)
+    d.ticks(1)
+    d.check("ticks made up for", d.cmd(0x41) - before, 7)
+    d.check("free", d.cmd(0x43), 1)
+    d.cmd(0x46)
+    errors(d, "errors", [])
+
+
+@scenario()
+def two_threads_wait_for_the_lock(d):
+    d.start()
+    d.cmd(0x43)
+    threads = [wait_for_lock(d), wait_for_lock(d)]
+    d.run(0.001)
+    for i in range(2):
+        d.cmd(0x46)
+        got = [returned(d, t) if t else None for t in threads]
+        d.check(f"release {i + 1}", got)
+        threads = [None if g is not None else t for t, g in zip(threads, got)]
+        d.check("taken again", d.cmd(0x43), 0)
+    d.cmd(0x46)
+    d.check("free", d.cmd(0x43), 1)
+    d.cmd(0x46)
+
+
+@scenario()
+def releases_do_not_add_up(d):
+    """Releases of a free lock leave nothing behind that a later wait could take for its own."""
+    d.start()
+    for _ in range(3):
+        d.cmd(0x46)
+    d.check("taken", d.cmd(0x43), 1)
+    thread = wait_for_lock(d)
+    d.run(0.001)
+    d.check("waits all the same", returned(d, thread))
+    d.cmd(0x46)
+    d.check("has it", returned(d, thread), 1)
+    d.cmd(0x46)
+
+
+@scenario()
+def an_interrupt_handler_releases_the_lock(d):
+    d.start()
+    catch_errors(d)
+    unlock = d.sim.function("snd989", UNLOCK)
+    d.cmd(0x43)
+    in_an_interrupt(d, unlock)
+    d.check("free", d.cmd(0x43), 1)
+    thread = wait_for_lock(d)
+    d.run(0.001)
+    in_an_interrupt(d, unlock)
+    d.check("a waiting thread has it", returned(d, thread), 1)
+    d.check("nobody else", d.cmd(0x43), 0)
+    d.cmd(0x46)
+    errors(d, "errors", [])
+
+
+@scenario()
+def the_lock_with_interrupts_off(d):
+    """Taking and releasing it when nobody waits."""
+    d.start()
+    catch_errors(d)
+    for wait in 0, 1:
+        d.check("taken", d.sim.call_address(with_interrupts_off(d, LOCK, wait)), 1)
+        d.check("not twice", d.sim.call_address(with_interrupts_off(d, LOCK, 0)), 0)
+        d.sim.call_address(with_interrupts_off(d, UNLOCK))
+        d.check("free", d.cmd(0x43), 1)
+        d.cmd(0x46)
+    errors(d, "errors")
+    d.ticks(2)
+    d.check("ticks go on", d.cmd(0x41) > 0, True)
+
+
+@scenario()
+def waiting_with_interrupts_off(d):
+    """It is reported, and the thread waits like any other."""
+    d.start()
+    catch_errors(d)
+    d.cmd(0x43)
+    thread = d.sim.start_call(with_interrupts_off(d, LOCK, 1))
+    d.check("waits", returned(d, thread))
+    errors(d, "errors", [[0x4F, 0, 0, 0]])
+    d.cmd(0x46)
+    d.check("has it", returned(d, thread), 1)
+    d.check("nobody else", d.cmd(0x43), 0)
+    d.cmd(0x46)
+    d.ticks(2)
 
 
 # ---- other ----

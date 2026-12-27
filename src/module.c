@@ -9,6 +9,7 @@
 #include "spu_memory.h"
 #include "thread.h"
 #include "tick.h"
+#include "voice.h"
 #include "volume.h"
 
 /* The module's name and version, for the linker that makes the IRX of it. */
@@ -93,6 +94,7 @@ s32 snd_start(void)
         return -1;
     spu_memory_reset();
     snd_set_memory_functions(NULL, NULL);
+    voices_reset();
     sceSdInit(0);
     snd_start_ticks();
     snd_set_output_mode(OUTPUT_STEREO);
@@ -105,6 +107,8 @@ s32 snd_stop(void)
 {
     if (!started)
         return 0;
+    if (!voices_lock_ends(false) || !started)       /* another thread has done it meanwhile */
+        return 0;
     tick_hold();
     sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);
     sceSdSetSwitch(SD_KOFF | 1, 0xFFFFFF);
@@ -115,6 +119,7 @@ s32 snd_stop(void)
     }
     snd_set_channel_volume(MASTER_CHANNEL, 0);
     started = false;
+    voices_refuse_waiting();
     return 0;
 }
 

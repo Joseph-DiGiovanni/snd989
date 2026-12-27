@@ -66,6 +66,17 @@ def digital_output_leaves_the_mixer(d):
 
 
 @scenario()
+def first_voice_reserved(d):
+    """Voice 0 is in state 2 when it is reserved, the others in state 3. It is given back like the others."""
+    d.start()
+    d.check("reserved", [d.cmd(0x44, 2, 5) for _ in range(3)], [0, 1, 2])
+    d.check("states", [export(d, 69, n) for n in range(4)], [2, 3, 3, 0])
+    for n in range(3):
+        d.cmd(0x45, n)
+    d.check("free", [export(d, 69, n) for n in range(4)], [0] * 4)
+
+
+@scenario()
 def memory_of_size_0(d):
     """0x47 gives the place that a piece would get, and takes nothing. 0x49 does so for a size of 0 without an error."""
     d.start()

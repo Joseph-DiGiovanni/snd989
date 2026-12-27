@@ -17,15 +17,22 @@ enum snd_command {
     CMD_GET_CHANNEL_VOLUME,
     CMD_SET_OUTPUT_MODE,
     CMD_GET_OUTPUT_MODE,
+    CMD_SPLIT_CORES,
     CMD_ALLOC = 0x39,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
-    CMD_SPU_ALLOC = 0x47,
+    CMD_VOICES_IN_USE,
+    CMD_LOCK_VOICES,
+    CMD_RESERVE_VOICE,
+    CMD_FREE_VOICE,
+    CMD_UNLOCK_VOICES,
+    CMD_SPU_ALLOC,
     CMD_SPU_ALLOC_AT,
     CMD_SPU_FREE,
     CMD_SPU_TOTAL_FREE,
     CMD_SPU_LARGEST_FREE,
-    CMD_BATCH = 0x4D
+    CMD_BATCH = 0x4D,
+    CMD_SET_VOICE_RANGE
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -48,7 +55,8 @@ enum snd_memory {
 /* Errors, in the order of their numbers */
 enum snd_error {
     ERR_NO_COMMAND_BUFFER = 0x05, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_NO_SPU_MEMORY = 0x20,
-    ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_CHANNEL_NOT_SETTABLE = 0x53
+    ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT,
+    ERR_LOCK_INTERRUPTS = 0x4F, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_CHANNEL_NOT_SETTABLE = 0x53
 };
 
 /* The library's functions, by number */
@@ -62,12 +70,19 @@ void snd_set_channel_volume(s32 channel, s32 volume);
 s32 snd_get_channel_volume(s32 channel);
 void snd_set_output_mode(s32 mode);
 s32 snd_get_output_mode(void);
+void snd_split_cores(s32 split);                                                                    /* 20 */
+s32 snd_voice_state(s32 voice);
 u32 snd_get_ticks(void);                                                                            /* 70 */
+s32 snd_lock_voices(s32 wait);
+s32 snd_reserve_voice(s32 channel, s32 priority);
+void snd_free_voice(s32 voice);
+void snd_unlock_voices(void);
 u32 snd_spu_alloc(u32 size);                                                                        /* 75 */
 u32 snd_spu_alloc_at(u32 address, u32 size);
 void snd_spu_free(u32 address, u32 size);
 u32 snd_spu_total_free(void);
 u32 snd_spu_largest_free(void);
+void snd_set_voice_range(s32 channel, s32 first, s32 last);
 void snd_set_memory_functions(snd_alloc_function alloc, snd_free_function free);
 void snd_set_error_handler(snd_error_handler handler);                                              /* 100 */
 void snd_print_spu_memory(void);                                                                    /* 104 */

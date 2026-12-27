@@ -7,6 +7,7 @@
 #include "module.h"
 #include "thread.h"
 #include "tick.h"
+#include "voice.h"
 
 /* The arguments have room for 127 commands in one call, and so has the reply for their results, which are
  * between two marks. */
@@ -27,6 +28,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_OUTPUT_MODE: snd_set_output_mode(a[0]); break;
     case CMD_GET_OUTPUT_MODE: *result = snd_get_output_mode(); break;
 
+    case CMD_SPLIT_CORES: snd_split_cores(a[0]); break;
+
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;
     case CMD_SPU_ALLOC: *result = snd_spu_alloc(a[0]); break;
@@ -36,6 +39,12 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SPU_LARGEST_FREE: *result = snd_spu_largest_free(); break;
 
     case CMD_GET_TICKS: *result = snd_get_ticks(); break;
+    case CMD_VOICES_IN_USE: *result = voices_in_use(a[0] & 1); break;
+    case CMD_LOCK_VOICES: *result = snd_lock_voices(false); break;
+    case CMD_RESERVE_VOICE: *result = snd_reserve_voice(a[0], a[1]); break;
+    case CMD_FREE_VOICE: snd_free_voice(a[0]); break;
+    case CMD_UNLOCK_VOICES: snd_unlock_voices(); break;
+    case CMD_SET_VOICE_RANGE: snd_set_voice_range(a[0], a[1], a[2]); break;
     }
 }
 

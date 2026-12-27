@@ -201,15 +201,22 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `0A` | get a volume channel | channel | volume | 20 |
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
 | `0C` | get the output mode | | the mode (s16, sign-extended) | 20 |
+| `0D` | divide the cores between channels | 1 to divide; a second word does nothing | none | 20 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
+| `42` | voices in use on a core | core, 0 or 1 | bit *n* set: voice *n* of the core is not free | 20 |
+| `43` | take the voice lock, without waiting | | 1 if taken, 0 if it was not free | 20 |
+| `44` | take a voice for the game's own use | volume channel; priority | voice 0 to 47, or -1 | 20 |
+| `45` | give such a voice back | voice | none | 20 |
+| `46` | release the voice lock | | none | 20 |
 | `47` | allocate sound chip memory | bytes | address, or 0 | [this](#sound-chip-memory) |
 | `48` | allocate sound chip memory at an address | address; bytes | the address, or 0 | this |
 | `49` | free sound chip memory | address; bytes | none | this |
 | `4A` | free sound chip memory in all | | bytes | this |
 | `4B` | the largest free piece of it | | bytes | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
+| `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
 
 ## Startup: command 0x00
 
@@ -360,12 +367,19 @@ as there unless shown; a function without a result returns nothing useful.
 | 17 | `0A` | 20 |
 | 18 | `0B` | 20 |
 | 19 | `0C` | 20 |
+| 20 | `0D` | 20 |
+| 69 | a voice's state: (voice), 0 for free | 20 |
 | 70 | `41` | this |
+| 71 | take the voice lock: (nonzero to wait for it); 1 or 0 | 20 |
+| 72 | `44` | 20 |
+| 73 | `45` | 20 |
+| 74 | `46` | 20 |
 | 75 | `47` | this |
 | 76 | `48` | this |
 | 77 | `49` | this |
 | 78 | `4A` | this |
 | 79 | `4B` | this |
+| 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 100 | set the [error handler](#errors): (handler, or 0) | this |
 | 104 | print each free piece of sound chip memory: address in both bases and size | this |
@@ -385,6 +399,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `21` | list of free sound chip memory is full; the address is not told | | this |
 | `22` | allocation at an address goes past the free piece | | this |
 | `23` | allocation at an address: not free | | this |
+| `24` | tick released more often than held | | this |
+| `4F` | wait for the voice lock with interrupts off | | 20 |
+| `50` | wait for the voice lock failed | kernel's code | 20 |
+| `51` | voice lock released in an unknown interrupt state | | 20 |
 | `53` | volume channel 7 can not be set | | 20 |
 
 Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not

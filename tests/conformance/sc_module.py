@@ -111,6 +111,19 @@ scenario("do_rpc_2_is_off_too", args=("do_rpc=2",))(no_remote_calls)
 scenario("do_rpc_without_a_number", args=("do_rpc",))(no_remote_calls)
 
 
+# ---- startup and shutdown ----
+
+@scenario()
+def startup(d):
+    d.start()
+    d.check("started", export(d, 6))
+    d.check("volumes", [d.cmd(0x0A, c) for c in range(7)] + [d.cmd(0x0A, 8)])
+    d.check("mode", d.cmd(0x0C))
+    d.check("free voices", [d.cmd(0x42, c) for c in (0, 1)])
+    memory(d, "sound memory")
+    d.ticks(5)
+
+
 @scenario()
 def startup_twice(d):
     d.start()

@@ -11,5 +11,6 @@ extern u32 tick_count;
 
 /* While it is held the tick does nothing; what it owes is made up for when it is let go. */
 void tick_hold(void);
+void tick_release(void);
 
 #endif

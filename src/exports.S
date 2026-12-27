@@ -29,7 +29,7 @@ exports:
         .word   snd_get_channel_volume
         .word   snd_set_output_mode
         .word   snd_get_output_mode
-        .word   nothing                         /* 20 */
+        .word   snd_split_cores                 /* 20 */
         .word   nothing
         .word   nothing
         .word   nothing
@@ -78,12 +78,12 @@ exports:
         .word   nothing
         .word   nothing
         .word   nothing
-        .word   nothing
+        .word   snd_voice_state
         .word   snd_get_ticks                   /* 70 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_lock_voices
+        .word   snd_reserve_voice
+        .word   snd_free_voice
+        .word   snd_unlock_voices
         .word   snd_spu_alloc                   /* 75 */
         .word   snd_spu_alloc_at
         .word   snd_spu_free
@@ -105,7 +105,7 @@ exports:
         .word   nothing
         .word   nothing
         .word   nothing                         /* 95 */
-        .word   nothing
+        .word   snd_set_voice_range
         .word   snd_set_memory_functions
         .word   nothing
         .word   nothing

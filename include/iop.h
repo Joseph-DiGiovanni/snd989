@@ -13,6 +13,9 @@ void *AllocSysMemory(int mode, int size, void *at);
 int FreeSysMemory(void *memory);
 
 /* intrman; CpuSuspendIntr returns an error, and does its work, when interrupts are off already */
+enum { KE_CPUDI = -102 };
+int CpuDisableIntr(void);
+int CpuEnableIntr(void);
 int CpuSuspendIntr(int *state);
 int CpuResumeIntr(int state);
 
@@ -76,6 +79,18 @@ int iWakeupThread(int thread);
 int DelayThread(int microseconds);
 void USec2SysClock(u32 microseconds, struct sys_clock *clock);
 
+/* thsemap */
+enum { SA_THPRI = 1 };           /* the most urgent thread goes first, not the first that came */
+struct sema_param {
+    u32 attr, option;
+    int initial, max;
+};
+int CreateSema(struct sema_param *param);
+int SignalSema(int sema);
+int iSignalSema(int sema);
+int WaitSema(int sema);
+int PollSema(int sema);
+
 /* timrman */
 enum { TC_SYSCLOCK = 1 };
 int AllocHardTimer(int source, int bits, int prescale);
@@ -97,6 +112,7 @@ enum {
 enum { SD_CORE_EFFECT_ENABLE = 2, SD_CORE_SPDIF_MODE = 10 };
 int sceSdInit(int flag);
 void sceSdSetParam(u16 entry, u16 value);
+u16 sceSdGetParam(u16 entry);
 void sceSdSetSwitch(u16 entry, u32 value);
 void sceSdSetCoreAttr(u16 entry, u16 value);
 

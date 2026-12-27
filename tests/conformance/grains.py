@@ -5,12 +5,22 @@ A sound is sound([grain, ...], volume=..., ...); a grain takes its delay as the 
 import struct
 
 import makebank
+
+LOOPED, ONE_SHOT, SHORT = 0, 1, 2       # the samples of every bank: endless, 0.6 s and 23 ms at 48000 Hz
 SAMPLES = [makebank.square(), makebank.square(frames=1030, loop=False), makebank.square(frames=40, loop=False)]
+ALWAYS = 30000                          # a delay longer than any scenario
 
 
 def grain(kind, *shorts, delay=0, data=None):
     """A grain with up to three 16-bit arguments, or with the bytes of its arguments."""
     return kind, delay, struct.pack(f"<{len(shorts)}h", *shorts) if data is None else data
+
+
+def tone(sample=LOOPED, volume=127, pan=0, priority=64, center=-60, fine=0, down=2, up=2, adsr1=0x00FF, adsr2=0x1FC6, flags=0, delay=0):
+    return grain(1, delay=delay, data=makebank.tone(sample, volume, pan, priority, center, fine, down, up, adsr1, adsr2, flags))
+
+
+def wait(ticks=ALWAYS): return grain(0x14, delay=ticks)
 def loop_start(delay=0): return grain(0x15, delay=delay)
 def end(delay=0): return grain(0x18, delay=delay)
 def mark(number, delay=0): return grain(0x23, number, delay=delay)
@@ -23,3 +33,10 @@ def sound(grains, volume=127, channel=0, pan=0, flags=0):
 def bank(*sounds, number=0, names=None):
     """The bytes of a block bank with these sounds, for d.bank; names is a list of (name, index)."""
     return makebank.block_bank(sounds, SAMPLES, number=number, names=names)
+
+
+def play(d, handle, index, volume=0x400, pan=0, pitch=0, bend=0):
+    """Starts a sound of a bank; its handle, which is also checked for being one."""
+    h = d.cmd(0x11, handle, index, volume, pan, pitch, bend)
+    d.check(f"start {index}", h != 0)
+    return h
