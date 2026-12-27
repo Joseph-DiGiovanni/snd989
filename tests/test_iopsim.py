@@ -8,8 +8,10 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "tools", "iopsim"))
+sys.path[:0] = [os.path.join(HERE, "..", "tools", "iopsim"), os.path.join(HERE, "conformance")]
 from iopsim import Sim, SimFault, compare_traces, core_entry, voice_entry, without_repeats  # noqa: E402
+import harness  # noqa: E402
+import makebank  # noqa: E402
 
 ZERO, V0, A0, A1, A2, A3, T0, T1, T2, S0, S1, SP, RA = 0, 2, 4, 5, 6, 7, 8, 9, 10, 16, 17, 29, 31
 
@@ -571,6 +573,43 @@ class Traces(unittest.TestCase):
     def test_repeats(self):
         trace = self.trace(("PITCH", 5, 7), ("PITCH", 5, 7), ("PITCH", 5, 8), ("PITCH", 5, 7))
         self.assertEqual([r.value for r in without_repeats(trace)], [7, 8, 7])
+
+
+class Conformance(unittest.TestCase):
+    def result(self, *writes, checks=()):
+        s = Sim()
+        for name, voice, value in writes:
+            s.call("libsd", 5, voice_entry(name, voice), value)
+        return harness.Run([harness.Check(0, *c) for c in checks], [], s.trace(), None, 0)
+
+    def test_differences_are_seen(self):
+        a = self.result(("VOLL", 0, 1), ("PITCH", 3, 2), checks=[("sound", "#1"), ("free", 5)])
+        self.assertEqual(harness.compare(a, a), [])
+        self.assertEqual(harness.compare(a, self.result(("PITCH", 3, 2), ("VOLL", 0, 1),
+                                                        checks=[("sound", "#1"), ("free", 5)])), [])
+        for b in (self.result(("VOLL", 0, 1), ("PITCH", 3, 3), checks=[("sound", "#1"), ("free", 5)]),
+                  self.result(("VOLL", 0, 1), checks=[("sound", "#1"), ("free", 5)]),
+                  self.result(("VOLL", 0, 1), ("PITCH", 3, 2), checks=[("sound", "#1"), ("free", 6)]),
+                  self.result(("VOLL", 0, 1), ("PITCH", 3, 2), checks=[("sound", "#1")])):
+            for exact in False, True:
+                self.assertNotEqual(harness.compare(a, b, exact), [])
+                self.assertNotEqual(harness.compare(b, a, exact), [])
+
+    def test_adpcm(self):
+        wave = [0x3000, -0x3000] * 28 + [i * 100 for i in range(28)]
+        s = Sim(audio=True)
+        s.write(0x10000, makebank.adpcm(wave), s.spu)
+        for name, value in (("VOLL", 0x3FFF), ("PITCH", 0x1000), ("ADSR1", 0x000F), ("ADSR2", 0x1FC0)):
+            s.call("libsd", 5, voice_entry(name, 0), value)
+        for core in 0, 1:
+            s.call("libsd", 5, core_entry("MVOLL", core), 0x3FFF)
+        s.call("libsd", 9, voice_entry("SSA", 0), 0x10000)
+        s.clear_audio()
+        s.call("libsd", 7, core_entry("KON", 0), 1)
+        s.run(0.01)
+        out = struct.unpack(f"<{len(s.audio()) // 2}h", s.audio())[1 + 2 * 28 - 1::2]
+        for i in range(28, 83):         # past the attack
+            self.assertAlmostEqual(out[i + 1 - 28], wave[i], delta=260)     # half a step of the ramp
 
 
 if __name__ == "__main__":
