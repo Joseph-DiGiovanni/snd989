@@ -13,6 +13,103 @@ exports:
         .word   nothing
         .word   nothing
         .word   nothing
+        .word   snd_start
+        .word   snd_stop                        /* 5 */
+        .word   snd_has_started
+        .word   snd_start_ticks
+        .word   snd_stop_ticks
+        .word   nothing
+        .word   nothing                         /* 10 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 15 */
+        .word   snd_set_channel_volume
+        .word   snd_get_channel_volume
+        .word   snd_set_output_mode
+        .word   snd_get_output_mode
+        .word   nothing                         /* 20 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 25 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 30 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 35 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 40 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 45 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 50 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 55 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 60 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 65 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   snd_get_ticks                   /* 70 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 75 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 80 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 85 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 90 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing                         /* 95 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   snd_set_error_handler           /* 100 */
         .word   0
 
         .set    noreorder

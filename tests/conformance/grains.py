@@ -13,6 +13,7 @@ def grain(kind, *shorts, delay=0, data=None):
     return kind, delay, struct.pack(f"<{len(shorts)}h", *shorts) if data is None else data
 def loop_start(delay=0): return grain(0x15, delay=delay)
 def end(delay=0): return grain(0x18, delay=delay)
+def mark(number, delay=0): return grain(0x23, number, delay=delay)
 
 
 def sound(grains, volume=127, channel=0, pan=0, flags=0):

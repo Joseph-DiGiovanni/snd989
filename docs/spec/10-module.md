@@ -1,5 +1,10 @@
 # The module: loading, threads, ticks, memory, remote calls
 
+This page is confirmed by running the original, except statements marked *(read, not run)* and what the
+tables of commands, exports and errors say of functions described on other pages: for that, those pages
+count. The checks are in
+`tests/conformance/sc_module.py` and `sc_library.py`.
+
 Words used here: the *main processor* (EE) runs the game and the *IOP* runs this module. A *command* is one
 of the numbered remote calls. A *voice* is one of the sound chip's 48, numbered 0 to 47 (core = voice / 24).
 A *volume channel* is one of the groups whose volume a game sets as a whole. SPU register and switch names
@@ -34,6 +39,23 @@ It needs these libraries, and the versions it asks for are:
 
 It never initializes the disc drive (no sceCdInit): the game has done that.
 
+## Arguments
+
+The game passes arguments with the module load as usual (separate strings; the first string, the module's
+path, is skipped). Each is compared by its beginning only, with case, against these, in this order:
+
+| Argument begins with | Meaning | Default |
+|---|---|---|
+| `tick_priority` | priority of the tick thread | 9 |
+| `rpc_priority` | priority *p* of the command thread; the bank load thread gets *p* + 1 | 58 (`0x3A`) |
+| `stream_priority` | priority *s* of the first streaming thread; the others get *s* + 1 to *s* + 3 | 60 (`0x3C`) |
+| `do_rpc` | whether the module serves remote calls: a value of exactly 1 is yes, any other no | 1 |
+
+The value is found by skipping characters after the name up to the first `-` or decimal digit, then reading
+a decimal number with strtol. So `tick_priority=9`, `tick_priority 9` and `tick_priority9` are the same, the
+`=` is not required, and an argument without a number gives 0. Values are not checked. An argument that
+begins with none of the names reports error `0x07` with the string's address and is ignored.
+
 ## Loading
 
 In order, at load:
@@ -57,6 +79,191 @@ is command `0x00`'s work.
 run)*, and after a failed allocation of step 6 the library stays registered although the module asks to be
 unloaded. A replacement gives back what it has taken and enables interrupts.
 
+## Threads
+
+| Thread | Priority (default) | Lives | Work |
+|---|---|---|---|
+| tick | `tick_priority` (9) | from startup to shutdown | [the tick](#the-tick) |
+| commands | *p* (58) | from load | service `0x123456` |
+| bank loads | *p* + 1 (59) | from load | service `0x123457` |
+| transfer done | *s* + 1 (61) | same | streams: after a transfer |
+| disc queue | *s* + 2 (62) | same | streams: starts disc reads |
+| disc done | *s* + 3 (63) | same | streams: after a disc read |
+
+Smaller numbers run first. Each has a stack of 2048 bytes. The order of the priorities matters: the tick
+interrupts a command at any point, so commands hold the tick off while they change shared state (next
+section), and a command that waits in a loop without sleeping keeps bank loads and streaming threads from
+running, but not the tick nor interrupts.
+
+## The tick
+
+### Rate
+
+A hardware timer runs from startup to shutdown: AllocHardTimer(source 1 = system clock, 32 bits, prescale
+1), whichever such timer the kernel gives. Its compare value is the kernel's clock count for 1,000,000
+microseconds (USec2SysClock) divided by 240, dropping the remainder; at the IOP's 36.864 MHz that is 153,600
+cycles, so a tick is 1/240 s and exactly 200 samples at 48 kHz. The timer interrupt only wakes the tick
+thread (iWakeupThread) and returns the same compare value again. Wakeups count: if the thread is late, it
+runs once for each interrupt it missed.
+
+Where time per tick is needed in microseconds (music tempo), the driver uses 4170, not 4166.67. It comes
+from the integer arithmetic 100,000,000 / (240 × 999 / 10).
+
+### What holds it
+
+Two things make the tick thread do nothing but remember that it owes a tick:
+
+- the *hold count*. Commands and library functions that change or read sounds raise it on entry and lower it
+  before they return, and shutdown raises it for its whole length. A lowering that would take it below zero
+  reports error `0x24` (it can not happen: at zero nothing is done);
+- the *voice lock*, taken by commands that touch voices, or by the game with command `0x43` until `0x46`
+  ([voices](20-voices.md)).
+
+After every wakeup, held or not, the thread signals a semaphore of its own (at most 1); command `0x34`
+counts waits on it as ticks.
+
+### One run
+
+When the thread wakes and nothing holds it, it does this, in order:
+
+1. The ticks owed go up by one, so they are the held ones plus this one.
+2. **Ended voices.** For each voice in use by a sound, in the order they were put in use (the list of
+   [voices](20-voices.md)), except those with a key-on still waiting: ENVX is read. Zero after a key-off
+   means the voice has ended and its owner is told. Zero without a key-off counts down from 4, and the
+   fourth reading of zero in a row queues a key-off. A nonzero reading sets the count back to 4.
+
+A disc read is not watched: it takes as long as the drive needs. A replacement may do the same, or break a read
+off after some seconds.
+
+So a voice that a command starts sounds from the next tick on, never at once, and a key-off and a key-on
+queued in the same tick are written in that order in the same run. If a command holds the tick over an
+interrupt, that tick is not lost but runs together with the next: the steps of 3 twice, back to back, with
+step 2 done once.
+
+## Remote calls
+
+Two services are registered, each with a thread of its own. Each runs one call at a time, start to end; a
+command that waits keeps later commands waiting. The two services do not wait for each other.
+
+### Commands: service 0x123456
+
+The function number of the call is the command, `0x00` to `0x52`. The bytes sent are its argument words, 32-bit
+little-endian, as in the [table](#the-commands); the call's size is not looked at. At most 4096 bytes may be
+sent. Neither the size nor the function number is checked: a number above `0x52` calls whatever lies behind the
+table and crashes the driver. A replacement does nothing for it, and the result is left alone.
+
+The reply is an array of words that the caller takes as much of as it wants:
+
+| Word | Value |
+|---|---|
+| 0 | `0xFFFFFFFF`, always |
+| 1 | the command's result |
+| 2 | `0xFFFFFFFF` |
+
+Games clear words 0 and 2 on their side and wait to see both set. A command that has no result leaves word 1
+as it was, that is, with a result of some earlier call: the reply buffer is one for all calls and is never
+cleared.
+
+### Many commands in one call: command 0x4D
+
+The argument is a count *n*, one word, and then *n* records of 32 bytes each:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 28 bytes | the command's arguments, from its first word on; the rest is not looked at |
+| 28 | s32 | the command |
+
+A command with more than seven words, or a file name of more than 23 characters, does not fit. They are run in
+order, in the command thread. The reply is sent when all have run:
+
+| Word | Value |
+|---|---|
+| 0 | `0xFFFFFFFF` |
+| 1 to *n* | the result of each command; unchanged for those without a result |
+| *n* + 1 | `0xFFFFFFFF` |
+
+With *n* of 0 or less, words 0 and 1 are `0xFFFFFFFF`. A call of 4096 bytes holds 127 commands, but the reply
+buffer only 38 results. *Defect:* the results of longer batches are written behind the buffer, into other memory.
+A replacement has room for 127. A `0x4D` in a batch with a count of 0 does nothing and takes no place among the
+results; what a replacement does with another count there is free.
+
+### The commands
+
+Arguments are one word each unless a type says otherwise. `s16` is the low half of its word, sign-extended
+(the high half is ignored); everything else is passed on as it is. A *handle* is what a started sound
+returned; volumes are 1/1024ths, pans degrees, times ticks, unless the page says otherwise. "none" means
+that the reply word is left alone. **W** marks commands that may keep the command thread waiting.
+
+| No. | What it does | Arguments | Result | Page |
+|---|---|---|---|---|
+| `01` | [shutdown](#shutdown-command-0x01) **W** | | none | this |
+| `09` | set a volume channel | channel; volume | none | [20](20-voices.md) |
+| `0A` | get a volume channel | channel | volume | 20 |
+| `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
+| `0C` | get the output mode | | the mode (s16, sign-extended) | 20 |
+| `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
+| `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
+
+## Startup: command 0x00
+
+If the driver has already started, nothing happens (the exported function returns -1). Otherwise, in this order:
+
+2. sceSdInit(0). Then EnableIntr is called for the interrupts `0x24`, `0x28` (the two transfer channels of the
+   sound chip) and 9 (the sound chip), in this order. libsd has them enabled already, as far as is known, so
+   nothing follows from it; a replacement may call it or not.
+3. The tick timer and thread start.
+4. The output mode is stereo (0).
+5. These writes, in this order:
+
+   | Register | Value |
+   |---|---|
+   | MMIX[0] | `0x0F00` (voices, dry and wet) |
+   | MMIX[1] | `0x0F0C` (voices, dry and wet, and core 0's sound) |
+   | MVOLL[0], MVOLR[0] | `0x3FFF` |
+   | EVOLL[0], EVOLR[0], EVOLL[1], EVOLR[1] | 0 |
+   | AVOLL[1], AVOLR[1] | `0x7FFF` |
+   | core attribute SPDIF mode | 0 |
+   | core attribute effect enable, core 0 (not core 1) | 0 |
+
+6. Volume channels 0 to 6 and then 8, the master, are set to 1024. The master writes MVOLL[1] and MVOLR[1] =
+   `0x3FFF`; the others write nothing, for no voice plays.
+
+The voices' dry switches (VMIXL, VMIXR) are left as sceSdInit makes them. Kept from before a shutdown: the
+error handler, the extensions, the pan table, the global register and the tick counter.
+
+The result of the exported function is 0. The command has no result.
+
+*Defect:* memory set aside for reverb with command `0x51` stays recorded over a shutdown, though the new
+list of free memory no longer knows it, so that a reverb area then lies in memory that is given out to
+others too. A replacement forgets it at shutdown.
+
+## Shutdown: command 0x01
+
+In this order:
+
+1. The tick is held until the end.
+3. The voice lock's semaphore is deleted.
+5. KOFF[0] and KOFF[1] are written with `0xFFFFFF`.
+6. The tick thread is ended, and the timer is stopped and given back. The driver waits for the timer's end in a
+   loop without sleeping, which takes a tick at most.
+7. VMIXL[0], VMIXR[0], VMIXL[1], VMIXR[1] are written with 0, in this order.
+8. The master volume is set to 0: MVOLL[1], MVOLR[1].
+9. It waits until both transfer channels are free.
+
+Nothing is written for the reverb, and the ring is not closed.
+
+The driver can then be started again. The remote services, the threads that serve them and the exported
+library stay.
+
+*Defects:* a shutdown when the driver has not started, or a second one, is not refused and waits forever in
+step 6, for no timer runs. Since the tick is held from step 1 on, streams that still play can not end, and
+step 4 gives up on them only after 3 rounds of 480 ticks, about 6 seconds. A reverb type set less than 10 ticks
+before the shutdown keeps its transfer channel, because only the tick gives it back, and step 9 then waits
+forever; so does a bank whose samples are still being sent, and an open ring, which keeps its channel. A game
+should send `0x34`, wait, and then `0x01`. A replacement ends the streams at once, closes the ring, gives
+reverb's channel back itself, waits for a transfer only until it is over, and returns at once if it has not
+started.
+
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -66,3 +273,30 @@ as there unless shown; a function without a result returns nothing useful.
 |---|---|---|
 | 0 | register the library; 0, or 1 if it fails; does nothing the second time | this |
 | 1, 2, 3 | nothing | |
+| 4 | startup(); 0, or -1 if already started | this |
+| 5 | shutdown(); 0 | this |
+| 6 | has it started? 1 or 0 | this |
+| 7 | start the tick timer and thread; 0 (part of 4) | this |
+| 8 | stop them (part of 5) | this |
+| 16 | `09` | 20 |
+| 17 | `0A` | 20 |
+| 18 | `0B` | 20 |
+| 19 | `0C` | 20 |
+| 70 | `41` | this |
+| 100 | set the [error handler](#errors): (handler, or 0) | this |
+
+## Errors
+
+The driver reports errors with a code and four numbers. Without a handler it prints one line: its name, the
+code in decimal, and the four numbers as unsigned decimals. With a handler (export 100) it prints nothing
+and calls `void handler(int code, u32 a, u32 b, u32 c, u32 d)`, in whatever thread the error occurred. The
+numbers not listed here are 0. Reporting an error changes nothing else; the page shown says what follows.
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `05`, `06` | no memory for the command buffer; for the reply buffer | | this |
+| `07` | unknown argument at load | address of the string | this |
+| `53` | volume channel 7 can not be set | | 20 |
+
+Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not
+reported.

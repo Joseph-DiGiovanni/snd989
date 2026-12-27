@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * The clock of the driver: a hardware timer wakes a thread 240 times a second, and all that goes on by itself
+ * is done there, in the order of tick_once. */
+#include "tick.h"
+
+#include "interrupts.h"
+#include "module.h"
+#include "snd989.h"
+#include "thread.h"
+
+u32 tick_count;
+
+static int thread, timer;
+static u32 timer_compare;
+static volatile bool stop_timer, timer_stopped;
+static volatile s32 hold_count;
+static u32 ticks_owed;
+
+static u32 timer_interrupt(void *arg)
+{
+    (void)arg;
+    if (stop_timer) {
+        timer_stopped = true;
+        return 0;
+    }
+    iWakeupThread(thread);
+    return timer_compare;
+}
+
+static void tick_once(void)
+{
+    tick_count++;
+}
+
+static void tick_thread(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        SleepThread();
+        ticks_owed++;
+        if (hold_count <= 0)
+            for (; ticks_owed > 0; ticks_owed--)
+                tick_once();
+    }
+}
+
+s32 snd_start_ticks(void)
+{
+    struct sys_clock second;
+
+    USec2SysClock(1000000, &second);
+    timer_compare = second.low / TICKS_PER_SECOND;
+    hold_count = 0;
+    ticks_owed = 0;
+    stop_timer = timer_stopped = false;
+    thread = thread_start(tick_thread, module_options.tick_priority, STACK_SIZE);
+    timer = AllocHardTimer(TC_SYSCLOCK, 32, 1);
+    SetTimerHandler(timer, timer_compare, timer_interrupt, NULL);
+    SetupHardTimer(timer, TC_SYSCLOCK, 0, 1);
+    StartHardTimer(timer);
+    return 0;
+}
+
+void snd_stop_ticks(void)
+{
+    stop_timer = true;
+    while (!timer_stopped)
+        wait_a_little();
+    StopHardTimer(timer);
+    FreeHardTimer(timer);
+    thread_end(thread);
+}
+
+u32 snd_get_ticks(void) { return tick_count; }
+
+void tick_hold(void)
+{
+    int state = interrupts_off();
+    hold_count++;
+    interrupts_back(state);
+}

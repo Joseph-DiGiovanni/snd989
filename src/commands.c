@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * The remote calls: a service for the main processor, with a thread of its own. */
+#include "error.h"
+#include "iop.h"
+#include "module.h"
+#include "thread.h"
+#include "tick.h"
+
+/* The arguments have room for 127 commands in one call, and so has the reply for their results, which are
+ * between two marks. */
+enum { ARGUMENT_BYTES = 4096, MOST_IN_A_BATCH = 127, REPLY_WORDS = MOST_IN_A_BATCH + 2 };
+
+static u32 *command_arguments;
+static u32 *reply;
+
+/* Runs one command. A command without a result leaves *result as it is. */
+static void run_command(u32 command, const u32 *a, u32 *result)
+{
+    switch (command) {
+    case CMD_START: snd_start(); break;
+    case CMD_STOP: snd_stop(); break;
+
+    case CMD_SET_CHANNEL_VOLUME: snd_set_channel_volume(a[0], a[1]); break;
+    case CMD_GET_CHANNEL_VOLUME: *result = snd_get_channel_volume(a[0]); break;
+    case CMD_SET_OUTPUT_MODE: snd_set_output_mode(a[0]); break;
+    case CMD_GET_OUTPUT_MODE: *result = snd_get_output_mode(); break;
+
+    case CMD_GET_TICKS: *result = snd_get_ticks(); break;
+    }
+}
+
+/* Many commands in one call: a count, and then records of eight words, seven for the arguments and the last
+ * for the number of the command. A batch in a batch does nothing. */
+static u32 *run_batch(const u32 *a, u32 *result)
+{
+    enum { RECORD_WORDS = 8, NUMBER = 7 };
+    s32 count = min_s32(*a++, MOST_IN_A_BATCH);
+
+    for (; count > 0; count--, a += RECORD_WORDS)
+        if (a[NUMBER] != CMD_BATCH)
+            run_command(a[NUMBER], a, result++);
+    return result;
+}
+
+static void *serve_command(int command, void *arguments, int size)
+{
+    u32 *end = &reply[2];
+
+    (void)size;
+    reply[0] = SND_REPLY_MARK;
+    if (command == CMD_BATCH)
+        end = run_batch(arguments, &reply[1]);
+    else
+        run_command(command, arguments, &reply[1]);
+    *end = SND_REPLY_MARK;
+    return reply;
+}
+
+static void serve(struct rpc_server *server, struct rpc_queue *queue, int service, rpc_function function,
+                  void *buffer)
+{
+    sceSifInitRpc(0);
+    sceSifSetRpcQueue(queue, GetThreadId());
+    sceSifRegisterRpc(server, service, function, buffer, NULL, NULL, queue);
+    sceSifRpcLoop(queue);
+}
+
+static void command_thread(void *arg)
+{
+    static struct rpc_server server;
+    static struct rpc_queue queue;
+
+    (void)arg;
+    serve(&server, &queue, SND_SERVICE_COMMANDS, serve_command, command_arguments);
+}
+
+static void *alloc_buffer(u32 bytes, enum snd_error error)
+{
+    void *buffer = AllocSysMemory(ALLOC_FIRST, bytes, NULL);
+
+    if (!buffer)
+        report_error(error);
+    return buffer;
+}
+
+bool commands_start(void)
+{
+    command_arguments = alloc_buffer(ARGUMENT_BYTES, ERR_NO_COMMAND_BUFFER);
+    if (!command_arguments)
+        return false;
+    reply = alloc_buffer(REPLY_WORDS * sizeof *reply, ERR_NO_REPLY_BUFFER);
+    if (!reply) {
+        FreeSysMemory(command_arguments);
+        return false;
+    }
+    memset(reply, 0, REPLY_WORDS * sizeof *reply);
+    return thread_start(command_thread, module_options.command_priority, STACK_SIZE) > 0;
+}

@@ -12,4 +12,10 @@ typedef unsigned short u16;
 typedef int s32;
 typedef unsigned int u32;
 
+#define COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
+
+static inline s32 min_s32(s32 a, s32 b) { return a < b ? a : b; }
+static inline s32 max_s32(s32 a, s32 b) { return a > b ? a : b; }
+static inline s32 clamp_s32(s32 value, s32 low, s32 high) { return min_s32(max_s32(value, low), high); }
+
 #endif

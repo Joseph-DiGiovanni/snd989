@@ -8,6 +8,7 @@ The build described is the one of *Jak and Daxter: The Precursor Legacy*, versio
 | Page | Contents |
 |---|---|
 | [10-module.md](10-module.md) | loading, arguments, threads, timers, memory, remote calls, exported library, errors |
+| [20-voices.md](20-voices.md) | hardware voices: choice and theft, volume, pan, pitch, envelopes, reverb |
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
 integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0

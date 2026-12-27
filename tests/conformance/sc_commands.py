@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+"""Commands and exports one by one, batches, unloading, music, pauses and shutdowns: 10-module.md, 20-voices.md, 40-banks.md
+and 50-midi.md."""
+import re
+import harness
+from harness import scenario
+from sc_banks import name
+from sc_reverb import mark, what
+
+
+def catch_errors(d):
+    d.sim.call("snd989", 100, d.sim.callback(1))
+    d.seen = 0
+
+
+def errors(d, name, *expected):
+    """The errors since the last call of this, each (code, number, number)."""
+    records = d.sim.trace("callback")
+    d.check(name, [(r.a0, r.a1, r.a2) for r in records[d.seen:] if r.id == 1],
+            [(*e, 0, 0)[:3] if isinstance(e, tuple) else (e, 0, 0) for e in expected])
+    d.seen = len(records)
+
+
+def export(d, ordinal, *arguments):
+    return harness.signed(d.sim.call("snd989", ordinal, *arguments))
+
+
+@scenario(args=("nonsense",))
+def unknown_argument(d):
+    """One that begins with no known name is reported."""
+    d.start()
+    d.check("reported", re.search(r"(cause|error) 7\b", d.sim.printed()) is not None, True)
+
+
+@scenario()
+def batches_of_commands(d):
+    """Each command has 28 bytes of arguments and then its number."""
+    d.start()
+    results = d.batch((9, 3, 0x155), (0x0A, 3), (0x41,), (9, 3, 0x200), (0x0A, 3))
+    d.check("results", (results[1], results[4]), (0x155, 0x200))
+    d.check("tick", results[2] == d.cmd(0x41), True)
+    for count in 1, 2, 38:
+        for i in range(count):
+            d.cmd(9, i % 7, 5 * i)
+        d.check(f"{count}", d.batch(*((0x0A, i % 7) for i in range(count))), [d.cmd(0x0A, i % 7) for i in range(count)])
+    d.check("marks", (d.batch((0x0A, 0)) and d.reply), [-1, 5 * 35, -1])
+
+
+@scenario()
+def digital_output_leaves_the_mixer(d):
+    d.start()
+    for flags in (0, 0), (0, 1), (1, 0), (1, 1), (2, 1):
+        since = mark(d)
+        d.cmd(0x0D, *flags)
+        d.check(f"{flags}", what(d, since), [])
+
+
+@scenario()
+def registers_of_music_are_not_checked(d):
+    """0x29 for no music does nothing, whatever the register, and tells nothing."""
+    d.start()
+    catch_errors(d)
+    for number in 15, 16, -1:
+        d.cmd(0x29, 0, number, 5)
+    errors(d, "no errors")

@@ -26,10 +26,67 @@
         .word   0, 0
         .endm
 
+        library "sysmem", 0x101
+        function AllocSysMemory, 4
+        function FreeSysMemory, 5
+        end_library
+
+        library "intrman", 0x102
+        function CpuSuspendIntr, 17
+        function CpuResumeIntr, 18
+        end_library
+
         library "loadcore", 0x103
         function RegisterLibraryEntries, 6
         end_library
 
+        library "sifman", 0x101
+        function sceSifInit, 5
+        function sceSifCheckInit, 29
+        end_library
+
+        library "sifcmd", 0x101
+        function sceSifSendCmd, 12
+        function sceSifInitRpc, 14
+        function sceSifRegisterRpc, 17
+        function sceSifSetRpcQueue, 19
+        function sceSifRpcLoop, 22
+        end_library
+
         library "stdio", 0x103
         function printf, 4
+        end_library
+
+        library "sysclib", 0x103
+        function memset, 14
+        function strncmp, 29
+        function strtol, 36
+        end_library
+
+        library "thbase", 0x101
+        function CreateThread, 4
+        function DeleteThread, 5
+        function StartThread, 6
+        function TerminateThread, 10
+        function GetThreadId, 20
+        function SleepThread, 24
+        function iWakeupThread, 26
+        function DelayThread, 33
+        function USec2SysClock, 39
+        end_library
+
+        library "timrman", 0x102
+        function AllocHardTimer, 4
+        function FreeHardTimer, 6
+        function SetTimerHandler, 20
+        function SetupHardTimer, 22
+        function StartHardTimer, 23
+        function StopHardTimer, 24
+        end_library
+
+        library "libsd", 0x105
+        function sceSdInit, 4
+        function sceSdSetParam, 5
+        function sceSdSetSwitch, 7
+        function sceSdSetCoreAttr, 11
         end_library

@@ -19,7 +19,7 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := module.c imports.S exports.S
+SOURCES := commands.c error.c module.c thread.c tick.c volume.c imports.S exports.S
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx
