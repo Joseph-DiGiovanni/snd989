@@ -263,6 +263,8 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `34` | stop all streams and wait for their end **W** | | none | 70 |
 | `35` | end streaming, give the disc back **W** | | none | 70 |
 | `36` | are the driver's disc reads over **W** | nonzero to wait for it | 1 if over, 0 if not | 70 |
+| `37` | break off the data read | | sceCdBreak's result without streaming, else 1 | 70 |
+| `38` | read disc sectors to the main processor | sector; count; address there | none | 70 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -367,6 +369,8 @@ should send `0x34`, wait, and then `0x01`. A replacement ends the streams at onc
 reverb's channel back itself, waits for a transfer only until it is over, and returns at once if it has not
 started.
 
+- *Defect:* a data read (`38`) that is under way when streaming is ended with step 4 is lost, and after the next
+  startup no disc read is ever begun again ([70-streams.md](70-streams.md)). A replacement waits for the read.
 - *Defect:* the driver goes on counting the reverb types as set, and their memory as its own, though the next
   startup makes the chip's memory all free. The same type is then not set anew, so that the effect stays off,
   and another type or type 0 frees memory that is free already, which spoils the list. A replacement forgets
@@ -541,6 +545,7 @@ as there unless shown; a function without a result returns nothing useful.
 | 60 | `33` | 70 |
 | 61 | `36` | 70 |
 | 62 | read disc sectors to IOP memory: (sector, count, void *to); 1 if begun, else 0 | 70 |
+| 63 | `38`; 1 if begun, else 0 | 70 |
 | 64 | wait or ask for the end of such a read: (mode as sceCdSync's) | 70 |
 | 65 | `37` | 70 |
 | 66 | the last read's error | 70 |
@@ -612,6 +617,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `2B` | no memory for the stream buffers | bytes of one, number of streams | 70 |
 | `2C` | no sound chip memory for the stream buffers | | 70 |
 | `2D` | no memory for a buffer's record | | 70 |
+| `2E` | no memory for command `38`'s buffer | | 70 |
 | `2F` | stream played before streaming is set up | | 70 |
 | `30` | no free stream record | | 70 |
 | `31` | a stream's voice address can not be read twice the same | | 70 |
@@ -622,9 +628,16 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `36` | a stream's voice changes halves too fast | | 70 |
 | `37` | a stream's voice went back within its half | | 70 |
 | `38` | disc queue: wait failed | kernel's code | 70 |
+| `39` | command `38` before streaming is set up | | 70 |
+| `3A` | command `38` without a buffer for it | | 70 |
+| `3B` | command `38` while a data read is under way | | 70 |
+| `3C` | wait for a data read that another thread already waits for | | 70 |
+| `3D` | a data read could not be started | sceCdGetError or -1, sector, count, address | 70 |
 | `3E` | a stream's read could not be started | the same four, but only the first is right | 70 |
 | `3F` | disc done: wait failed | kernel's code | 70 |
 | `40` | a stream's read failed | sceCdGetError or -1, sector, count, address | 70 |
+| `41` | a data read failed | the same four | 70 |
+| `42` | read data could not be queued for the main processor | | 70 |
 | `45` | not a stream file | sector, byte offset | 70 |
 | `47` | transfer done: wait failed | kernel's code | 70 |
 | `48` | half of a buffer queued for the sound chip before it was read | | 70 |

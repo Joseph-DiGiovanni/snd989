@@ -238,6 +238,7 @@ static void piece_sent(struct transfer *t)
     struct stream_buffer *b = h->buffer;
     bool first_load = !h->in_chip;
 
+    disc_notice_break();
     h->in_chip = true;
     if (h->last)
         b->last_in_chip = true;

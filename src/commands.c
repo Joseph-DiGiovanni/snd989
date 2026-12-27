@@ -90,7 +90,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_RAMP_NOTE: snd_ramp_note(a[0], a[1], a[2], a[3]); break;
     case CMD_RAMP_BEND: snd_ramp_bend(a[0], a[1], a[2], a[3]); break;
 
-    case CMD_START_STREAMING: snd_start_streaming(a[0], a[1], a[2]); break;
+    case CMD_START_STREAMING: snd_start_streaming(a[0], a[1], a[2], a[3]); break;
     case CMD_PLAY_STREAM: *result = play_stream(a); break;
     case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
     case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
@@ -103,6 +103,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_STOP_STREAMS: snd_stop_streams(); break;
     case CMD_END_STREAMING: snd_end_streaming(); break;
     case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
+    case CMD_BREAK_READ: *result = snd_break_read(); break;
+    case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
 
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;

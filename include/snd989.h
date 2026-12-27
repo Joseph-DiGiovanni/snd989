@@ -58,7 +58,9 @@ enum snd_command {
     CMD_STOP_STREAMS,
     CMD_END_STREAMING,
     CMD_DISC_IS_IDLE,
-    CMD_ALLOC = 0x39,
+    CMD_BREAK_READ,
+    CMD_READ_TO_MAIN,
+    CMD_ALLOC,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
     CMD_VOICES_IN_USE,
@@ -127,10 +129,12 @@ enum snd_error {
     ERR_NO_SPU_MEMORY = 0x20, ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT,
     ERR_STREAMING_ALREADY, ERR_NO_TRANSFER_THREAD, ERR_NO_DISC_THREAD, ERR_NO_TRANSFER_DONE_THREAD,
     ERR_NO_DISC_DONE_THREAD, ERR_NO_STREAM_MEMORY, ERR_NO_STREAM_BUFFERS, ERR_NO_STREAM_SPU_MEMORY,
-    ERR_NO_BUFFER_RECORD, ERR_NOT_STREAMING = 0x2F, ERR_NO_STREAM, ERR_STREAM_APART = 0x32, ERR_STREAM_BEHIND,
-    ERR_STREAM_OUTSIDE_AT_START, ERR_STREAM_OUTSIDE, ERR_STREAM_TOO_FAST, ERR_STREAM_GOES_BACK, ERR_DISC_WAIT,
-    ERR_STREAM_READ_NOT_STARTED = 0x3E, ERR_DISC_DONE_WAIT, ERR_STREAM_READ, ERR_NOT_A_STREAM = 0x45,
-    ERR_TRANSFER_WAIT, ERR_TRANSFER_DONE_WAIT, ERR_STREAM_LATE, ERR_HALF_QUEUED_TWICE, ERR_IDLE_NOT_STREAMING,
+    ERR_NO_BUFFER_RECORD, ERR_NO_DATA_BUFFER, ERR_NOT_STREAMING, ERR_NO_STREAM, ERR_STREAM_APART = 0x32,
+    ERR_STREAM_BEHIND, ERR_STREAM_OUTSIDE_AT_START, ERR_STREAM_OUTSIDE, ERR_STREAM_TOO_FAST,
+    ERR_STREAM_GOES_BACK, ERR_DISC_WAIT, ERR_DATA_NOT_STREAMING, ERR_DATA_NO_BUFFER, ERR_DATA_BUSY,
+    ERR_DATA_SECOND_WAIT, ERR_DATA_NOT_STARTED, ERR_STREAM_READ_NOT_STARTED, ERR_DISC_DONE_WAIT,
+    ERR_STREAM_READ, ERR_DATA_READ, ERR_DATA_NOT_SENT, ERR_NOT_A_STREAM = 0x45, ERR_TRANSFER_WAIT,
+    ERR_TRANSFER_DONE_WAIT, ERR_STREAM_LATE, ERR_HALF_QUEUED_TWICE, ERR_IDLE_NOT_STREAMING,
     ERR_BUFFER_GIVEN_TWICE, ERR_NEXT_BUFFER_GIVEN_TWICE, ERR_STREAM_WITHOUT_BUFFERS, ERR_NO_PROGRAM,
     ERR_LOCK_INTERRUPTS, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE, ERR_CHANNEL_NOT_SETTABLE,
     ERR_NOT_A_BANK, ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE
@@ -175,7 +179,7 @@ void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode);              
 void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode);
 void snd_ramp_note(u32 handle, s32 note, s32 ticks, s32 mode);
 void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode);
-void snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin);
+void snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);
 u32 snd_play_stream(u32 sector_1, u32 sector_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
                     u32 behind, u32 flags);
 void snd_pause_stream(u32 handle);                                                                  /* 50 */
@@ -191,6 +195,7 @@ u32 snd_stream_time_left(u32 handle);
 u32 snd_stream_length(u32 handle);                                                                  /* 60 */
 s32 snd_is_disc_idle(s32 wait);
 s32 snd_read_to_iop(u32 sector, u32 count, void *to);
+s32 snd_read_to_main(u32 sector, u32 count, void *to);
 s32 snd_read_sync(s32 mode);
 s32 snd_break_read(void);                                                                           /* 65 */
 s32 snd_read_error(void);

@@ -6,7 +6,7 @@
 
 enum { SECTOR_BYTES = 2048 };
 
-/* A read for a stream. They are done in the order in which they came. */
+/* A read for a stream. They are done in the order in which they came, before all other reads. */
 struct disc_request {
     struct disc_request *next;
     u32 place;                  /* sector */
@@ -22,7 +22,12 @@ void disc_queue_first(struct disc_request *r);
 /* Takes a request back. False when it is not waiting any more. */
 bool disc_cancel(struct disc_request *r);
 
-bool disc_start(int priority, u8 spin);
+/* A stream or a transfer of one has ended: a data read that still waits and is to be broken off ends now. */
+void disc_notice_break(void);
+
+/* Data for the main processor and for banks comes in pieces of so many sectors, between the reads for
+ * streams. `buffer`, which may be NULL, holds a piece on its way to the main processor. */
+bool disc_start(int priority, u32 piece_sectors, u8 spin, void *buffer);
 /* Lets the read that is under way end, and stops the drive. */
 void disc_end(void);
 

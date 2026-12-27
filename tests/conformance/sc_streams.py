@@ -8,6 +8,7 @@ import atexit
 import os
 import struct
 import tempfile
+import zlib
 
 import grains
 import makebank as mb
@@ -17,6 +18,7 @@ CUED, REVERB, LOOP = 1, 2, 4
 H = 4096
 SECTOR = 2048
 HEADER = 48
+EE = 0x400000           # where data reads go in the main processor's memory
 
 
 # ---- the disc ----
@@ -167,6 +169,27 @@ def finish(d, handle, limit=4000):
     d.check("ended", begun(d, handle), -1)
     d.ticks(3)
     voices(d, "voices at the end")
+
+
+def data_sum(d, sectors, at=EE):
+    return zlib.crc32(bytes(d.sim.ee[at:at + sectors * SECTOR]))
+
+
+def read_data(d, first, count, to=EE):
+    d.cmd(0x38, FILES["data"][0] + first, count, to)
+
+
+# ---- setting up ----
+
+@stream_scenario()
+def streams_not_set_up(d):
+    d.start()
+    play(d, "short", what="no stream")
+    d.check("idle", [d.cmd(0x36, 0), d.cmd(0x36, 1)])
+    read_data(d, 0, 1)
+    d.ticks(5)
+    d.cmd(0x34)
+    d.cmd(0x35)
 
 
 @stream_scenario()
@@ -865,11 +888,127 @@ def stream_read_error_in_queue(d):
     finish(d, play(d, "two"))
 
 
+@stream_scenario()
+def data_read_errors(d):
+    """The error reaches the main processor; what came before it was sent."""
+    setup(d)
+    d.sim.cd_fault(FILES["data"][0] + 4, 1, 0x30, 1)
+    read_data(d, 0, 10)
+    d.ticks(100)
+    d.check("sent", data_sum(d, 10))
+    d.sim.cd_fault(FILES["data"][0] + 20, 1, 0x13, 1)
+    read_data(d, 20, 1)
+    d.ticks(100)
+    read_data(d, 20, 1)
+    d.ticks(100)
+    d.check("then right", data_sum(d, 1))
+
+
+# ---- data reads ----
+
+@stream_scenario()
+def data_reads(d):
+    setup(d)
+    for i, count in enumerate((1, 2, 3, 4, 5, 33)):
+        at = EE + i * 0x20000
+        read_data(d, i, count, at)
+        d.check(f"wait for {count}", d.cmd(0x36, 1))
+        d.ticks(2)
+        d.check(f"data of {count}", data_sum(d, count + 2, at))
+    d.check("idle", d.cmd(0x36, 0))
+
+
+@stream_scenario()
+def data_read_large_buffer(d):
+    """The pieces are as long as half a stream buffer."""
+    setup(d, 1, 16 * H)
+    read_data(d, 0, 40)
+    d.check("busy", d.cmd(0x36, 0))
+    d.ticks(200)
+    d.check("data", data_sum(d, 40))
+
+
+@stream_scenario()
+def data_reads_refused(d):
+    setup(d)
+    read_data(d, 0, 0)
+    d.ticks(5)
+    read_data(d, 0, 20)
+    read_data(d, 1, 1, EE + 0x40000)
+    d.ticks(300)
+    d.check("the first", data_sum(d, 20))
+    d.check("not the second", data_sum(d, 1, EE + 0x40000))
+    d.cmd(0x35)
+    set_up(d, "without a buffer", 1, 2 * H, 1, 0)
+    read_data(d, 0, 1)
+    d.ticks(5)
+    finish(d, play(d, "short"))
+
+
+@stream_scenario()
+def data_read_broken_off(d):
+    """The piece under way ends the read, without an error."""
+    setup(d)
+    d.check("nothing to break off", d.cmd(0x37))
+    d.ticks(3)
+    read_data(d, 0, 40)
+    d.ticks(5)
+    d.check("broken off", d.cmd(0x37))
+    d.ticks(60)
+    d.check("what came", data_sum(d, 40))
+    read_data(d, 30, 3)
+    d.ticks(60)
+    d.check("the next is whole", data_sum(d, 3))
+
+
+@stream_scenario()
+def data_reads_beside_a_stream(d):
+    """The stream goes first, and nothing of either is lost."""
+    setup(d)
+    handle = play(d, "long")
+    d.ticks(60)
+    for i in range(6):
+        read_data(d, i * 8, 8, EE + i * 8 * SECTOR)
+        d.ticks(80)
+    d.check("data", data_sum(d, 48))
+    state(d, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def data_read_while_streams_load(d):
+    setup(d, 3)
+    read_data(d, 0, 24)
+    handles = [play(d, "middle"), play(d, "two", "two")]
+    d.ticks(200)
+    d.check("data", data_sum(d, 24))
+    for h in handles:
+        finish(d, h)
+
+
 # ---- exported functions ----
 
 def call(d, number, *arguments):
     value = d.sim.call("snd989", number, *arguments)
     return value - (1 << 32) if value >> 31 else value
+
+
+@stream_scenario()
+def exports_read_to_iop(d):
+    d.start()
+    at = d.sim.alloc(8 * SECTOR)
+    first = FILES["data"][0]
+
+    def sums():
+        return zlib.crc32(d.sim.read(at, 8 * SECTOR))
+    d.check("before set-up", [call(d, 62, first, 3, at), call(d, 64, 0), call(d, 66), sums()])
+    set_up(d, "set up", 1, 2 * H, 1, 1)
+    for count in (1, 2, 5, 8):
+        d.sim.write(at, bytes(8 * SECTOR))
+        d.check(f"read {count}", [call(d, 62, first + count, count, at), call(d, 64, 1), call(d, 62, first, 1, at),
+                                  call(d, 64, 0), call(d, 64, 0x11), call(d, 66), sums()])
+    d.sim.cd_fault(first + 3, 1, 0x30, 1)
+    d.check("error", [call(d, 62, first, 8, at), call(d, 64, 0x10), call(d, 66)])
 
 
 @stream_scenario()
@@ -905,6 +1044,129 @@ def errors(d):
     d.sim.call("snd989", 100, d.sim.callback(1, args=2))
 
 
+def take_drive(d):
+    """Another module, with a thread more urgent than the driver's, sends the drive to stand by twice. The second time it
+    does so when the driver has just waited for the drive, so that the driver's read is refused."""
+    def jal(library, number):
+        return 0x0C000000 | d.sim.function(library, number) >> 2 & 0x3FFFFFF
+    d.check("free", d.cmd(0x36, 1))             # takes the driver's callback off the drive
+    code = [0x27BDFFE8, 0xAFBF0014]             # keeps ra on the stack
+    for _ in range(2):
+        code += [jal("cdvdman", 11), 0x24040010, jal("cdvdman", 5), 0]      # sceCdSync(0x10), sceCdStandby()
+    code += [0x8FBF0014, 0, 0x03E00008, 0x27BD0018]
+    at = d.sim.alloc(4 * len(code))
+    d.sim.write(at, code)
+    d.sim.start_call(at, priority=8)
+
+
+@stream_scenario()
+def drive_refuses_reads(d):
+    """A read that can not even be started: the error is -1 when the drive has none to report."""
+    setup(d)
+    take_drive(d)
+    finish(d, play(d, "middle"))
+    d.ticks(30)
+    take_drive(d)
+    read_data(d, 0, 12)
+    d.ticks(60)
+    d.check("no data", data_sum(d, 12))
+    at = d.sim.alloc(4 * SECTOR)
+    take_drive(d)
+    d.check("for the IOP", [call(d, 62, FILES["data"][0], 4, at), call(d, 64, 0), call(d, 66)], [1, 0, -1])
+    d.ticks(30)
+    read_data(d, 3, 2)
+    d.ticks(60)
+    d.check("then right", data_sum(d, 2))
+    finish(d, play(d, "short"))
+
+
+@stream_scenario(options={"cd_seek": 0.05})
+def waiting_read_broken_off(d):
+    """0x37 for a data read that waits behind a stream's read: it does not wait for the others in the queue. More
+    than the end of the drive's read brings its end."""
+
+    def times(kind, at):
+        return [r.tick for r in d.sim.trace()[at:] if r.kind == kind]
+
+    def data_read(at):
+        read_data(d, 0, 4)
+        d.run(8e-3)
+
+    def ended(at):
+        """The tick in which the state of the read goes out."""
+        for _ in range(300):
+            for r in d.sim.trace()[at:]:
+                if r.kind == "sif_command" and r.command == 0x80000001:
+                    return r.tick
+            d.ticks(1)
+        raise TimeoutError("the read does not end")
+
+    for second in (None, "long2"):
+        setup(d, 5)
+        d.ticks(5)
+        at = len(d.sim.trace())
+        play(d, "long", second)
+        d.ticks(2)
+        data_read(at)
+        d.cmd(0x37)
+        end = ended(at)
+        d.check(f"header, {second}", (end - times("cd_done", at)[0], d.status()[1]), (0, 0))
+        d.check("66", call(d, 66), 0)
+        d.ticks(80)
+        d.cmd(0x34)
+        d.cmd(0x35)
+
+    for what in ("drive", "twice", "start", "stop"):
+        setup(d, 6)
+        first, second = play(d, "long"), play(d, "long2")
+        while begun(d, second) != 1:
+            d.ticks(1)
+        d.ticks(40)
+        reads = len(d.sim.trace("cd_read"))
+        while len(d.sim.trace("cd_read")) == reads:
+            d.run(2e-4)
+        at = len(d.sim.trace())
+        other = first if d.sim.trace("cd_read")[-1].sector >= FILES["long2"][0] else second
+        d.run(4e-3)
+        data_read(at)
+        d.cmd(0x37)
+        if what == "twice":
+            d.run(8e-3)
+            d.cmd(0x37)
+        now = d.sim.tick
+        if what == "start":
+            play(d, "short", what="new")
+        elif what == "stop":
+            d.cmd(0x2F, other)
+            now += 1
+        end = ended(at)
+        early = what in ("start", "stop")
+        d.check(what, end - (now if early else times("cd_done", at)[0]), 0)
+        d.check("error", d.status()[1], 0)
+        d.ticks(60)
+        d.cmd(0x34)
+        d.cmd(0x35)
+        d.ticks(5)
+
+
+@stream_scenario()
+def drive_errors_with_two_users(d):
+    """An error of a data read leaves a stream alone, and the other way round."""
+    setup(d)
+    errors(d)
+    handle = play(d, "long")
+    d.ticks(60)
+    d.sim.cd_fault(FILES["data"][0] + 5, 1, 0x30, 1)
+    read_data(d, 0, 10)
+    d.ticks(80)
+    state(d, handle)
+    d.sim.cd_fault(FILES["long"][0] + 20, 1, 0x30, 1)
+    read_data(d, 0, 40)
+    d.ticks(400)
+    d.check("stream", begun(d, handle), -1)
+    d.check("data", data_sum(d, 40))
+
+
 @stream_scenario()
 def stream_loop_error_at_seam(d):
     """The file's start can not be read again, behind the last piece and as a piece of its own."""
@@ -927,6 +1189,84 @@ def stream_loop_with_a_short_piece(d):
     state(d, handle, place=False)       # the original's position is wrong after such a seam
     d.cmd(0x2F, handle)
     finish(d, handle)
+
+
+@stream_scenario()
+def data_read_two_waiters(d):
+    """One thread waits for the read, a second is sent away."""
+    setup(d)
+    errors(d)
+    at = d.sim.alloc(8 * SECTOR)
+    call(d, 62, FILES["data"][0], 8, at)
+    waiting = d.sim.start_call(d.sim.function("snd989", 64), 0)
+    d.ticks(1)
+    d.check("others", [call(d, 64, how) for how in (0, 1, 0x10, 0x11)])
+    d.check("the first", d.sim.finish_call(waiting))
+    d.check("over", [call(d, 64, 0), call(d, 66)])
+
+
+@stream_scenario()
+def drive_without_streaming(d):
+    """The functions that go straight to the drive."""
+    d.start()
+    errors(d)
+    at = d.sim.alloc(8 * SECTOR)
+    d.check("nothing to break off", d.cmd(0x37))
+    d.check("read", [call(d, 62, FILES["data"][0], 8, at), call(d, 64, 1)])
+    d.check("broken off", d.cmd(0x37))
+    d.check("over", [call(d, 64, 0), call(d, 66)])
+    d.sim.cd_fault(FILES["data"][0], 1, 0x30, 1)
+    d.check("error", [call(d, 62, FILES["data"][0], 1, at), call(d, 64, 0), call(d, 66)])
+
+
+@stream_scenario(options={"cd_seek": 60})
+def streams_all_stopped_with_a_dead_data_read(d):
+    """The streams that wait for the drive end at once."""
+    setup(d, 2)
+    errors(d)
+    read_data(d, 0, 4)
+    d.ticks(2)
+    a = play(d, "long")
+    d.ticks(3)
+    before = d.sim.tick
+    d.cmd(0x34)
+    d.check("ticks", d.sim.tick - before)
+    d.check("gone", begun(d, a), -1)
+    d.check("not idle", d.cmd(0x36, 0))
+
+
+@stream_scenario()
+def streams_without_memory(d):
+    """Setting up fails for want of IOP memory, and gives back what it took."""
+    d.start()
+    set_up(d, "too large", 1, 0x180000, 1, 1)
+    set_up(d, "too many", 100, 0x10000, 1, 1)
+    kept, size = [], 0x100000
+    while size >= 256:
+        try:
+            kept.append(d.sim.alloc(size))
+        except MemoryError:
+            size //= 2
+    set_up(d, "nothing free", 1, 2 * H, 1, 1)
+    for at in kept:
+        d.sim.free(at)
+    for _ in range(3):
+        set_up(d, "enough", 4, 0x10000, 1, 1)
+        d.cmd(0x35)
+    set_up(d, "then right", 1, 2 * H, 1, 1)
+    finish(d, play(d, "short"))
+
+
+@stream_scenario()
+def streams_without_data_buffer(d):
+    """There is room for the streams but not for the buffer of 0x38."""
+    d.start()
+    errors(d)
+    half = 0x90000
+    set_up(d, "no room", 1, 2 * half, 1, 1, wanted=0)
+    set_up(d, "room without it", 1, 2 * half, 1, 0, wanted=1)
+    d.cmd(0x35)
+    d.check("sound memory is back", d.cmd(0x47, 2 * half) > 0)
 
 
 @stream_scenario()
@@ -1030,6 +1370,47 @@ def stream_with_a_slow_drive(d):
     handle = play(d, "long")
     d.run(5)
     d.check("ended", begun(d, handle), -1)
+
+
+# ---- meetings of commands ----
+
+def stopped_while_loading(command, wait):
+    def run(d):
+        """Three streams and a data read are under way; the data read goes on."""
+        setup(d, 4)
+        handles = [play(d, "long"), play(d, "long", "long2"), play(d, "middle", flags=CUED)]
+        read_data(d, 0, 12)
+        d.ticks(wait)
+        d.cmd(command)
+        d.check("all gone", [begun(d, h) for h in handles], [-1, -1, -1])
+        d.ticks(60)
+        d.check("data", data_sum(d, 12))
+        finish(d, play(d, "short"))
+    return run
+
+
+for _command in (0x34, 0x18):
+    for _wait in (0, 3, 14, 25, 40):
+        stream_scenario(name=f"streams stopped by {_command:x} after {_wait}")(stopped_while_loading(_command, _wait))
+
+
+@stream_scenario()
+def drive_speed_stays(d):
+    """Direct reads take the last speed set, also after 0x35 and a shutdown."""
+    d.start()
+    at = d.sim.alloc(2 * SECTOR)
+
+    def read(name):
+        d.check(name, [call(d, 62, FILES["data"][0], 1, at), call(d, 64, 0), call(d, 66)])
+    read("at first")
+    for speed in (3, 0x102):
+        set_up(d, "set up", 1, 2 * H, speed, 1)
+        read("set up")
+        d.cmd(0x35)
+        read("closed")
+    d.cmd(1)
+    d.start()
+    read("after a shutdown")
 
 
 @stream_scenario()
@@ -1156,3 +1537,15 @@ def retail_streams(d):
         state(d, handle, "loaded")
         d.cmd(0x2E, handle)
         finish(d, handle)
+
+
+@scenario(iso=True)
+def retail_stream_and_data(d):
+    setup(d)
+    handle = play(d, RETAIL[1], volume=700, pan=45)
+    for i in range(4):
+        d.cmd(0x38, RETAIL[0] + i * 4, 4, EE + i * 4 * SECTOR)
+        d.ticks(100)
+    d.check("data", data_sum(d, 16))
+    d.cmd(0x34)
+    d.check("stopped", begun(d, handle))

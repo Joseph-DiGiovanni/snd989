@@ -235,6 +235,25 @@ def shutdown_keeps_type_0(d):
         d.cmd(1)
 
 
+SET_REGISTER = 0x80000001
+
+
+@scenario(iso=streams.disc)
+def reads_are_told_by_commands(d):
+    """The error goes to the main processor's software register 9, and after it the state to register 8. The packet's address is not
+    used."""
+    d.start()
+    d.sim.ee[d.packet:d.packet + 32] = b"\xAA" * 32
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    d.check("nothing yet", len(d.sim.trace("sif_command")), 0)
+    d.cmd(0x38, 1100, 4, harness.EE_DATA)
+    d.cmd(0x36, 1)
+    sent = [(r.command, r.size, r.ee, r.more, r.data.hex()) for r in d.sim.trace("sif_command")]
+    d.check("sent", sent, [(SET_REGISTER, 24, 0, 0, "0900000000000000"), (SET_REGISTER, 24, 0, 0, "0800000000000000")])
+    d.check("status", d.status(), (0, 0))
+    d.check("packet", bytes(d.sim.ee[d.packet:d.packet + 32]), b"\xAA" * 32)
+
+
 @scenario()
 def digital_output_leaves_the_mixer(d):
     d.start()

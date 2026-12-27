@@ -230,6 +230,23 @@ def key_requests_wait_for_the_tick(d):
     d.ticks(2)
 
 
+@scenario(iso=True, options={"cd_seek": 30.0})
+def disc_that_does_not_answer(d):
+    """No read is broken off, however long the drive takes."""
+    d.start()
+    catch_errors(d)
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    d.cmd(0x38, 1000, 4, 0x200000)
+    d.ticks(2395)
+    d.check("before", (len(d.sim.trace("sif_command")), d.cmd(0x36, 0)))
+    d.ticks(20)
+    d.check("after", (d.status(), d.cmd(0x36, 0)))
+    d.check("error", [(r.a0, r.a1, r.a2) for r in new_records(d, "callback")])
+    d.ticks(100)
+    d.cmd(0x38, 2000, 4, 0x200000)
+    d.ticks(2425)
+
+
 # ---- replies ----
 
 @scenario()
@@ -240,6 +257,21 @@ def reply_marks(d):
     d.check("a third of it", reply(d, 0x0A, 3, size=8))
     d.check("no commands", words(d.sim.rpc(COMMANDS, 0x4D, struct.pack("<I", 0), 8)))
     d.check("less than none", words(d.sim.rpc(COMMANDS, 0x4D, struct.pack("<i", -5), 8)))
+
+
+@scenario()
+def reply_words_of_commands_that_change_something(d):
+    d.start()
+    d.cmd(9, 3, 0x155)
+    for name, commands in (
+            ("a voice", [(0x44, 1, 5), (0x0A, 3), (0x45, 47)]),
+            ("a look at a missing file", [(0x0A, 3), (0x38, 0, 0, 0), (0x0A, 3), (0x35,)]),
+            ("memory of the IOP", [(0x0A, 3), (0x3A, 0)])):
+        d.check(name, batch(d, commands)[1:-1])
+    address = d.cmd(0x39, 1000)
+    d.check("memory of the IOP", (d.handle(address), address & 0xFF))
+    d.check("freed", reply(d, 0x3A, address)[1] == address)
+    d.check("given again", d.cmd(0x39, 1000) == address)
 
 
 # ---- many commands in one call ----
@@ -521,6 +553,60 @@ def startup_puts_the_memory_functions_back(d):
     reply(d, 1)
     d.start()
     d.check("address", d.cmd(0x39, 99) != 0x1234)
+
+
+@scenario()
+def error_handler(d):
+    d.start()
+    catch_errors(d)
+    texts = len(d.sim.printed())
+    for number, arguments in ((9, (7, 0)), (6, (0,)), (0x19, (-1,)),
+                              (0x13, (-1,)), (0x19, (0x85FF0000,)), (0x36, (0,)), (0x2C, (0,) * 8),
+                              (0x38, (0, 1, 0))):
+        d.cmd(number, *arguments)
+    d.check("nothing printed", len(d.sim.printed()) == texts)
+    errors(d, "errors")
+    export(d, 100, 0)
+    d.cmd(6, 0)
+    d.check("printed", len(d.sim.printed()) > texts)
+    called(d, "handler removed", ERROR, 4)
+
+
+# ---- the status of disc reads ----
+
+@scenario()
+def status_of_refused_reads(d):
+    d.start()
+    catch_errors(d)
+    for name, setup in (("no streaming", None), ("no buffer", (1, 0x2000, 1, 0))):
+        if setup:
+            d.cmd(0x2A, *setup)
+        d.cmd(0x38, 100, 1, 0x200000)
+        d.sim.run(0.01)
+        d.check(name, len(d.sim.trace("sif_command")))
+    errors(d, "errors")
+
+
+@scenario(iso=True)
+def status_of_a_read(d):
+    d.start()
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    for name, sector, count in (("one", 16, 1), ("some", 16, 5), ("none", 16, 0)):
+        d.cmd(0x38, sector, count, 0x200000)
+        d.sim.run(0.5)
+        d.check(name, (d.status(), len(d.sim.trace("sif_command"))))
+
+
+@scenario(iso=True)
+def status_of_a_failed_read(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    d.sim.cd_fault(20, error=0x30)
+    d.cmd(0x38, 16, 8, 0x200000)
+    d.sim.run(1)
+    d.check("status", d.status())
+    d.check("over", d.cmd(0x36, 0))
 
 
 @scenario(iso=True)

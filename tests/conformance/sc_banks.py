@@ -306,6 +306,18 @@ def disc_reads_of_a_block_bank(d):
 
 
 @scenario(iso=True)
+def disc_reads_with_streaming_on(d):
+    """With command 0x2A the reads are cut into halves of its buffer."""
+    d.start()
+    _, block = DISC
+    d.check("disc", d.cmd(0x2A, 1, 0x2000, 1, 1))
+    bank = d.load(3, block, 0)
+    d.cmd(8)
+    d.check("sound", play(d, bank))
+    d.ticks(10)
+
+
+@scenario(iso=True)
 def disc_byte_reader(d):
     """Export 98 at every kind of place and size."""
     d.start()

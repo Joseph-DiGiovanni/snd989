@@ -72,7 +72,7 @@ exports:
         .word   snd_stream_length               /* 60 */
         .word   snd_is_disc_idle
         .word   snd_read_to_iop
-        .word   nothing
+        .word   snd_read_to_main
         .word   snd_read_sync
         .word   snd_break_read                  /* 65 */
         .word   snd_read_error

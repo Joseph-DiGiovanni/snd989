@@ -2,6 +2,7 @@
 """Streams in odd places, their pauses, and the volume of the ring (docs/spec/70-streams.md and 80-ring.md)."""
 import atexit
 import os
+import struct
 import tempfile
 
 from harness import scenario
@@ -310,6 +311,17 @@ def drive_is_not_waited_for(d):
     finish(d, handle)
 
 
+@own_scenario()
+def second_read_for_the_iop(d):
+    """Export 62 gives 0 while a data read is under way, and 66 keeps the error of the one before."""
+    setup(d)
+    at = d.sim.alloc(24 * SECTOR)
+    first = FILES["data"][0] + 2000
+    d.check("answers", [call(d, 62, first, 20, at), call(d, 62, first, 2, at), call(d, 66), call(d, 64, 1), call(d, 64, 0), call(d, 66)],
+            [1, 0, 0, 1, 0, 0])
+    d.check("read", bytes(d.sim.ram[at:at + 20 * SECTOR]) == FILES["data"][1][:20 * SECTOR], True)
+
+
 def volumes(d, start):
     return [(r.register, r.value) for r in d.sim.trace()[start:] if r.register in ("VOLL", "VOLR")]
 
@@ -347,3 +359,24 @@ def set_up_without_waiting(d):
     d.check("ticks", d.sim.tick - before, 0)
     d.ticks(60)
     finish(d, start(d, "short"))
+
+
+@own_scenario(options={"cd_seek": 0.1})
+def refused_reads_have_no_answer(d):
+    """But for the one that comes while another is under way. Nor does a read of no sectors."""
+    def sent(count, ticks=5):
+        at = len(d.sim.trace())
+        d.cmd(0x38, FILES["data"][0] + 2000, count, 0x400000)
+        d.ticks(ticks)
+        return [(r.a0 if r.kind == "callback" else struct.unpack("<II", r.data[:8])) for r in d.sim.trace()[at:]
+                if r.kind == "callback" or r.kind == "sif_command" and r.command == 0x80000001]
+    d.start()
+    errors(d)
+    d.check("not set up", sent(2), [0x39])
+    d.cmd(0x2A, 1, 2 * H, 1, 0)
+    d.check("no buffer", sent(2), [0x3A])
+    d.cmd(0x35)
+    d.cmd(0x2A, 1, 2 * H, 1, 1)
+    d.check("no sectors", [sent(0, 60), call(d, 64, 1)], [[], 0])
+    d.cmd(0x38, FILES["data"][0] + 2000, 4, 0x400000)
+    d.check("under way", sent(2, 60), [0x3B, (9, 0x13), (8, 0), (9, 0), (8, 0)])

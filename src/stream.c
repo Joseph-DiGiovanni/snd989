@@ -18,6 +18,7 @@ enum { MOST_DOUBTS = 4 };
 enum { MOST_APART = 2048 };             /* bytes between the voices of a stream */
 
 struct stream_memory stream_memory;
+static void *data_buffer;
 
 static struct queued_file queued_files[QUEUED_FILES], *unused_files;
 
@@ -368,6 +369,7 @@ static void finish(struct stream *s)
     while (s->queue)
         queue_take(s);
     sound_end(&s->sound);
+    disc_notice_break();
 }
 
 void stream_work_ended(struct stream_file *f)
@@ -537,7 +539,7 @@ const struct sound_class stream_class = {
 static void free_memory(void)
 {
     void **const parts[] = {(void **)&stream_memory.streams, (void **)&stream_memory.buffers,
-                            (void **)&stream_memory.data};
+                            (void **)&stream_memory.data, &data_buffer};
 
     for (size_t i = 0; i < COUNT_OF(parts); i++) {
         if (*parts[i])
@@ -550,7 +552,7 @@ static void free_memory(void)
     stream_memory.count = 0;
 }
 
-static bool get_memory(s32 count, u32 buffer_bytes)
+static bool get_memory(s32 count, u32 buffer_bytes, bool with_data_buffer)
 {
     struct stream_memory *m = &stream_memory;
 
@@ -576,6 +578,11 @@ static bool get_memory(s32 count, u32 buffer_bytes)
         report_error(ERR_NO_STREAM_SPU_MEMORY);
         return false;
     }
+    data_buffer = with_data_buffer ? memory_alloc(m->half_bytes, MEMORY_STREAM_BUFFERS, NULL) : NULL;
+    if (with_data_buffer && !data_buffer) {
+        report_error(ERR_NO_DATA_BUFFER);
+        return false;
+    }
     memset(m->streams, 0, count * sizeof *m->streams);
     memset(m->buffers, 0, count * sizeof *m->buffers);
     for (s32 i = 0; i < count; i++) {
@@ -592,7 +599,7 @@ static bool get_memory(s32 count, u32 buffer_bytes)
     return true;
 }
 
-void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin)
+void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_buffer)
 {
     s32 priority = module_options.stream_priority;
     bool ready;
@@ -607,14 +614,14 @@ void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin)
     }
     count = min_s32(count, HANDLE_PLACE_MASK + 1);
     buffer_bytes = max_s32(buffer_bytes & ~(HALVES * HALF_UNIT - 1), HALVES * SMALLEST_HALF);
-    if (!get_memory(count, buffer_bytes)) {
+    if (!get_memory(count, buffer_bytes, with_data_buffer)) {
         free_memory();
         return;
     }
     ready = transfer_thread_start(priority);
     if (!ready)
         report_error(ERR_NO_TRANSFER_THREAD);
-    if (ready && !disc_start(priority + 2, spin)) {
+    if (ready && !disc_start(priority + 2, stream_memory.half_bytes / SECTOR_BYTES, spin, data_buffer)) {
         transfer_thread_end();
         ready = false;
     }

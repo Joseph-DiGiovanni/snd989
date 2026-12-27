@@ -537,6 +537,109 @@ It also becomes 1, while the first file is still being loaded, as soon as a *que
 (T <= H) is in the chip. That can happen when a file is queued at once and there are buffers for it. A longer
 queued file does not do that. Of a pair the left file counts. A replacement has to do the same.
 
+## Reading data
+
+The drive serves one read at a time, streams and data together.
+
+**Order.** Reads for streams wait in one queue, first come, first served, whatever stream they are for. One
+read does not wait in it but follows at once on the one before: a file's first piece after its header. A read enters
+the queue:
+
+- for a header, when the stream is started or a queued file is given its buffers;
+- for the second piece, when the header has been read. For a pair these are three reads: the second file's
+  first piece, its second piece, the first file's second piece. Second pieces are left out if T <= H;
+- for each later piece, when the piece before it in the same half has been sent to the chip, unless the whole
+  file has been read.
+
+ A data read is cut into pieces of at most h sectors, and a piece is started only when no stream read is
+ waiting. So a data read is held up by streams, and a stream waits at most for one piece of h sectors. Data
+ reads get no guarantee: enough streams stop them for good.
+
+**Reads.** Before each, the driver sets its own callback (`sceCdCallback`). It does not wait for the drive: if
+that is still busy for another module, `sceCdRead` refuses, and that is the end of the stream (cause 0x3E) or of
+the data read (0x3D, with -1 as the status's error if the drive reports no error). With cause 0x3E only the
+first value, the error, is right. The original takes sector and address from the first bytes of the memory; a
+replacement gives them, or 0. The mode is 50 tries, `spindlctrl` from 0x2A, 2048 bytes a sector. There are no
+other retries: a stream read that fails ends the stream (cause 0x3E when it cannot be started, 0x40 when it ends
+with an error), and a data read that fails ends with the error (0x3D, 0x41). A callback with any reason but 1
+(read) counts as error -1.
+
+A read that is never done is not broken off: the stream or the data read stays, 0x36 gives 0, or waits for good if it is
+to wait, and 0x35 never returns, as it waits for the drive to stop. A replacement may break such a read off after some
+seconds. No check goes that far.
+
+### 0x38: into the main processor's memory
+
+Words: first sector, number of sectors, address. The driver reads pieces of h sectors into the buffer from
+0x2A's word 3 and sends each to the address by DMA, one behind the other. When the last has arrived, it writes
+the status ([10-module.md](10-module.md)): first the error (0 = none), then the state, 0. The main processor
+sets the state itself before it sends the command.
+
+The last piece is read from the disc with h sectors as well, also if fewer are wanted; only those wanted are
+sent. A read of the last sectors of the disc can fail for that reason.
+
+Refused at once:
+
+| Reason | Cause |
+|---|---|
+| streaming is not set up | 0x39 |
+| 0x2A's word 3 was 0 | 0x3A |
+| a data read is under way | 0x3B |
+
+Only the last one is answered, with the error 0x13 and the state 0. For the others the status stays as it was,
+and a main processor must not wait after them. A read of 0 sectors is taken for a read and never answered:
+nothing is read, export 64 says at once that no read is under way, and later reads are done as usual.
+
+If the drive reports the error 0 for a read it refused, the error is -1. The error of a refusal is only in the
+status: export 66 keeps the value it had. So a later read that 0x37 ends before its first piece leaves 0 in
+both.
+
+### 0x37: break off
+
+The result is always 1. If no data read is under way, nothing happens. Otherwise the read ends after the piece
+the drive is at. That piece still goes to its address. The status then gets the error of that piece, normally 0:
+the main processor cannot see that the read is incomplete. Streams are not touched.
+
+**A read that waits.** If the drive is at a read for a stream when 0x37 comes, no more pieces are read, and the
+data read ends without waiting for the other reads in the queue: at the first moment at which the driver looks for the
+next read to start. That is whichever of these comes first, and all but the first can come while the drive is still
+at work:
+
+- when the read that the drive is at has ended, before the next one is started. A header's read counts as one of its
+  own, though the first piece follows it at once;
+- at once when a stream is started with 0x2C, or in the tick in which a queued file is given its buffers;
+- in the tick in which a stream ends, such as one that is stopped and has no read or transfer of its own under way;
+- when the transfer of a stream's piece to the chip is done.
+
+A pause, volumes and the like do not count. The status, or the return of export 64 and its 0, comes then, with
+the error of the read's last piece. If there was none yet it is the error that export 66 had, so 0 if no read
+has failed. A second 0x37 before that changes nothing. A new data read is refused until then. 0x35 after 0x37
+does not hold it up: the status comes at the first of these moments as well, and before 0x35 has ended.
+
+Before 0x2A the command calls `sceCdBreak` and returns its result.
+
+### 0x36: is the drive idle?
+
+With word 0 = 0 the result is 1 if no read is under way, for a stream or for data, and no data is still to be
+read, otherwise 0. With another word it waits until that is so and returns 1; the commands behind it wait too.
+Streams that play need reads again and again, so this says nothing about the time after it. When the result is
+1, the driver has also taken its callback off the drive (it sets it again at its next read).
+
+If streaming is not set up the result is 1, with cause 0x4A.
+
+### Reads for the IOP: exports 62, 64, 66
+
+- **62** (sector, count, address): 1 if the read was accepted, 0 if a data read is under way (66 keeps the error
+  it had). Pieces go straight to the address, with exact sector counts. No status. With 0 sectors, while
+  streaming is set up, the result is 1, and nothing is read.
+- **64** (mode): 0 if no data read is under way. With mode 1 or 0x11, 1 if one is. With 0 or 0x10 it sleeps
+  until the read has ended, then 0. Only one thread can wait: a second one gets 1 at once, with cause 0x3C.
+- **66**: the error of the last data read.
+
+While streaming is not set up these go straight to the drive: `sceCdRead` with 100 tries, `sceCdSync(mode)` and
+`sceCdGetError`, a read of 0 sectors too. `spindlctrl` is then 1 at first, and after a 0x2A what its word 2 was:
+neither 0x35 nor a shutdown sets it back. The bank loader ([40-banks.md](40-banks.md)) uses these three.
+
 ## Closing: 0x35
 
 In this order: data reads are refused from now on; all streams are stopped as

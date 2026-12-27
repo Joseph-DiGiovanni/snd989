@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  *
- * The disc drive. Streams read through here: a thread starts one read at a time, and another takes care of
- * what has been read. Other data is read by the disc library directly. */
+ * The disc drive. While there is streaming all reads go through here: a thread starts one at a time, and
+ * another takes care of what has been read. Without streaming, data is read by the disc library directly. */
 #include "disc.h"
 
 #include "error.h"
@@ -9,18 +9,20 @@
 #include "iop.h"
 #include "thread.h"
 #include "tick.h"
+#include "transfer.h"
 
 enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
 
 /* Errors besides those of the disc library */
-enum { READ_ERROR = -1 };
+enum { READ_ERROR = -1, READ_BUSY = 0x13 };
 
-enum user { NOBODY, STREAM };
+enum user { NOBODY, STREAM, DATA };
 
 static bool running;                    /* there is streaming */
 static int start_thread, done_thread, idle_semaphore;
 static struct cd_mode mode;
 static u8 last_spin = 1;                /* also for reads after streaming has ended */
+static u32 piece_sectors;
 
 static struct disc_request *volatile queue;
 static struct disc_request *stream_read;        /* the one under way */
@@ -28,6 +30,18 @@ static volatile u8 user;                        /* of the read under way */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
 static volatile bool read_over;
 static volatile s32 over_reason;
+
+/* The data that is being read */
+static struct {
+    volatile bool active;
+    volatile bool break_off;
+    bool to_main;
+    u8 *to;
+    u32 sector, left, count;            /* sectors; those of the piece */
+    s32 error;                          /* of the last read, also when there is none */
+    volatile int waiting_thread;
+} data;
+static u8 *data_buffer;
 
 /* The drive */
 
@@ -142,9 +156,57 @@ static void finish_stream_read(s32 error)
     request_done(r, error);
 }
 
+/* Data */
+
+static void finish_data(s32 error)
+{
+    data.error = error;
+    data.active = false;
+    if (data.to_main)
+        status_send(0, error);
+    if (data.waiting_thread)
+        wake(data.waiting_thread);
+}
+
+static void start_data_read(void)
+{
+    s32 error;
+    void *to = data.to_main ? data_buffer : data.to;
+    /* The original reads whole pieces for the main processor, and so does this. */
+    u32 count = data.to_main ? piece_sectors : min_u32(data.left, piece_sectors);
+
+    data.count = min_u32(data.left, piece_sectors);
+    error = start_read(DATA, data.sector, count, to);
+    if (error) {
+        report_error_with(ERR_DATA_NOT_STARTED, error, data.sector, count, (u32)to);
+        finish_data(error);
+    }
+}
+
+static void finish_data_read(s32 error)
+{
+    u32 bytes = data.count * SECTOR_BYTES;
+
+    if (error) {
+        report_error_with(ERR_DATA_READ, error, data.sector, data.count, (u32)data.to);
+    } else if (data.to_main) {
+        if (!send_to_main(data_buffer, data.to, bytes)) {
+            report_error(ERR_DATA_NOT_SENT);
+            error = READ_ERROR;
+        }
+    }
+    user = NOBODY;
+    data.sector += data.count;
+    data.to += bytes;
+    data.left -= data.count;
+    data.error = error;
+    if (error || !data.left || data.break_off)
+        finish_data(error);
+}
+
 /* The threads */
 
-static bool is_idle(void) { return user == NOBODY && !queue && !start_works && !done_works; }
+static bool is_idle(void) { return user == NOBODY && !queue && !start_works && !done_works && !data.active; }
 
 static void tell_if_idle(void)
 {
@@ -167,8 +229,13 @@ static void start_loop(void *arg)
 
         SleepThread();
         start_works = true;
-        while ((r = take_request()))
+        if (data.active && data.break_off && user != DATA)
+            finish_data(data.error);
+        while ((r = take_request())) {
             start_stream_read(r);
+        }
+        if (data.active && user == NOBODY)
+            start_data_read();
         start_works = false;
         tell_if_idle();
     }
@@ -187,19 +254,24 @@ static void done_loop(void *arg)
         read_over = false;
         if (user == STREAM)
             finish_stream_read(error);
+        else if (user == DATA)
+            finish_data_read(error);
         done_works = false;
         tell_if_idle();
         wake(start_thread);
     }
 }
 
-bool disc_start(int priority, u8 spin)
+bool disc_start(int priority, u32 sectors, u8 spin, void *buffer)
 {
     last_spin = spin;
     mode = (struct cd_mode){.tries = STREAM_TRIES, .spin = spin};
+    piece_sectors = sectors;
+    data_buffer = buffer;
     queue = NULL;
     user = NOBODY;
     read_over = start_works = done_works = false;
+    data.active = data.break_off = false;
     idle_semaphore = sema_make(0);
     start_thread = thread_start(start_loop, priority, STACK_SIZE);
     if (start_thread <= 0) {
@@ -232,15 +304,89 @@ void disc_end(void)
 
 /* Commands */
 
-s32 snd_read_to_iop(u32 sector, u32 count, void *to)
+static bool accept_data(u32 sector, u32 count, void *to, bool to_main)
 {
-    struct cd_mode direct = {.tries = DIRECT_TRIES, .spin = last_spin};
-    return sceCdRead(sector, count, to, &direct);
+    int state = interrupts_off();
+    bool busy = data.active;
+
+    data.active = true;
+    interrupts_back(state);
+    if (busy)
+        return false;
+    data.break_off = false;
+    data.to_main = to_main;
+    data.sector = sector;
+    data.left = count;
+    data.to = to;
+    wake(start_thread);
+    return true;
 }
 
-s32 snd_read_sync(s32 how) { return sceCdSync(how); }
-s32 snd_read_error(void) { return sceCdGetError(); }
-s32 snd_break_read(void) { return sceCdBreak(); }
+s32 snd_read_to_iop(u32 sector, u32 count, void *to)
+{
+    if (!running) {
+        struct cd_mode direct = {.tries = DIRECT_TRIES, .spin = last_spin};
+        return sceCdRead(sector, count, to, &direct);
+    }
+    return accept_data(sector, count, to, false);
+}
+
+s32 snd_read_to_main(u32 sector, u32 count, void *to)
+{
+    if (!running) {
+        report_error(ERR_DATA_NOT_STREAMING);
+        return 0;
+    }
+    if (!data_buffer) {
+        report_error(ERR_DATA_NO_BUFFER);
+        return 0;
+    }
+    /* Only this is told to the main processor, as in the original, which does not hear of the others. */
+    if (data.active) {
+        report_error(ERR_DATA_BUSY);
+        status_send(0, READ_BUSY);
+        return 0;
+    }
+    if (!count)
+        return 1;
+    return accept_data(sector, count, to, true);
+}
+
+s32 snd_read_sync(s32 how)
+{
+    if (!running)
+        return sceCdSync(how);
+    if (!data.active)
+        return 0;
+    if (how == CD_SYNC_POLL || how == CD_SYNC_POLL_COMMAND)
+        return 1;
+    if (data.waiting_thread) {
+        report_error(ERR_DATA_SECOND_WAIT);
+        return 1;
+    }
+    data.waiting_thread = GetThreadId();
+    while (data.active)
+        SleepThread();
+    data.waiting_thread = 0;
+    return 0;
+}
+
+s32 snd_read_error(void) { return running ? data.error : sceCdGetError(); }
+
+s32 snd_break_read(void)
+{
+    if (!running)
+        return sceCdBreak();
+    if (data.active)
+        data.break_off = true;          /* it is noticed when the next read is looked for */
+    return 1;
+}
+
+void disc_notice_break(void)
+{
+    if (data.active && data.break_off)
+        wake(start_thread);
+}
 
 s32 snd_is_disc_idle(s32 wait)
 {
