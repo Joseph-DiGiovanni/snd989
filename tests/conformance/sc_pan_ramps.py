@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """How long a pan ramp takes that replaces another in mode 3 (30-sounds.md, 0x23), also from a pan outside 0 to 359."""
 import sc_sounds
+import sc_streams
 from harness import scenario
 
 # The pan set by 0x1B, then goal and direction of a ramp in 30 ticks, then of the one that replaces it, in 11 ticks and mode 3.
@@ -70,3 +71,14 @@ def of_a_block_sound(d):
         d.ticks(3)
         return h
     replace(d, begin, False)
+
+
+@sc_streams.stream_scenario()
+def of_a_stream(d):
+    sc_streams.setup(d, 4)
+
+    def begin():
+        h = sc_streams.play(d, "long", "long2")
+        d.ticks(60)
+        return h
+    replace(d, begin, True)

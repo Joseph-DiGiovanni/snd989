@@ -41,7 +41,7 @@ tables by which the kernel finds it.
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-A run takes a few seconds. `--only` runs one scenario, those of a file or those
+A run takes a few seconds. `--only voices` runs one file of scenarios, `--only 'streams.stream_pair*'` those
 of a pattern, `--all` shows every difference, and `--exact` also compares the order of writes within a tick.
 The simulator needs a C compiler for Linux; it builds itself when it is first used.
 

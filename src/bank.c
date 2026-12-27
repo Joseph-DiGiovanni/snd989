@@ -5,6 +5,7 @@
 
 #include "block_sound.h"
 #include "error.h"
+#include "iop.h"
 #include "memory.h"
 #include "spu_memory.h"
 #include "tick.h"

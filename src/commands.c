@@ -2,6 +2,7 @@
  *
  * The remote calls: two services for the main processor, each with a thread of its own, so that a bank can
  * load while other commands are served. */
+#include "bank.h"
 #include "error.h"
 #include "iop.h"
 #include "memory.h"
@@ -22,6 +23,7 @@ static u32 *reply;
 
 /* The low half of a word, which is all that counts of some arguments */
 static s16 low_half(u32 word) { return (s16)word; }
+static u16 high_half(u32 word) { return word >> 16; }
 
 /* Loads, which both services take. Returns false for other commands. */
 static bool run_load(u32 command, const u32 *a, u32 *result)
@@ -31,6 +33,13 @@ static bool run_load(u32 command, const u32 *a, u32 *result)
     case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1]); return true;
     default: return false;
     }
+}
+
+static u32 play_stream(const u32 *a)
+{
+    /* Volume and pan are not sign-extended, so that a negative one can not be given here. */
+    return snd_play_stream(a[0], a[1], (u16)a[2], (u16)a[3], high_half(a[2]), high_half(a[3]), a[4], a[5],
+                           a[6]);
 }
 
 /* Runs one command. A command without a result leaves *result as it is. */
@@ -80,6 +89,20 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_RAMP_PAN: snd_ramp_pan(a[0], a[1], a[2], a[3], a[4]); break;
     case CMD_RAMP_NOTE: snd_ramp_note(a[0], a[1], a[2], a[3]); break;
     case CMD_RAMP_BEND: snd_ramp_bend(a[0], a[1], a[2], a[3]); break;
+
+    case CMD_START_STREAMING: snd_start_streaming(a[0], a[1], a[2]); break;
+    case CMD_PLAY_STREAM: *result = play_stream(a); break;
+    case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
+    case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
+    case CMD_STOP_STREAM: snd_stop_stream(a[0]); break;
+    case CMD_STREAM_FILES_LEFT: *result = snd_stream_files_left(a[0]); break;
+    case CMD_STREAM_POSITION: *result = snd_stream_position(a[0]); break;
+    case CMD_STREAM_TIME_LEFT: *result = snd_stream_time_left(a[0]); break;
+    case CMD_STREAM_LENGTH: *result = snd_stream_length(a[0]); break;
+    case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
+    case CMD_STOP_STREAMS: snd_stop_streams(); break;
+    case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
 
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;

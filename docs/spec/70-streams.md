@@ -1,0 +1,655 @@
+# Streams from the disc
+
+This page has been checked by running the original in the simulator, except for what is marked *(read, not
+run)*. The checks are kept as scenarios in `tests/conformance/sc_streams.py` and `sc_files.py`.
+
+A *stream* is a sound of type 4 ([30-sounds.md](30-sounds.md)). It plays an ADPCM file that is too large for
+the sound chip's memory by reading it from the disc in pieces. While streaming is set up, the driver owns the
+drive: the main processor and the bank loader read through the driver too, in the gaps the streams leave.
+
+Command numbers are those of the remote service; "word 0" is a command's first 32-bit argument. A command
+without a result leaves its reply word as [10-module.md](10-module.md) says. Error codes ("cause n") go
+through the module's error report; all of them are in a table below. Sound chip registers have the names of
+ps2sdk's libsd header.
+
+| Command | Export | Words | Result | What |
+|---|---|---|---|---|
+| 0x2A | 48 | 4 | none | set up streaming |
+| 0x2B | - | - | none | nothing at all |
+| 0x2C | 49 | 7 | handle, 1 or 0 | start a stream, or queue a file behind one |
+| 0x2D | 50 | handle | none | pause |
+| 0x2E | 52 | handle | none | continue, or let a cued stream play |
+| 0x2F | 55 | handle | none | stop |
+| 0x30 | 53 | handle | count | how many files have yet to play |
+| 0x31 | 58 | handle | time | position |
+| 0x32 | 59 | handle | time | time left |
+| 0x33 | 60 | handle | time | length |
+| 0x34 | 57 | - | none | stop all streams and wait |
+| 0x35 | 56 | - | none | close streaming |
+| 0x36 | 61 | 1 | 1 or 0 | wait for the drive, or ask if it is idle |
+| 0x37 | 65 | - | 1 | break off a data read |
+| 0x38 | 63 | 3 | none | read sectors into the main processor's memory |
+| 0x4F | 99 | handle | 1 or 0 | has the stream been loaded and started? |
+
+Without a command: export 51 (no arguments) pauses all streams; 54 (handle, volume, pan) sets a stream's
+volume and pan as 0x1B does; 62 (sector, count, IOP address) reads sectors into IOP memory; 64 (mode) waits
+for a data read; 66 returns the last data read's error. An exported function takes a command's words as its
+arguments, except 49, whose arguments are listed with 0x2C. Commands 0x22 to 0x25 (ramps) are on
+[30-sounds.md](30-sounds.md).
+
+## Setting up: 0x2A
+
+| Word | Meaning |
+|---|---|
+| 0 | N, the number of stream buffers, at least 1 |
+| 1 | buffer size in bytes, s32 |
+| 2 | how the drive turns: the low byte is `spindlctrl` in the read mode of every later read |
+| 3 | not 0: also allocate the buffer that 0x38 needs. With 0, 0x38 always fails |
+
+The buffer size is rounded down to a multiple of 4096 and is at least 8192. Half of the result is called **H**
+here, the size of a *half*: a multiple of 2048, at least 4096.
+
+A *stream buffer* serves one channel of audio. A stereo stream takes two, a file with n channels takes n, and
+a queued file takes its own while the one before it still plays. There are also N stream slots (sounds of type
+4).
+
+The command does not wait for the drive to be idle, see "Another module at the drive" under "Defects of the
+original". It allocates:
+
+- IOP memory: 2H bytes for each of the N buffers, in one piece; H bytes more if word 3 is not 0; and small
+  records;
+- sound chip memory: 2H bytes for each of the N buffers, in one piece, from the driver's allocator.
+
+It starts four threads. With p the module's stream priority ([10-module.md](10-module.md)) they are: p, starts
+transfers to the sound chip; p+1, follows up on finished transfers; p+2, starts disc reads; p+3, follows up on
+finished reads.
+
+There is no result, of export 48 neither. A main processor sees only by the error report, or by 0x2C, that
+streaming could not be set up: because it is already (cause 0x25, nothing changes), or because something cannot
+be allocated (causes 0x26 to 0x2E); then what was allocated is given back, and 0x2A works again when there is
+room. The threads are made first: with no IOP memory at all the cause is 0x26. The order is free.
+
+## The files
+
+### VAG: one channel
+
+The file starts at a byte offset (0 to 65535) from the start of a sector. The offset is part of 0x2C. The
+header is 48 bytes, and the offset must be a multiple of 16 (one that is not a multiple of 4 stops the IOP
+with an address error):
+
+| Offset | Contents |
+|---|---|
+| 0x00 | bytes `VAGp`: the two numbers below are big-endian; bytes `pGAV`: they are little-endian |
+| 0x0C | u32, size in bytes of the audio data behind the header |
+| 0x10 | u32, sample rate in Hz |
+
+Nothing else in the header is looked at. The data follows it: ADPCM blocks of 16 bytes, 28 samples each (for other
+sizes see [below](#sizes-that-are-not-a-multiple-of-16)). If the offset is over 2000, the header is looked for in
+the first two sectors, otherwise in the first one. The offset plus 48 must be less than H.
+
+A stereo stream is two such files, left and right, with a sector and an offset each. **Only the first file's
+header is read.** The second file must have the same size and rate; its 48 header bytes are skipped unseen.
+
+### VPK: several channels
+
+| Offset | Contents |
+|---|---|
+| 0x10 | u32, sample rate in Hz |
+
+## Starting: 0x2C
+
+| Word | Bits | Meaning | Argument of export 49 |
+|---|---|---|---|
+| 0 | all | sector of the first file | 1 |
+| 1 | all | sector of the second (right) file; 0 = there is none | 2 |
+| 2 | 0-15 | byte offset of the first file's header from its sector | 3 |
+| 2 | 16-31 | volume, unsigned, 1024 = full | 5 |
+| 3 | 0-15 | byte offset of the second file's header from its sector | 4 |
+| 3 | 16-31 | pan in degrees; 0xFFFF works as -1 degree | 6 |
+| 4 | all | volume channel ([20-voices.md](20-voices.md)) | 7 |
+| 5 | all | handle of a stream to queue behind, or 0 | 8 |
+| 6 | all | flags | 9 |
+
+| Flag | Meaning |
+|---|---|
+| 1 | cued: load, but stay silent until 0x2E |
+| 2 | the voices also go to the reverb |
+
+The others do nothing.
+
+For the export, a pan of -1 or -2 means 0.
+
+If streaming is not set up the result is 0 (cause 0x2F).
+
+**A new stream** (word 5 is 0 or a handle that is no longer good):
+
+1. One stream buffer is taken, or two if word 1 is not 0. If there are not enough free, the result is 0,
+   without a message.
+2. A voice is taken for each, with priority 127 from the volume channel's range
+   ([20-voices.md](20-voices.md)). If there is none, everything is given back and the result is 0, without a
+   message. Voices of streams cannot be taken away by other sounds.
+3. The stream's volume v becomes floor(volume * 127 / 1024), without an upper limit (so more than 1024 must
+   not be sent), and the pan is kept as given.
+4. The read of the header is queued, and the result is the handle.
+
+The result comes before anything is read. A file that turns out to be bad ends the stream later: the handle
+goes stale, and nothing but the message says why. That happens in the tick after the header has been looked
+at; until then the handle is good and the stream has its voices.
+
+After cause 0x45, and only that one, a cued stream does not count as paused any more until that tick. A
+command that sets its volume or stops it, 0x18 too, then writes VOLL and VOLR at once, as for a stream that is
+not cued. The voice is not keyed on, so nothing is heard, and a new driver need not do this.
+
+**Queueing** (word 5 is a good handle): the file is put at the end of that stream's list and starts when all
+before it have ended. The result is 1, not a handle: the stream keeps its handle for all its files. Of the
+other words only the sectors, the offsets and flag 2 are used. Volume, pan and voices are the stream's. See
+"Queued files" below. A stereo pair takes two of the 64 list entries
+that all streams share; without a free entry the result is 0, without a message.
+
+If the stream has one channel and word 1 is given, word 1 is ignored.
+
+## How a file plays
+
+### Buffers and reads
+
+Each channel has two halves in sound chip memory, 0 and 1, that the voice plays in turn, and two halves of the
+same size in IOP memory. While the voice plays one half, the other gets its next piece, and the piece after
+that is read from the disc into the IOP. So up to three pieces are ahead of the ear.
+
+For a VAG, let T = offset + 48 + size: the bytes from the start of the file's sector to the end of its data.
+The file is loaded from the start of that sector, header included, so the first half of the chip's memory
+begins with whatever is in front of the data.
+
+Disc reads for one VAG, from its sector s, with h = H / 2048:
+
+1. sector s, 1 sector (2 if the offset is over 2000): the header;
+2. sector s again, h sectors: the first piece;
+3. then h sectors each from s + h, s + 2h, ...
+
+The read that reaches the end of the data (already the second one if T <= H) has only the sectors that hold
+data: the bytes left, divided by 2048 and rounded up.
+
+Each piece is sent to the chip as H bytes, also the last one, whose rest is what the buffer had before.
+
+For a stereo stream in steady state each read is followed by the same one for the other channel. The start is:
+first file's header; first file's piece 1; second file's piece 1; second's piece 2; first's piece 2; first's
+piece 3; second's piece 3; second's piece 4; first's piece 4. For a VPK every read is for all channels at
+once: one read of n * h sectors from s + 1 + k * n * h, always full, also the last one.
+
+### When it starts to sound
+
+| Data | The voices are keyed on when |
+|---|---|
+| T <= H | the first piece is in the chip |
+| H < T <= 2H | the second piece is in the chip |
+| T > 2H | the first piece is in the chip, the second has been read and its transfer asked for, and the third has been read into the IOP |
+
+"Keyed on" here means that the registers are written and the key-on is due with the next key-on write of the
+tick ([20-voices.md](20-voices.md)). For a stereo stream the first file's pieces decide, for both voices at
+once; the right one's third piece may still be on its way. For a VPK, S takes the place of T; if the first of
+its n buffers is not the one the header was read into, the last row does not occur, and files over 2H start by
+the second row.
+
+### What the voices get
+
+In this order, for each channel:
+
+| Register | Value |
+|---|---|
+| VOLL, VOLR | the volume pair, see below; 0 if cued or paused |
+| VMIXL, VMIXR | the voice's bit is set |
+| PITCH | floor(rate * 4096 / 48000), low 16 bits; 0 if cued or paused |
+| SSA | address of half 0 + offset + 48 (VPK: + 48) |
+| ADSR1, ADSR2 | 0x000F, 0x1FC0: full level at once, no decay; silent at once when keyed off |
+
+The key-on follows with the tick's others; the voice's bits in VMIXEL and VMIXER are set at that moment if
+flag 2 was given, and cleared if not.
+
+The volume pair is made as for any voice ([20-voices.md](20-voices.md)) with:
+
+- volume V = floor(floor(v * 256 * c / 127) * p / 127), with c the channel's own volume (VAG 127, VPK from the
+  header) and p the part's volume (127). [20-voices.md](20-voices.md) calls c the *part* and p the *group*;
+- pan = the stream's pan + the channel's own pan. That is 0 for a mono VAG, 270 (left) for the first and 90
+  (right) for the second file of a stereo pair, and the header's for a VPK.
+
+So the stream's pan turns a stereo pair as a whole: with pan 180 left and right are exchanged. A mono stream at full
+volume in the middle gets 0x1FBE in VOLL and VOLR.
+
+### Loop flags
+
+The driver writes the flag byte (byte 1) of some ADPCM blocks of each piece before it sends it, so that the
+voice never leaves the buffers:
+
+| Piece | Block 0 | Block 1 | Next to last | Last |
+|---|---|---|---|---|
+| not the last | 6 | 2 | | 3 |
+| the last, 48 bytes or more | 4 | | 1 | 7 |
+| the last, 32 bytes | 1 | | | |
+| the last, 16 bytes | the block is moved to place 1 and gets flag 7; place 0 becomes 16 zero bytes with flag 1 | | | |
+
+Bits: 1 = end, 2 = repeat, 4 = loop start. Positions count from the start of the piece, so in the first piece
+blocks 0 and 1 are in front of the data or in the header (with offset 0). All other flags go to the chip as
+they are in the file. **The last block of a VAG or VPK is never heard**: the voice ends with the block before
+it.
+
+LSAX is written with the address of half 1 in the first tick that watches the voice, and after that with a
+half's address each time new data for it has arrived in the chip (not for the first load of each half).
+
+### Watching the voice
+
+In every tick, for each stream that is not paused, from the tick after the key-on was written:
+
+- NAX tells which half is playing. When it has moved to the other half, the piece waiting in the IOP for the
+  half just left is sent to the chip, and when that is done, the read of the next piece for it is queued.
+  (After a change of halves the next one is only acted on when more than 10 ticks have passed.)
+- **If that piece has not been read yet, the stream ends** (cause 0x48). There is no waiting and no repeat of
+  old data. A read thus has the time in which one half plays, less the transfer: H / 16 * 28 samples, 149 ms
+  for H = 4096 at 48000 Hz.
+- Once the last piece is in the chip, the voice is watched for the end: when ENVX reads 0, the file has ended.
+  Of several channels the first one to end ends the file. The halves of a voice are not looked at any more then,
+  only its envelope and whether it is outside. If all of the file was in the chip at the start (T or S <= 2H), the
+  voice has never been looked at in a half: outside is then cause 0x34, with the fifth tick.
+
+These reasons end a stream besides. Causes 0x32 to 0x37 have **no handle** with them: all their values are 0. 0x35 ends
+the file; all others end the stream with its queue, and a line is printed (free).
+
+- *Goes back.* If a voice's address is in the half of its last change that was acted on, and lower than its *last
+  address*, the stream ends with cause 0x37. The last address is that of the last look, in whichever half, or, if a
+  pause came after it, the one the pause has written to NAX. So a pause itself does not count as going back. But a
+  voice that was in its other half, because the voices were apart, is moved by the pause; when it then comes back to
+  the half that it still counts as in, that is 0x37.
+
+  The last address belongs to the file and not to the voice. There is none, and so no 0x37, when a file is given its
+  buffers, and again for all channels of a VPK when its header has been read. From then on only looks and pauses set
+  it: neither the key-on does, nor the taking over of the voices from the file before. A pause sets that of the
+  present file only. So one while file 1 plays does not reach file 2, though that may be loaded. But if file 1 has
+  ended and file 2 is still being loaded, as always with one buffer, file 2 is the present one, and a pause does what
+  one before the first key-on does (0x2D, below). Nothing is carried over to a later file or stream in the same
+  buffer.
+- *Changes of halves that come too early* (10 ticks or less after the last one) are counted for every voice,
+  also for the first one and for mono. The count is not set back before the file ends, and with the **fifth**
+  such tick the stream ends with cause 0x36. So a file whose half lasts less than 11 ticks, at H = 4096 one
+  above some 156 kHz, is cut off if it is long enough: at 162 kHz 64 ticks after the key-on, at 180 kHz 39.
+- *Outside both halves.* An address counts as in half 0 from the start of half 0 up to that of half 1, so also in the
+  halves 0 of other buffers that lie between them, and as in half 1 for the H bytes from there on. A tick with any
+  other address is counted in the same count, and the fifth is cause 0x34, for every voice. Before that it is cause
+  0x35, if the voice has been looked at in a half since the file began and is counted as having moved.
+  Otherwise the voice counts as being at the start of half 0.
+- *Apart.* When all voices of a stream that is not paused have been looked at without an error, the bytes they have
+  moved on by since the start are compared, each as "The bytes played" counts them, as numbers from 0 to 2^32 - 1: if
+  any differs from the first one's by more than 2048, the stream ends with cause 0x32. That holds for pairs and for
+  VPKs, up to the end of the file.
+- *Too far ahead.* For a voice of a pair: if the sectors read of its file, less floor(its bytes played / 2048),
+  are more than H / 512 + 1, the stream ends with cause 0x33. The driver reads at most three halves ahead, which
+  are fewer. But the numbers are again from 0 to 2^32 - 1. So this cause comes when the counts of both voices
+  have fallen below 0 together, as with changes of halves that both files make too early in the same tick: a
+  pair at 180 kHz ends with it 20 ticks after the key-on.
+
+*The bytes played.* 0x31, 0x32 and the causes 0x32 and 0x33 all go by one count for each voice, in 32 bits that
+may wrap. The times are made from it as in "Times", with n and the products by 1024 cut to 32 bits without a
+sign, too. It is 0 at the key-on, with the address of the start as the *last look*. This is not the last address
+of "Goes back": **a pause leaves it as it is**, so the count takes in whatever way the pause has moved the
+voice, also for a later voice that is put at the place of the first. In every look of a tick, with a the voice's
+address, but at most the end of half 1, and D the distance from its half 0 to its half 1, which is N * H, the
+count grows by (a - last look), and then
+
+- by H - D more if the last look was in half 0 and the voice now counts as in half 1;
+- by H + D more if the last look was in half 1 and the voice now counts as in half 0.
+
+The *last look* is in half 0 if it lies in the H bytes of half 0, and otherwise in half 1, so also if it lies in the
+halves 0 of other buffers. The half the voice *now counts as in* is not always the one its address is in:
+
+- it is the half of its last change that was acted on. So in a tick whose change comes too early it is the old one, and
+  in the next such tick the last look is already in the new one: the count then jumps by about D, down or up, and goes
+  on doing so until the change is acted on;
+- when its last piece is in the chip, it is the half the address is in, and half 0 if it is outside both;
+- if it is outside both before that and the tick reports nothing, a is the start of half 0, and it counts as in half 0.
+
+A replacement keeps the count as it is, because cause 0x32 comes from it: a voice whose change comes too early
+is D or more apart from the first one at once. The count can fall below 0 and is then a number near 2^32, which
+is apart from any other: so a later voice that is outside both halves in its first tick is taken for the start
+of half 0, 48 bytes or more in front of where it began, and the stream ends with 0x32 in this tick. This rule
+was compared with the original in every tick of 32 runs with 1 to 4 buffers, 13 of them with pauses, single
+files, pairs and VPKs: all counts and all ticks of 0x32 were the same.
+
+In numbers, for files of 60000 bytes with a mark (flag 3) in a block that the driver does not write, H = 4096, 48000
+Hz, in ticks after the key-on, four buffers:
+
+| The mark is in | mono | the right file of a pair |
+|---|---|---|
+| block 10 of the second piece | 0x36, 42 | 0x32, 38 |
+| block 60 of the second piece | plays on | 0x32, 45 |
+| block 60 of the third piece | plays on | 0x32, 81 |
+| block 128 of the fourth piece | plays on | plays on |
+
+In the second channel of a VPK: block 40 of the third piece 0x32 after 77 ticks, block 128 of the fourth 0x37 after
+507.
+
+## Sizes that are not a multiple of 16
+
+The size in a header may be any number, also one that is not a multiple of 16. **Such a file has no end mark.**
+All of this is the same for every kind of file. A replacement has to do the same but for what is said below.
+
+T, the number of pieces, the reads, the length and the times are as above, but 0x31 and 0x32 are not checked from the
+end of the data on.
+
+Let n be the bytes of the last piece, T (for a VPK S) less H for each piece before it, 1 to H. The driver puts
+the flags of the last piece at places counted from *n* as it is, not from a whole block:
+
+| Byte of the piece | Value |
+|---|---|
+| 1 | 4 |
+| n - 31 | 1 |
+| n - 15 | 7 |
+
+With n a multiple of 16 these are the flag bytes of block 0, the next to last and the last, as in "Loop
+flags". With any other n no flag is set, and the last two change a byte of sound data each, or with n mod 16 = 15
+byte 0 of a block, its shift and filter. The cases of 32 and 16 bytes are for exactly these numbers.
+
+**What is heard then.** The voice goes on behind the data with what the rest of the H bytes holds, until a
+block there stops it or takes it elsewhere. That is, in this order:
+
+1. what the read has brought behind the end of the file: the rest of the sector, and for a VPK the rest of the
+   channel's H bytes in the last group;
+2. what the half held before. The look at the header puts the first 2048 bytes (or 4096) into half 0. All else
+   is the last piece that was there, with the flags the driver had set in it, of this file or of an earlier
+   one in the same buffer.
+
+- *A mono file with T > 2H, and the end of the half has not been overwritten* (n <= H - 2048): the piece before
+  the last but one is a whole one of the same file, and its last block has flag 3. It leads back to block 0 of
+  the last piece, which has flag 4. So **the last half repeats itself, with the old end of that piece behind the
+  data, until the stream is stopped**. Files queued behind it never play. 0x31 goes on by its rule, and 0x32
+  falls below 0.
+- *Otherwise* the voice's way through the chip's memory is one of the errors under "Watching the voice". With T > 2H it
+  first goes through half 0, and through the halves 0 of the buffers that follow, up to half 1 of its own: with memory
+  without marks it ends after 76 ticks with one buffer, after 183 with four. That is not checked, as the memory is not
+  set by anybody. One that is all in the chip when it starts ends with cause 0x34 in the fifth tick in which it is
+  outside its buffer.
+- *The file has a flag 1 of its own* in the last piece, not in its block 0: it ends there, like any file. A mark
+  in block 0 of the last piece is lost, because the driver overwrites that flag.
+- *T <= 2H:* what is heard behind the data depends on the file that had the buffer before. If that one ended
+  with this half, its end mark ends this file, too, if it lies behind the new data. If nobody has used the half
+  since 0x2A, the driver plays memory that nobody has set. What a replacement does then is free, and nothing is
+  checked.
+- *A VPK of one channel* whose voice leaves half 1 ends in the same way. One whose later channel is taken back by an old
+  mark ends with 0x37 or 0x32.
+- *Very small sizes.* 0 to 15 bytes in a VAG follow the same rules, with T the header's 48 bytes and them; there
+  is no end. A VPK with S = 0 plays one group of whatever lies behind its header. A replacement may end it at once.
+
+**Bytes in front of the piece.** With n < 31 the place n - 31, and with n < 15 also n - 15, lie in front of
+the piece, and the driver writes there all the same. In front of a buffer's half in the IOP's memory lies the
+same half of the buffer before it, in the order of 0x2A, and in front of half 1 of the first buffer half 0 of
+the last one. If a piece waits there to be sent, of the same file or of another stream, one or two bytes of
+its last two blocks change. A replacement has to do the same. In front of half 0 of the *first* buffer is
+memory that is not the stream's: a replacement writes nothing there.
+
+## Queued files
+
+When a stream has a list and none of it is loaded yet, each tick tries to take the buffers for the next file,
+as many as the stream has channels (2 for a stereo pair, else 1). If they are free, the file is loaded as at
+the start, up to the point where the voices would be keyed on. This does not wait for the present file: a file
+queued at once is read in turns with the present file's first pieces, and the sound starts later for it (with
+the order of reads as in a stereo pair, by the queue under "Reading data").
+
+A queued file that cannot be read or has no known header ends the whole stream, the file that plays included.
+
+When the file that plays ends:
+
+- if the next one is loaded, it takes over the voices, which are keyed on again in the same tick. Between the
+  two is a gap of up to one tick (4 ms). It is not seamless.
+- if it is not loaded, because it is still being read or because no buffer was free (always so with N = 1),
+  the buffers of the old file are free now, and it starts when enough of it is loaded.
+- the stream ends when there is no next file.
+
+The handle, volume, pan and volume channel stay. 0x31 to 0x33 change to the new file. A pause between two
+files holds.
+
+**0x30** returns the sum of: 1 if the present file is not yet playing (being loaded, cued) or is paused; 1 if
+a next file has been given its buffers; the entries still in the list, where a stereo pair counts 2. It
+returns 0 for a stale handle. A game can queue the next file when this falls to 0.
+
+## Pausing, stopping, changing
+
+**0x2D** writes 0 to VOLL, VOLR and PITCH of each voice, in this order. It does nothing if the stream is
+paused. Reads that are under way or queued go on; the position stands still. The voice stays keyed on.
+
+It also moves the voices, as do exports 50 and 51, 0x13 and 0x16. After VOLL, VOLR and PITCH of all of them `NAX` is
+written for each, in the order of the channels, with `sceSdSetAddr`. The first voice's `NAX` is read, and its place
+within its half rounded down to a multiple of 16; every voice is put at this place in the same half of its own buffer.
+So the voices of a pair or a VPK are together again. What a voice does after such a write was not measured on a
+console; it is to be taken to begin the block there once more. At the next look after 0x2E the position is counted on
+from the look before the pause (see "The bytes played"), so what was rounded off is missing from it, and at low rates it
+can be a little lower than before.
+
+- This is done before the first key-on, too, while the file is still being loaded: with whatever address the voice
+  has from the sound before. The key-on sets a new address, but **the last address of "Goes back" stays**. If it is
+  higher than the voice's address at the first look, and the file has pieces to come (T or S > 2H), the stream ends with
+  cause 0x37 in the first tick after the key-on. So it is by chance whether a stream survives a pause while it loads: it
+  depends on where the voice was last. A replacement does the same. It needs only the voice's `NAX` at the pause.
+- A stream that is started cued is not moved: nothing is written until 0x2E.
+- `NAX` is read three times, and once more three times if no two of them that follow one another are equal. If that
+  fails as well, cause 0x31 is reported and the address of the last tick is used *(read, not run)*.
+
+**0x2E** ends a pause: PITCH for all voices, then VOLL and VOLR for each, from the present volume and pan. It
+does nothing if the stream is not paused, so a game can send it again and again. A cued stream is a paused one,
+but for a VPK, see below. If its data has not arrived, 0x2E only takes the pause away, and the stream will sound
+as soon as it is loaded.
+
+0x13 and 0x14 do the same for a stream's handle, and 0x16 and 0x17 do it by volume channel.
+
+**VPKs** lose flags 1 and 2 of 0x2C when their header has been read. A cued one sounds as soon as it is loaded,
+and it does not go to the reverb. But the stream still counts as paused: 0x2D and 0x13 do nothing, until 0x2E
+has written pitch and volume once more. 0x30 does not count the file. A replacement does the same.
+
+**0x2F** sets volume and pan to 0 at once and marks the stream. In the next tick in which no read and no
+transfer for its present file is under way, the voices are keyed off, the buffers and the rest of the list are
+given back, and the handle goes stale. A piece that only waits for one of the chip's transfer channels is not
+under way: it is dropped, and the stream ends in the next tick. With reads this can take the time of one read.
+0x15 does the same. Two zeros are written for each voice of a stream that is paused, cued or still loading as
+well. A new 0x2C before that finds no free buffer if N is 1.
+
+It forgets a pause. For 0x30 the pause is not forgotten: the present file goes on being counted, and a stop
+never changes what 0x30 answers. After it 0x2E does nothing, so 0x30 stays at that value until the stream is
+gone.
+
+*Stopped on the way to its start.* If a stream is stopped by any command while the piece it waits for is on its way
+to the chip, the first file is still started when that transfer is done: the registers of "What the voices get" are
+written for each channel, in the same order, with 0 in VOLL and VOLR, the usual PITCH, or 0 if the stream was cued. The
+next tick writes key-offs only, unless another transfer of the stream is still under way, as for the second file of a
+short pair: then the key-on is sent, and the key-off in the first tick after that transfer. Nothing is heard. A
+replacement does the same, but for the short pair: it waits for the right file's piece ("Short stereo files" under
+"Defects of the original"), so it sends no key-on there. If it is stopped before that piece is in the chip, it need not
+write the registers either.
+
+*A volume ramp* (0x22) is not ended by 0x2F, 0x15 or 0x34. It goes on from the 0 that the stop has set, and each
+step that falls between the stop and the end of the stream is written to VOLL and VOLR and heard. That can be
+many while a read holds up the end. So a ramp that was falling comes to its goal at once, with one step, and one
+that was rising climbs from 0 by its usual steps. A replacement has to do the same.
+
+In detail, for a stop at any time, by 0x2F, 0x34 or 0x18: reads of the stream that wait in the queue are
+dropped without touching the drive. A stream without a read or transfer under way ends in the next tick. The
+one whose read the drive is at ends in the first tick after that read is done, and the read that waits next,
+of another stream or of data, starts at once when it is done, not at the tick. What has been read is not
+looked at: a stream stopped before its header has arrived reports no cause 0x43, 0x44 or 0x45. Only a failed
+read is still reported (0x40). A data read is not stopped by any of these commands.
+
+So with three streams being loaded and a data read waiting, 0x34 mutes all voices at once; in the next tick
+the voices of the streams that wait are keyed off; when the drive is done, the data read begins, and in the
+tick after that the last stream's voices are keyed off and 0x34 returns. 0x18 does the same, but it also
+writes 0 to the volumes of all 48 voices, keys off all of them in the next tick (the last stream's a second
+time when it ends), and looks only every 8 ms whether all is over. The 8 ms count from
+the moment 0x18 has muted the voices, not from a tick: a delay of a few microseconds before can bring its
+answer into the next tick.
+
+**0x34** stops all streams as 0x2F and waits until all are gone, holding up the commands behind it. It tries 3
+times 480 ticks (2 seconds each), and marks all again each time. After the 3rd it prints a message and returns.
+While it waits, the tick runs and other threads of the IOP go on: a stream that one of them starts then plays until
+0x34 marks all again, and is stopped with that. The drive's work is not broken off: the stream whose read is not
+done keeps its handle, and ends when the read does.
+
+**Volume and pan** (0x1B, export 54): v is limited to 127 here. A pan of -1 means 0, and -2 leaves the pan.
+Volume 0x7FFFFFFF leaves the volume, but limits it to 127 too, so that a stream started over 1024 becomes as
+loud as 1024; a negative one, -127 to 0, sets v itself. The registers are written at once, also if the stream is
+paused or cued; the voice keeps pitch 0 then, and 0x2E writes them once more. The volume of the channel (0x09)
+works on a stream as on other voices.
+
+*While the first file's header has not been read*, 0x1B, export 54 and each step of a ramp (0x22) write VOLL and
+VOLR already, with the stream's new volume and pan. What the file adds is still that of the file whose header
+was last read into the same buffer: full volume and pan 0 for a mono file, 270 or 90 for a side of a pair,
+volume and pan of the channel for a VPK. The voice has no sound yet, and the start writes the right values. If
+no header has been read into the buffer since 0x2A, the original takes what the memory it was given holds, which
+can be a value of streams before the last 0x35. A replacement takes 0. With volume 0x400 after a mono file 0x1B
+writes 0x1FBE, 0x1FBE. A stop writes 0. 0x09 writes what the voice remembers ([20-voices.md](20-voices.md),
+"Volume"): the pair of the sound that had the voice before, if that ended by itself or was an effect; 0, 0 if
+there was none or it was a stream that was stopped; after a 0x1B or a step of 0x22 the pair of that; and after a
+stop 0, 0. A replacement does the same.
+
+**Handles of other sounds.** 0x2D to 0x33, 0x4F and word 5 of 0x2C are only for handles of streams. The
+original does not check this: with the handle of a sound that plays but is no stream, it takes that sound's
+record for a stream's. 0x30 and 0x4F then return nonsense, 0x31 to 0x33 can stop the IOP by a division by
+zero, 0x2D to 0x2F can write to wrong places, and 0x2C may return 1 and lose the file. A new driver should
+treat such a handle as a stale one: 0x2D to 0x2F do nothing, 0x30 to 0x33 and 0x4F return 0, and 0x2C
+starts a new stream.
+
+Pitch commands (0x1E, 0x1F, 0x20) and note and bend ramps have no effect on streams.
+
+## Times: 0x31, 0x32, 0x33
+
+Times are in 1/1024 of a second. With r the first file's rate and n a count of samples:
+
+    time(n) = floor(n / r) * 1024 + floor((n mod r) * 1024 / r)
+
+- **Length** (0x33): n = floor(size / 16) * 28; for a VPK, S in place of size.
+- **Position** (0x31): with b the bytes that the first channel's voice has moved on by in all since it
+  started, and d = b mod 16: n = floor(b / 16) * 28, plus (d - 4) * 2 if d is more than 4. It changes once a
+  tick, and not while paused. How b is counted is under "The bytes played".
+- **Time left** (0x32): length minus position.
+
+All three are 0 for a stale handle and until the header has been read. A rate of 0 in the file stops the IOP
+with a division trap when one of them is asked for.
+
+**0x4F** returns 0 while the stream's first file is being loaded, 1 from the moment its voices are keyed on
+(for a cued stream too, so this is how a game learns that 0x2E will sound at once), and 0 for a stale handle.
+It does not go back to 0 for queued files, but from the moment the stream has been stopped (0x2F, 0x15) or an error
+ends it, though its handle may be good for some ticks more. 0x19 tells whether the handle is good.
+
+It also becomes 1, while the first file is still being loaded, as soon as a *queued* file that fits in one half
+(T <= H) is in the chip. That can happen when a file is queued at once and there are buffers for it. A longer
+queued file does not do that. Of a pair the left file counts. A replacement has to do the same.
+
+## Closing: 0x35
+
+In this order: data reads are refused from now on; all streams are stopped as
+with 0x34; the callback is taken off the drive, the drive is stopped (`sceCdStop`) and waited for; threads and
+memory are given back; the transfer handlers of the chip's two DMA channels are cleared. After that 0x2A can
+set up streaming again; the serial numbers in the handles then start anew, so that a handle from before can be
+good again and mean another stream. It prints nothing. The module's shutdown does the same.
+
+*Defect:* a data read that is under way is not waited for. The callback is taken off the drive, so the read is
+never followed up: the status is not set, and the main processor waits for good. And when streaming is set up
+again, the driver still takes the data read for unfinished: **no read is started any more**, streams never load,
+0x38 is refused with 0x13 (cause 0x3B), 0x36 gives 0. Only loading the module anew helps. A replacement waits
+for the data read first. Scenarios close streaming only when no data read is under way. After 0x37 a read that
+only waits is not lost: the streams that 0x35 stops bring its end. A replacement that waits first sets the
+status at the end of the drive's present read; both are right.
+
+## Error reports
+
+With the four values that follow the cause; unused ones are 0. "Handle" is the stream's. Causes 0x26 to 0x29,
+0x2D, 0x30, 0x38, 0x3F, 0x42, 0x47 and 0x4B to 0x4D are *(read, not run)*.
+
+| Cause | Values | When |
+|---|---|---|
+| 0x25 | | 0x2A while streaming is set up |
+| 0x26 - 0x29 | | a thread cannot be made (in the order p, p+2, p+1, p+3) |
+| 0x2A | N, record size | no IOP memory for the stream slots |
+| 0x2B | 2H, N | no IOP memory for the buffers |
+| 0x2C | | no sound chip memory |
+| 0x2D | | no IOP memory for a buffer's record |
+| 0x2E | | no IOP memory for the buffer of 0x38 |
+| 0x2F | | 0x2C while streaming is not set up |
+| 0x30 | | no stream slot free; cannot happen, as a stream has at least one buffer |
+| 0x31 | | a voice's address could not be read twice the same at a pause |
+| 0x32 | | the voices are apart: the stream ends, with its queue |
+| 0x33 | | a voice of a pair is too far behind what has been read: the same |
+| 0x34 | | a voice is outside its buffer: the same |
+| 0x35 | | a voice's address left its buffer: the file ends |
+| 0x36 | | a voice changed halves too early, or was outside, five times: the stream ends, with its queue |
+| 0x37 | | a voice's address went back within a half: the same |
+| 0x38, 0x3F, 0x47 | the kernel's error | waiting for a semaphore failed |
+| 0x39, 0x3A, 0x3B | | 0x38 refused, see there |
+| 0x3C | | a second thread waits for a data read |
+| 0x3D | error, sector, count, address | a data read cannot be started |
+| 0x3E | error, sector, count, address | a stream read cannot be started |
+| 0x40 | error, sector, count, address | a stream read ended with an error |
+| 0x41 | error, sector, count, address | a data read ended with an error |
+| 0x42 | | the DMA to the main processor cannot be started |
+| 0x43 | 2H, the file's value | a VPK for another buffer size |
+| 0x44 | | not enough neighboring buffers for a VPK |
+| 0x45 | sector, offset | no known header |
+| 0x48 | | a piece was needed before it was read: the stream ends |
+| 0x49 | | a read is asked for that is on the list of reads already: the stream ends. Only after "Fast reuse" ("Defects"), so never with a new driver |
+| 0x4B, 0x4C | | inner checks that must not fail |
+| 0x4A | | 0x36 while streaming is not set up |
+| 0x4D | | volume or pan set on a stream without buffers |
+
+## Defects of the original
+
+A game cannot rely on these, and a new driver should not have them.
+
+- **Break while a stream plays.** The thread that starts reads also looks at the break-off request, whenever
+  it is woken, even while the drive is still at a piece. It then reports the read as ended too early, and when
+  the piece is done, the count of sectors left goes below 0 and is taken as a huge number: the driver goes on
+  reading the disc into ever higher addresses of the main processor, until a read fails. A stream's transfer
+  that ends at the wrong moment after 0x37 is enough. The same happens after cause 0x42 *(that one read, not
+  run)*.
+- **Short stereo files.** With T <= H the voices start when the left data is there, and the right voice plays
+  what was in the chip's memory until its data has arrived. A new driver starts them when both pieces are there. No
+  check goes into this.
+- **Another module at the drive.** The driver's callback stays on the drive after a read, until 0x36 takes it
+  off, and so hears when a command of another module is done. Cause 0x40 may be reported for nothing then. A
+  read of another module that is under way at 0x2A goes on, and its end is taken for that of a stream's first
+  read if it still runs then. A new driver should ignore every signal that is not for a read it started.
+- **One file behind a pair.** If a single file (word 1 = 0) is queued behind a stream with two channels, the
+  driver takes the next entry of the list for its right channel. If there is none, it reads one from address 0
+  of the IOP, writes there, and reads sectors from wherever that points. A new driver should play such a file
+  on the left voice and leave the right one silent.
+- **VPK in a queue.** A VPK queued behind something replaces the file that plays as soon as its header is
+  read. The old voice repeats what is in its buffers for good, the VPK is not heard, the handle stays good and
+  the buffers are lost. With no room for the VPK the whole stream ends (cause 0x44). A new driver should load
+  and play it in its turn, or refuse it by ending the stream.
+- **A file of one block.** In a VAG with 16 bytes of data the block flagged as the end lies in the header. The
+  voice goes to half 1 at once, by its flags, and from there on behind it: with H = 4096 and 48000 Hz the stream
+  ends with cause 0x34, 41 ticks after the key-on, with any number of buffers. A new driver does the same.
+- **VPKs of more than two channels.** The channels from the third on are not played: they are read and sent to
+  the chip, without the driver's flags, but their voices are never keyed on. Their voices and stream buffers are
+  not given back when the stream ends. The buffers come back when streaming is set up again, the voices only
+  with a shutdown of the module. 0x4F, 0x31, 0x33 and the end of the stream go by the first channel. A
+  replacement plays all channels. No check goes into this.
+- **VPK voices.** The voices for channels from the second on are not checked: if none is free, memory outside
+  the voice table is written. A new driver must not do that.
+- **Fast reuse.** If a stream is stopped while its *queued* file is being read, the buffer is given back at
+  once. A stream started into it before the read is done takes the old data for its own header: it ends with
+  cause 0x45, or plays with the other file's rate and length. The same happens to a file queued behind another
+  stream, if it waits for a buffer and gets this one; that stream can end with cause 0x49. A new driver gives the
+  buffer away when the read is done.
+- **Failed set-up.** After cause 0x2D memory is given back twice *(read, not run)*.
+
+## What a new driver must keep
+
+| Must be the same | Free |
+|---|---|
+| commands, results, units, flags, handles | number and priority of threads |
+| N buffers of 2H in chip memory, as banks have to fit beside them | how much is held in the IOP, if it does not take more memory |
+| what is played of a file: start, end, pitch, volume, pan, envelope | how the play position is found, as long as the sound and the causes above are the same |
+| keyed on only when the data is there; 0x4F becomes 1 then; a cued stream stays silent | exact tick of the key-on, and order of first reads |
+| 0x2F mutes at once, and the handle goes stale after that | the exact number of ticks until then |
+| streams go before data; data is cut so that streams do not starve | size of the pieces of a data read |
+| the status: data first, then the error, then the state | reading more sectors than wanted |
+| a data read that waits when 0x37 comes ends at the moments named there, not behind the other reads in the queue | a few microseconds |
+| the read mode of the drive | `sceCdSync` and callback use between reads |
+| a stream that cannot be read or is no stream ends, and its handle goes stale | messages about it |
+| a stream whose next piece comes too late ends (cause 0x48) | |
+| 0x34 and 0x36 return only when they are true | texts of messages |
+
+The handle must go stale at the end in every case: games wait for that.

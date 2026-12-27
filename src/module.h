@@ -6,7 +6,7 @@
 
 /* What the arguments of the module's load set. */
 struct module_options {
-    s32 tick_priority, command_priority;
+    s32 tick_priority, command_priority, stream_priority;
     s32 serve_commands;
 };
 extern struct module_options module_options;

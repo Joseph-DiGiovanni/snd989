@@ -83,6 +83,7 @@
         function TerminateThread, 10
         function GetThreadId, 20
         function SleepThread, 24
+        function WakeupThread, 25
         function iWakeupThread, 26
         function DelayThread, 33
         function USec2SysClock, 39
@@ -90,6 +91,7 @@
 
         library "thsemap", 0x101
         function CreateSema, 4
+        function DeleteSema, 5
         function SignalSema, 6
         function iSignalSema, 7
         function WaitSema, 8
@@ -112,6 +114,7 @@
         function sceSdSetSwitch, 7
         function sceSdGetSwitch, 8
         function sceSdSetAddr, 9
+        function sceSdGetAddr, 10
         function sceSdSetCoreAttr, 11
         function sceSdNote2Pitch, 13
         function sceSdVoiceTrans, 17
@@ -124,5 +127,7 @@
         function sceCdRead, 6
         function sceCdGetError, 8
         function sceCdSync, 11
+        function sceCdStop, 15
+        function sceCdCallback, 37
         function sceCdBreak, 39
         end_library

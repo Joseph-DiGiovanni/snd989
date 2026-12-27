@@ -323,6 +323,14 @@ at 0x20 (0x300 bytes), 0x320 (0x860A0) and 0x863C0 (0x3070), and enough IOP memo
 
 If the samples' buffer is smaller than part 2, each piece is a read of its own by these rules.
 
+The buffer keeps its sector between loads; a later load that starts with this sector does not read it again,
+even from another disc. A failed read of one sector empties the buffer. Before each read (each *N*, also when
+the buffer has all the bytes) the driver waits until the disc is idle and tells the main processor that the disc
+is busy, and afterwards that it is not, with the error; see [10-module.md](10-module.md). A read is not tried
+again after an error by the loader itself. If the disc access of command 0x2A is on, the reads go through its
+queue and are cut into its pieces ([70-streams.md](70-streams.md)), with 50 tries: with 0x2000 bytes of command
+0x2A no read is longer than 2 sectors. If not, they are plain `sceCdRead` calls with 100 tries.
+
 Export 98 is this reading function: sector, byte offset, size, destination; result 1 or 0. It has no guard: a call
 while a load is under way, or two loads at the same time, one on each service, use the same buffer and spoil each other
 *(read, not run)*. The game must not do that; a new driver should let the second one wait.

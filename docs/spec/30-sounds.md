@@ -13,6 +13,7 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | Type | What | Started by | Pool | Details |
 |---|---|---|---|---|
 | 0 | tone sound: tones of an instrument | 0x11, record kinds 1 to 3 | 48 | here, [voices](20-voices.md) |
+| 4 | stream from the disc | 0x2C | set by 0x2A | [70-streams.md](70-streams.md) |
 | 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
 
 ## Handles
@@ -383,6 +384,8 @@ The group ends in the first tick in which it has no sequence left.
 - block with a stop marker: the grains after the marker are run now, and if they start voices, the sound
   goes on until those end ([60-blocks.md](60-blocks.md)). Until then its handle stays good.
 - group: its sequences are stopped, and it can be played again.
+- stream: the volume is set to 0 now; the sound ends in a later tick, when no disc read or transfer to the
+  sound chip for it is under way ([70-streams.md](70-streams.md)). Until then 0x19 still returns the handle.
 
 **0x18** (no words) stops everything and waits. First it stops every sound as 0x15 does, but silences the
 voices at once instead of releasing them. Then it silences all 48 voices, those of streams and
@@ -470,6 +473,9 @@ No pass is made for:
 
 - a stale handle, or 0x19;
 - the start of a ramp with ticks other than 0 (0x22 to 0x25);
+- a voice that is taken from a sound. The search for that voice examines all 48 too, but it is that of
+  [20-voices.md](20-voices.md) and is made once for each tone when no voice is free;
+- streams, whose voices are known from their parts *(read, not run)*.
 
 Tone sounds are like block sounds in all this.
 

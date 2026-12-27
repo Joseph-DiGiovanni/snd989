@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Loading, linking and unloading banks (docs/spec/40-banks.md)."""
+import os
 import struct
+import tempfile
 
 import makebank as mb
 from harness import scenario
@@ -209,6 +211,24 @@ def unload_cuts_effects(d):
 
 def held(id, key):
     return mb.group([mb.sequence(mb.track((0, mb.note_on(0, key, 100)), (0x4000, mb.end())), id)], id)
+
+
+# ---- files ----
+
+class files:
+    """A folder with files in the simulator's root, for the time of a `with`."""
+    def __init__(self, **contents):
+        self.contents = contents
+
+    def __enter__(self):
+        self.folder = tempfile.TemporaryDirectory()
+        for title, data in self.contents.items():
+            with open(os.path.join(self.folder.name, title), "wb") as f:
+                f.write(data)
+        return os.path.basename(self.folder.name)
+
+    def __exit__(self, *_):
+        self.folder.cleanup()
 
 
 def name(folder, title):

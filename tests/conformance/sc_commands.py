@@ -6,6 +6,7 @@ import re
 import grains
 import harness
 import makebank as mb
+import sc_streams as streams
 from harness import scenario
 from sc_banks import name
 from sc_midi import bank
@@ -145,6 +146,33 @@ def pause_writes_to_a_reserved_voice(d):
     d.check("given back", pitches_and_volumes(d, since), [])
 
 
+@scenario(iso=streams.disc)
+def pause_writes_to_the_voice_of_a_stream(d):
+    """With the volumes of the stream, and the pitch the voice had in the effect."""
+    streams.setup(d)
+    h = effect_with_a_free_voice(d)
+    x = streams.play(d, "long", volume=700)
+    while d.cmd(0x4F, x) == 0:
+        d.ticks()
+    d.ticks(20)
+
+    def written(name, number, wanted, *words):
+        since = mark(d)
+        d.cmd(number, *words)
+        d.check(name, pitches_and_volumes(d, since), wanted)
+    written("paused", 0x13, SILENT, h)
+    written("the stream's pan", 0x1B, [("VOLL[0]", 2451), ("VOLR[0]", 5001)], x, 700, 20)
+    written("continued", 0x14, [("VOLL[0]", 2451), ("VOLR[0]", 5001), ("PITCH[0]", 8192)], h)
+    written("the stream paused", 0x2D, SILENT, x)
+    written("the stream continued", 0x2E, [("PITCH[0]", 4096), ("VOLL[0]", 2451), ("VOLR[0]", 5001)], x)
+    d.cmd(0x2F, x)
+    for i in range(12):
+        d.ticks()
+        since = mark(d)
+        d.cmd(0x14, h)
+        d.check(f"{i + 1} ticks after the stop", pitches_and_volumes(d, since))
+
+
 @scenario()
 def shutdown_keeps_depths_and_slides(d):
     d.start()
@@ -170,6 +198,25 @@ def shutdown_keeps_depths_and_slides(d):
     d.cmd(0x0E, 2, 3)
     d.ticks(12)
     d.check("a type with it", what(d, since)[-3:], switched_on(1, 700, 600))
+
+
+@scenario(iso=streams.disc)
+def pause_goes_by_the_place_of_a_sound(d):
+    """The old sound has ended, and a new one has its place. The bank of the old one is still loaded."""
+    streams.setup(d)
+    effect_with_a_free_voice(d)
+    d.cmd(0x18)
+    d.ticks(5)
+    x = streams.play(d, "long", volume=700)
+    while d.cmd(0x4F, x) == 0:
+        d.ticks()
+    b = d.bank(grains.bank(grains.sound([grains.tone(0, center=-70), grains.wait()])))
+    h = d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+    d.ticks(2)
+    for number, wanted in ((0x13, [("PITCH[0]", 0), ("PITCH[1]", 0)]), (0x14, [("PITCH[0]", 8192), ("PITCH[1]", 2299)])):
+        since = mark(d)
+        d.cmd(number, h)
+        d.check(f"{number:#x}", [w for w in what(d, since) if w[0].startswith("PITCH")], wanted)
 
 
 @scenario()

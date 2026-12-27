@@ -249,7 +249,12 @@ void voices_reset(void)
         lock_semaphore = CreateSema(&lock);
         change_semaphore = sema_make(1);
     }
-    memset(voices, 0, sizeof voices);
+    /* What the last sound has left in a voice stays, also after a restart. A stream there can show it. */
+    for (struct voice *v = voices; v < voices + VOICES; v++) {
+        v->state = VOICE_FREE;
+        v->last_key = KEY_NONE;
+        v->priority = 0;
+    }
     first_playing = last_playing = NULL;
     for (int core = 0; core < CORES; core++)
         pending_on[core] = pending_off[core] = reverb_marks[core] = 0;
@@ -495,6 +500,13 @@ void voice_stop(struct voice *v)
     leave_owner(v);
 }
 
+void voice_let_go(struct voice *v)
+{
+    v->priority = 0;
+    enter_playing(v);
+    voice_stop(v);
+}
+
 void voices_silence(const u32 mask[CORES])
 {
     FOR_EACH_VOICE (v, mask) {
@@ -582,7 +594,7 @@ void voices_continue(const struct sound *owner)
         }
 }
 
-static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING; }
+static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }
 
 void voices_write_channel_volumes(u32 channels)
 {

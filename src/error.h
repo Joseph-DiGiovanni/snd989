@@ -9,7 +9,7 @@
 void report_error_with(enum snd_error code, u32 a, u32 b, u32 c, u32 d);
 static inline void report_error(enum snd_error code) { report_error_with(code, 0, 0, 0, 0); }
 
-/* Whether the driver prints anything besides its banner */
+/* What the driver prints besides its banner */
 extern bool messages_on;
 #define MESSAGE(...) ((void)(messages_on ? printf(__VA_ARGS__) : 0))
 

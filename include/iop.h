@@ -90,6 +90,7 @@ int StartThread(int thread, void *arg);
 int TerminateThread(int thread);
 int GetThreadId(void);
 int SleepThread(void);
+int WakeupThread(int thread);
 int iWakeupThread(int thread);
 int DelayThread(int microseconds);
 void USec2SysClock(u32 microseconds, struct sys_clock *clock);
@@ -101,6 +102,7 @@ struct sema_param {
     int initial, max;
 };
 int CreateSema(struct sema_param *param);
+int DeleteSema(int sema);
 int SignalSema(int sema);
 int iSignalSema(int sema);
 int WaitSema(int sema);
@@ -119,11 +121,14 @@ int StopHardTimer(int timer);
 struct cd_mode {
     u8 tries, spin, pattern, unused;
 };
+enum { CD_READ_DONE = 1 };                                  /* what the callback gets after a read */
 enum { CD_SYNC_WAIT = 0, CD_SYNC_POLL = 1, CD_SYNC_WAIT_COMMAND = 0x10, CD_SYNC_POLL_COMMAND = 0x11 };
 int sceCdRead(u32 sector, u32 count, void *to, struct cd_mode *mode);
 int sceCdGetError(void);
 int sceCdSync(int mode);
+int sceCdStop(void);
 int sceCdBreak(void);
+void *sceCdCallback(void (*function)(int reason));
 
 /* libsd. An entry is a register's number, plus the core and twice the voice of the core for those of
  * voices. */
@@ -148,6 +153,7 @@ u16 sceSdGetParam(u16 entry);
 void sceSdSetSwitch(u16 entry, u32 value);
 u32 sceSdGetSwitch(u16 entry);
 void sceSdSetAddr(u16 entry, u32 value);
+u32 sceSdGetAddr(u16 entry);
 void sceSdSetCoreAttr(u16 entry, u16 value);
 u16 sceSdNote2Pitch(u16 center_note, u16 center_fine, u16 note, s16 fine);
 int sceSdVoiceTrans(s16 channel, u16 mode, void *iop, u32 spu, u32 size);

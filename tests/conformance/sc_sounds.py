@@ -821,3 +821,50 @@ def disc_effects(d):
         if index % 50 == 49:
             d.cmd(0x18)
             d.check("nothing left", d.cmd(0x19, h), 0)
+
+
+@scenario(iso=True)
+def disc_stream(d):
+    """What is particular to streams in the commands for all sounds."""
+    d.start()
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    h = stream(d, SECTORS[2], 512)
+    d.check("handle", h & 0xFFFFFFFF, 0x84000002)
+    d.ticks(200)
+    level = lambda: [r[1:3] for r in registers(d)]
+    first = level()
+    d.cmd(0x22, h, FULL, 20, 2)
+    d.ticks(30)
+    d.check("a ramp to 1024 stays at the volume of the start", level(), first)
+    d.cmd(0x1B, h, FULL, 90)
+    d.check("but 0x1B raises it", level())
+    d.cmd(0x23, h, 270, 1, 30, 2)
+    d.cmd(0x22, h, 200, 30, 2)
+    follow(d, "ramps", 40)
+    d.check("no note, no bend", [d.cmd(0x1D, h), d.sim.call("snd989", 37, h)], [0, 0])
+    d.cmd(0x20, h, 500)
+    d.check("pitch modifier", registers(d))
+    d.cmd(0x16, 1 << 2)
+    d.check("paused", registers(d))
+    d.cmd(0x17, 1 << 2)
+    d.check("continued", registers(d))
+    d.cmd(0x22, h, STOP, 30, 2)
+    life = 0
+    while d.cmd(0x19, h) and life < 500:
+        d.ticks()
+        life += 1
+    d.check("ends after", life)
+
+
+@scenario(iso=True)
+def disc_cued_stream_is_started_by_continue(d):
+    d.start()
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    h = stream(d, SECTORS[2], cued=1)
+    d.ticks(200)
+    d.check("cued", [int(d.cmd(0x19, h) == h), registers(d)])
+    d.cmd(0x17, -1)
+    d.ticks(50)
+    d.check("continued", registers(d))
+    d.cmd(0x18)
+    d.check("stopped", [d.cmd(0x19, h), registers(d)])

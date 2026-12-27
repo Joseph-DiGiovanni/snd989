@@ -1,0 +1,395 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * The way of a file from the disc into the sound chip. Its pieces are read into the free halves of the IOP's
+ * buffers and wait there until the voice has left the half of the chip's memory they are for. All of this
+ * happens in the threads of the disc and of the transfers; the tick only looks at the results. */
+#include "stream.h"
+
+#include "error.h"
+#include "interrupts.h"
+#include "iop.h"
+
+enum { BLOCK = 16, FILE_HEAD = 48 };            /* bytes of an ADPCM block, and of a file's header */
+enum { TWO_SECTORS_FROM = 2000 }; /* an offset beyond which the header may cross a sector's end */
+
+enum { TAG_VAG = TAG('V', 'A', 'G', 'p'), TAG_VAG_LITTLE = TAG('p', 'G', 'A', 'V') };
+
+/* Flags of a block of the chip's sound format */
+enum { FLAG_END = 1, FLAG_REPEAT = 2, FLAG_START = 4 };
+
+struct vag_head {
+    u32 tag, version, unused;
+    u32 size, rate;
+};
+
+static u32 half_bytes(void) { return stream_memory.half_bytes; }
+static int half_index(const struct stream_half *h) { return h != &h->buffer->halves[0]; }
+
+/* A byte of a piece. In front of it is the piece of another buffer, which the original changes, too. NULL for
+ * what is not the streams' memory. */
+static u8 *byte_of_piece(const struct stream_half *h, s32 at)
+{
+    u8 *byte = h->data + at;
+
+    return byte >= stream_memory.data ? byte : NULL;
+}
+
+static u32 swap_bytes(u32 value)
+{
+    return value >> 24 | (value >> 8 & 0xFF00) | (value << 8 & 0xFF0000) | value << 24;
+}
+
+/* The buffers of a file */
+
+static bool is_unused(const struct stream_buffer *b) { return !b->file; }
+
+static void take_buffer(struct stream_file *f, struct stream_buffer *b)
+{
+    struct stream_buffer **end = &f->buffers;
+
+    while (*end)
+        end = &(*end)->next;
+    *end = b;
+    b->next = NULL;
+    b->file = f;
+    b->last_in_chip = b->watched = false;
+    b->next_offset = 0;
+    b->last_seen = 0;
+    b->doubts = 0;
+    b->played = 0;
+    for (int i = 0; i < HALVES; i++) {
+        struct stream_half *h = &b->halves[i];
+        h->state = HALF_FREE;
+        h->in_chip = false;
+        h->read_due = false;
+    }
+}
+
+bool buffers_take(struct stream_file *f, s32 count)
+{
+    int state = interrupts_off();
+    s32 found = 0;
+
+    for (s32 i = 0; i < stream_memory.count; i++)
+        found += is_unused(&stream_memory.buffers[i]);
+    if (found >= count)
+        for (s32 i = 0; count > 0; i++)
+            if (is_unused(&stream_memory.buffers[i])) {
+                take_buffer(f, &stream_memory.buffers[i]);
+                count--;
+            }
+    interrupts_back(state);
+    return count <= 0;
+}
+
+void file_give_back(struct stream_file *f)
+{
+    int state = interrupts_off();       /* a new stream may take each as soon as it is free */
+
+    for (struct stream_buffer *b = f->buffers; b; b = b->next)
+        b->file = NULL;
+    f->buffers = NULL;
+    f->state = FILE_NONE;
+    interrupts_back(state);
+}
+
+bool file_is_quiet(const struct stream_file *f)
+{
+    if (f->reads_header)
+        return false;
+    for (const struct stream_buffer *b = f->buffers; b; b = b->next)
+        for (int i = 0; i < HALVES; i++)
+            if (b->halves[i].state == HALF_READING || b->halves[i].state == HALF_SENDING)
+                return false;
+    return true;
+}
+
+void file_cancel_transfers(struct stream_file *f)
+{
+    for (struct stream_buffer *b = f->buffers; b; b = b->next)
+        for (int i = 0; i < HALVES; i++)
+            if (b->halves[i].state == HALF_SENDING && transfer_cancel(&b->halves[i].send))
+                b->halves[i].state = HALF_FREE;
+}
+
+void file_cancel_reads(struct stream_file *f)
+{
+    for (struct stream_buffer *b = f->buffers; b; b = b->next)
+        for (int i = 0; i < HALVES; i++)
+            if (b->halves[i].state == HALF_READING && disc_cancel(&b->halves[i].read)) {
+                b->halves[i].state = HALF_FREE;
+                f->reads_header = false;        /* there is no other read before that has ended */
+            }
+}
+
+/* Reading */
+
+static void piece_read(struct disc_request *r, s32 error);
+
+/* `first` is for a read from where the disc has just been, or has to go back to at once. */
+static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
+                       void (*done)(struct disc_request *, s32), bool first)
+{
+    const struct stream_buffer *b = h->buffer;
+
+    h->read.place = b->place + offset / SECTOR_BYTES;
+    h->read.bytes = bytes;
+    h->read.to = to;
+    h->read.context = h;
+    h->read.done = done;
+    if (first)
+        disc_queue_first(&h->read);
+    else
+        disc_queue(&h->read);
+}
+
+/* Reads the next piece of a channel. */
+static void read_piece(struct stream_half *h)
+{
+    struct stream_buffer *b = h->buffer;
+    u32 left = b->total - b->next_offset, offset = b->next_offset;
+    u32 size = min_u32(left, half_bytes());
+
+    h->length = size;
+    h->last = left <= half_bytes();
+    b->next_offset += size;
+    queue_read(h, offset, size, h->data, piece_read,
+               b->file->reads_header && offset == 0 && b == b->file->buffers);
+}
+
+/* Reads the piece that is due for a half once the last one has gone from it. */
+static void read_if_free(struct stream_buffer *b, int half)
+{
+    struct stream_half *h = &b->halves[half];
+    int state = interrupts_off();
+    bool now = h->read_due && h->state == HALF_FREE && !stream_is_ending(b->file->stream);
+
+    if (now) {
+        h->read_due = false;
+        now = b->next_offset < b->total;
+        if (now)
+            h->state = HALF_READING;
+    }
+    interrupts_back(state);
+    if (!now)
+        return;
+    read_piece(h);
+}
+
+static void ask_for_piece(struct stream_buffer *b, int half)
+{
+    b->halves[half].read_due = true;
+    read_if_free(b, half);
+}
+
+/* Asks for the pieces of both halves of all channels; those that follow are asked for when a half has been
+ * sent. Of a pair, the disc is at the left file now and goes there again after both pieces of the right
+ * one. */
+static void ask_for_start(struct stream_file *f)
+{
+    struct stream_buffer *left = f->buffers, *right = left->next;
+
+    ask_for_piece(left, 0);
+    if (right) {
+        ask_for_piece(right, 0);
+        ask_for_piece(right, 1);
+    }
+    ask_for_piece(left, 1);
+}
+
+/* Sending */
+
+static void set_flags(const struct stream_half *h, s32 block_at, u8 flags)
+{
+    u8 *byte = byte_of_piece(h, block_at + 1);
+    if (byte)
+        *byte = flags;
+}
+
+/* The flags that keep the voice in the buffer: from the end of a half it goes on to the loop address, which
+ * the driver sets to the other half. The last block of a file never sounds. The places are counted from the
+ * end as it is: with a size that is no multiple of a block they are bytes of sound, and nothing marks the
+ * end. The original plays on behind it then, and so has this one. */
+static void flag_piece(const struct stream_half *h)
+{
+    const s32 end = h->length;
+
+    if (end == 2 * BLOCK) {
+        set_flags(h, 0, FLAG_END);
+    } else if (end == BLOCK) {
+        memcpy(h->data + BLOCK, h->data, BLOCK);
+        set_flags(h, BLOCK, FLAG_START | FLAG_REPEAT | FLAG_END);
+        memset(h->data, 0, BLOCK);
+        set_flags(h, 0, FLAG_END);
+    } else if (!h->last) {
+        set_flags(h, 0, FLAG_START | FLAG_REPEAT);
+        set_flags(h, BLOCK, FLAG_REPEAT);
+        set_flags(h, end - BLOCK, FLAG_END | FLAG_REPEAT);
+    } else {
+        set_flags(h, 0, FLAG_START);
+        set_flags(h, end - 2 * BLOCK, FLAG_END);
+        set_flags(h, end - BLOCK, FLAG_START | FLAG_REPEAT | FLAG_END);
+    }
+}
+
+static void piece_sent(struct transfer *t)
+{
+    struct stream_half *h = t->context;
+    struct stream_buffer *b = h->buffer;
+    bool first_load = !h->in_chip;
+
+    h->in_chip = true;
+    if (h->last)
+        b->last_in_chip = true;
+    if (!first_load)
+        stream_set_loop_address(b, h->chip);
+    h->state = HALF_FREE;
+    read_if_free(b, half_index(h));
+    stream_piece_arrived(b->file);
+    if (stream_is_ending(b->file->stream))
+        stream_work_ended(b->file);
+}
+
+static void send_piece(struct stream_half *h)
+{
+    h->state = HALF_SENDING;
+    h->read_due = true;                 /* for the piece after it */
+    h->send.from = h->data;
+    h->send.spu_address = h->chip;
+    h->send.size = half_bytes();
+    h->send.context = h;
+    h->send.done = piece_sent;
+    transfer_queue(&h->send);
+}
+
+bool file_refill(struct stream_buffer *b, int half)
+{
+    struct stream_half *h = &b->halves[half];
+
+    if (h->state == HALF_FULL) {
+        send_piece(h);
+        return true;
+    }
+    /* Nothing is to come when the end of the file is in the chip already. */
+    return h->state == HALF_FREE && b->last_in_chip;
+}
+
+/* What has been read */
+
+static void fail(struct stream_file *f)
+{
+    struct stream *s = f->stream;
+
+    f->failed = true;
+    file_cancel_reads(&s->files[0]);
+    file_cancel_reads(&s->files[1]);
+    stream_work_ended(f);
+}
+
+static void piece_is_there(struct stream_half *h)
+{
+    struct stream_file *f = h->buffer->file;
+
+    if (stream_is_ending(f->stream)) {
+        h->state = HALF_FREE;
+        stream_work_ended(f);
+        return;
+    }
+    flag_piece(h);
+    h->state = HALF_FULL;
+    /* The first piece for a half need not wait for the voice. */
+    if (!h->in_chip)
+        send_piece(h);
+    else
+        stream_piece_arrived(f);
+}
+
+static void piece_read(struct disc_request *r, s32 error)
+{
+    struct stream_half *h = r->context;
+
+    if (error) {
+        h->state = HALF_FREE;
+        fail(h->buffer->file);
+        return;
+    }
+    piece_is_there(h);
+}
+
+/* Headers */
+
+static bool start_vag(struct stream_file *f, const struct vag_head *head)
+{
+    bool big_endian = head->tag == TAG_VAG;
+
+    f->size = big_endian ? swap_bytes(head->size) : head->size;
+    f->rate = big_endian ? swap_bytes(head->rate) : head->rate;
+    for (struct stream_buffer *b = f->buffers; b; b = b->next) {
+        b->total = b->head + f->size;
+        b->volume = FULL_VOLUME;
+        b->pan = f->channel_count == 1 ? 0 : b == f->buffers ? LEFT_PAN : RIGHT_PAN;
+    }
+    return true;
+}
+
+static void header_read(struct disc_request *r, s32 error)
+{
+    struct stream_half *h = r->context;
+    struct stream_buffer *b = h->buffer;
+    struct stream_file *f = b->file;
+    const void *head = h->data + b->head - FILE_HEAD;
+    /* Sound can only begin at a block of the chip's memory. */
+    u32 tag = b->head % BLOCK == 0 ? *(const u32 *)head : 0;
+    bool good = false;
+
+    h->state = HALF_FREE;
+    if (stream_is_ending(f->stream)) {
+        f->reads_header = false;
+        stream_work_ended(f);
+        return;
+    }
+    if (error)
+        good = false;
+    else if (tag == TAG_VAG || tag == TAG_VAG_LITTLE)
+        good = start_vag(f, head);
+    else
+        report_error_with(ERR_NOT_A_STREAM, b->place, b->head - FILE_HEAD, 0, 0);
+    if (good)
+        ask_for_start(f);
+    else
+        fail(f);
+    f->reads_header = false;
+}
+
+void file_load(struct stream_file *f)
+{
+    struct stream_half *h = &f->buffers->halves[0];
+
+    f->failed = false;
+    f->reads_header = true;
+    f->size = f->rate = 0;
+    f->state = FILE_LOADING;
+    h->state = HALF_READING;
+    queue_read(h, 0, h->buffer->head - FILE_HEAD > TWO_SECTORS_FROM ? 2 * SECTOR_BYTES : SECTOR_BYTES,
+               h->data, header_read, false);
+}
+
+/* As much as a voice needs is in the chip: everything, or both halves and the piece after them in the IOP. */
+bool file_is_loaded(const struct stream_file *f)
+{
+    const struct stream_buffer *b = f->buffers;
+
+    if (f->reads_header || f->failed)
+        return false;
+    for (const struct stream_buffer *each = b; each; each = each->next)
+        if (!each->halves[0].in_chip)
+            return false;
+    /* For the rest the left one of a pair decides, whose second piece is read after both of the right one. */
+    if (b->total <= half_bytes())
+        return true;
+    if (b->total <= HALVES * half_bytes())
+        return b->halves[1].in_chip;
+    /* A longer file has a piece in reserve, and the second may still be on its way to the chip. */
+    return b->halves[0].state == HALF_FULL
+           && (b->halves[1].in_chip || b->halves[1].state == HALF_SENDING);
+}

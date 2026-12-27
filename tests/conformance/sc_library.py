@@ -362,6 +362,17 @@ def reverb_waits_for_a_transfer_channel(d):
     export(d, 89, 0)
 
 
+# ---- loading ----
+
+@scenario(args=("stream_priority=80",))
+def stream_priority(d):
+    d.start()
+    before = {t.id for t in d.sim.threads()}
+    d.cmd(0x2A, 1, 0x2000, 1, 0)
+    added = [t.priority for t in d.sim.threads() if t.id not in before]
+    d.check("priorities", (min(added), max(added) <= 83), (80, True))
+
+
 def fill(d, leave):
     """Takes all of the IOP's memory but one piece."""
     kept = d.sim.alloc(leave) if leave else 0

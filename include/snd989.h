@@ -45,6 +45,19 @@ enum snd_command {
     CMD_RAMP_PAN,
     CMD_RAMP_NOTE,
     CMD_RAMP_BEND,
+    CMD_START_STREAMING = 0x2A,
+    CMD_UNUSED_2B,
+    CMD_PLAY_STREAM,
+    CMD_PAUSE_STREAM,
+    CMD_CONTINUE_STREAM,
+    CMD_STOP_STREAM,
+    CMD_STREAM_FILES_LEFT,
+    CMD_STREAM_POSITION,
+    CMD_STREAM_TIME_LEFT,
+    CMD_STREAM_LENGTH,
+    CMD_STOP_STREAMS,
+    CMD_END_STREAMING,
+    CMD_DISC_IS_IDLE,
     CMD_ALLOC = 0x39,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
@@ -60,7 +73,8 @@ enum snd_command {
     CMD_SPU_LARGEST_FREE,
     CMD_BATCH = 0x4D,
     CMD_SET_VOICE_RANGE,
-    CMD_SET_REVERB = 0x50,
+    CMD_HAS_STREAM_BEGUN,
+    CMD_SET_REVERB,
     CMD_RESERVE_REVERB,
     CMD_LOAD_ERROR
 };
@@ -86,6 +100,12 @@ enum {
     SND_SET_BEND = 0x10
 };
 
+/* Flags of CMD_PLAY_STREAM */
+enum {
+    SND_STREAM_CUED = 1,
+    SND_STREAM_REVERB = 2
+};
+
 /* What a module can hang into the driver */
 typedef void (*snd_error_handler)(s32 code, u32 a, u32 b, u32 c, u32 d);
 typedef void *(*snd_alloc_function)(s32 bytes, s32 kind, s32 *got);
@@ -105,9 +125,15 @@ enum snd_error {
     ERR_BANK_BODY_NOT_READ, ERR_SAMPLES_NOT_SENT, ERR_UNLOAD_NO_BANK = 0x14, ERR_UNLOAD_MUSIC_BANK,
     ERR_UNLOAD_BLOCK_BANK, ERR_BANK_TRANSFER_BUSY = 0x19, ERR_NO_SAMPLE_MEMORY, ERR_SAMPLE_PLACE_TAKEN,
     ERR_NO_SPU_MEMORY = 0x20, ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT,
-    ERR_NO_PROGRAM = 0x4E, ERR_LOCK_INTERRUPTS, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE,
-    ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK, ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE,
-    ERR_REVERB_PLACE
+    ERR_STREAMING_ALREADY, ERR_NO_TRANSFER_THREAD, ERR_NO_DISC_THREAD, ERR_NO_TRANSFER_DONE_THREAD,
+    ERR_NO_DISC_DONE_THREAD, ERR_NO_STREAM_MEMORY, ERR_NO_STREAM_BUFFERS, ERR_NO_STREAM_SPU_MEMORY,
+    ERR_NO_BUFFER_RECORD, ERR_NOT_STREAMING = 0x2F, ERR_NO_STREAM, ERR_STREAM_APART = 0x32, ERR_STREAM_BEHIND,
+    ERR_STREAM_OUTSIDE_AT_START, ERR_STREAM_OUTSIDE, ERR_STREAM_TOO_FAST, ERR_STREAM_GOES_BACK, ERR_DISC_WAIT,
+    ERR_STREAM_READ_NOT_STARTED = 0x3E, ERR_DISC_DONE_WAIT, ERR_STREAM_READ, ERR_NOT_A_STREAM = 0x45,
+    ERR_TRANSFER_WAIT, ERR_TRANSFER_DONE_WAIT, ERR_STREAM_LATE, ERR_HALF_QUEUED_TWICE, ERR_IDLE_NOT_STREAMING,
+    ERR_BUFFER_GIVEN_TWICE, ERR_NEXT_BUFFER_GIVEN_TWICE, ERR_STREAM_WITHOUT_BUFFERS, ERR_NO_PROGRAM,
+    ERR_LOCK_INTERRUPTS, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE, ERR_CHANNEL_NOT_SETTABLE,
+    ERR_NOT_A_BANK, ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE
 };
 
 /* The library's functions, by number. Of modifiers, bends, values of music registers and numbers of grains
@@ -149,6 +175,21 @@ void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode);              
 void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode);
 void snd_ramp_note(u32 handle, s32 note, s32 ticks, s32 mode);
 void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode);
+void snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin);
+u32 snd_play_stream(u32 sector_1, u32 sector_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
+                    u32 behind, u32 flags);
+void snd_pause_stream(u32 handle);                                                                  /* 50 */
+void snd_pause_streams(void);
+void snd_continue_stream(u32 handle);
+s32 snd_stream_files_left(u32 handle);
+void snd_set_stream_volume_pan(u32 handle, s32 volume, s32 pan);
+void snd_stop_stream(u32 handle);                                                                   /* 55 */
+void snd_end_streaming(void);
+void snd_stop_streams(void);
+u32 snd_stream_position(u32 handle);
+u32 snd_stream_time_left(u32 handle);
+u32 snd_stream_length(u32 handle);                                                                  /* 60 */
+s32 snd_is_disc_idle(s32 wait);
 s32 snd_read_to_iop(u32 sector, u32 count, void *to);
 s32 snd_read_sync(s32 mode);
 s32 snd_break_read(void);                                                                           /* 65 */
@@ -175,6 +216,7 @@ void snd_set_pan_table(const void *table);
 void snd_set_voice_range(s32 channel, s32 first, s32 last);
 void snd_set_memory_functions(snd_alloc_function alloc, snd_free_function free);
 s32 snd_read_bytes(u32 sector, u32 offset, u32 size, void *to);
+s32 snd_has_stream_begun(u32 handle);
 void snd_set_error_handler(snd_error_handler handler);                                              /* 100 */
 void snd_set_reverb(u32 cores, s32 type, s32 depth, s32 delay, s32 feedback);
 void snd_reserve_reverb(u32 cores, s32 type);

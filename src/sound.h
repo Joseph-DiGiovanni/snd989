@@ -22,6 +22,7 @@ struct sound {
     const void *record;                 /* of the bank */
     u8 type, channel;
     bool paused, stopping;
+    volatile bool place_kept;           /* it has ended, but its place is still in use */
     s16 volume;                         /* 0 to 127 */
     s16 pan;
     s16 modifier;                       /* added to the note, 1/128 of a semitone */
@@ -44,7 +45,7 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class tone_class, block_class;
+extern const struct sound_class tone_class, stream_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
 
 /* Sounds of a type live in an array of structures. */

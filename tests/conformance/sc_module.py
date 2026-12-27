@@ -11,6 +11,7 @@ ERROR = 100                                     # the number of the callback tha
 SOUND_MEMORY = 0x200000 - 0x5040
 # Sectors of a bank of effects and of a stream on the game's disc
 EFFECTS = 123171
+STREAM = 186638
 LOOPING = 5                                     # one of its sounds, which goes on until it is stopped
 
 
@@ -297,6 +298,20 @@ def fade_out_and_stop_with_sign_extension(d):
         d.cmd(0x22, sound, word, 20, 0)
         d.ticks(40)
         d.check("ended", d.cmd(0x19, sound))
+
+
+@scenario(iso=True)
+def stream_arguments_are_packed_in_halves(d):
+    d.start()
+    d.check("set up", d.cmd(0x2A, 1, 0x2000, 1, 0xF0))      # any nonzero word becomes a result of 1
+    last = [2, 0] + [0]
+    sound = d.cmd(0x2C, STREAM, 0, 0x300 << 16, 90 << 16, *last)
+    d.sim.run(1)
+    d.cmd(0x2F, sound)
+    d.sim.run(0.2)
+    sound = d.cmd(0x2C, STREAM, 0, 0x100 << 16, 270 << 16, *last)
+    d.sim.run(0.7)
+    d.check("begun", d.cmd(0x4F, sound))
 
 
 # ---- sound chip memory ----

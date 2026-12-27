@@ -7,8 +7,8 @@
 
 enum { CORES = 2, BOTH_CORES = 3, CORE_VOICES = 24, VOICES = CORES * CORE_VOICES };
 
-/* Voices with these priorities are safe from others. Those of the game with the higher one even keep their
- * voice when all are silenced. */
+/* Voices with these priorities are safe from others. Those of the ring, of streams and of the game with the
+ * higher one even keep their voice when all are silenced. */
 enum { PRIORITY_SAFE = 126, PRIORITY_KEPT = 127 };
 
 enum voice_state { VOICE_FREE, VOICE_PLAYING, VOICE_ALLOCATED, VOICE_RESERVED, VOICE_STREAM };
@@ -33,6 +33,10 @@ struct tone {
 };
 enum { TONE_REVERB = 1 };
 _Static_assert(sizeof(struct tone) == 24, "as in the file");
+
+/* The envelope of sounds that bring their own: full at once, and silent at once when keyed off */
+enum { STEADY_ADSR1 = 0x000F, STEADY_ADSR2 = 0x1FC0 };
+static inline u32 pitch_of_rate(u32 rate) { return rate * 4096 / 48000; }
 
 struct sound;
 
@@ -99,6 +103,8 @@ void voice_set_tone(struct voice *v, const struct tone *tone);
 void voice_start(struct voice *v, struct sound *owner, const struct tone *tone);
 /* Queues the key-off; the owner then does not have the voice any more. */
 void voice_stop(struct voice *v);
+/* A voice of a stream or the ring goes through its release like any other. */
+void voice_let_go(struct voice *v);
 /* Cuts voices off at once, whatever they are used for. */
 void voices_silence(const u32 mask[CORES]);
 /* Stops, or cuts off, the voices of a mask. */

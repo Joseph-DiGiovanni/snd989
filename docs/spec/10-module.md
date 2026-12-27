@@ -86,6 +86,7 @@ unloaded. A replacement gives back what it has taken and enables interrupts.
 | tick | `tick_priority` (9) | from startup to shutdown | [the tick](#the-tick) |
 | commands | *p* (58) | from load | service `0x123456` |
 | bank loads | *p* + 1 (59) | from load | service `0x123457` |
+| transfer queue | *s* (60) | from command `0x2A` to `0x35` | [streams](70-streams.md): sends stream data to the sound chip |
 | transfer done | *s* + 1 (61) | same | streams: after a transfer |
 | disc queue | *s* + 2 (62) | same | streams: starts disc reads |
 | disc done | *s* + 3 (63) | same | streams: after a disc read |
@@ -249,6 +250,19 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `23` | ramp the pan | handle; pan; direction; ticks; kind | none | 30 |
 | `24` | ramp the pitch | handle; note × 128 + fine; ticks; kind | none | 30 |
 | `25` | ramp the pitch bend | handle; bend; ticks; kind | none | 30 |
+| `2A` | set up streaming; the driver takes the disc **W** | number of streams; buffer bytes; drive speed; nonzero for a buffer for command `38` | none | [70](70-streams.md) |
+| `2B` | nothing | | none | |
+| `2C` | play a stream | see [below](#packed-arguments) | handle; 1 when queued behind another; or 0 | 70 |
+| `2D` | pause a stream | handle | none | 70 |
+| `2E` | continue a stream (starts a cued one) | handle | none | 70 |
+| `2F` | stop a stream | handle | none | 70 |
+| `30` | how many files a stream has to play | handle | count | 70 |
+| `31` | how far a stream has played | handle | 1/1024 s | 70 |
+| `32` | how much a stream has left | handle | 1/1024 s | 70 |
+| `33` | how long a stream is | handle | 1/1024 s | 70 |
+| `34` | stop all streams and wait for their end **W** | | none | 70 |
+| `35` | end streaming, give the disc back **W** | | none | 70 |
+| `36` | are the driver's disc reads over **W** | nonzero to wait for it | 1 if over, 0 if not | 70 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -264,12 +278,28 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `4B` | the largest free piece of it | | bytes | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
 | `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
+| `4F` | has a stream begun | handle | 1 yes, 0 not yet, or no such stream | 70 |
 | `50` | set reverb type, depth, delay and feedback **W** | mask of cores; type; depth (both sides); delay; feedback | none | 20 |
 | `51` | set memory aside for reverb | mask of cores; largest type | none | 20 |
 | `52` | the last load's error | | 0, `0x100` and up: 40 | 40 |
 
 A bank or sequence is identified by its IOP address. Commands `01`, `0E`, `3B` and `50` can also wait for
 one of the [transfer channels](#transfers-to-the-sound-chip) in a loop without sleeping.
+
+#### Packed arguments
+
+Command `2C`, seven words. The halves are **not** sign-extended, so a negative volume or pan can not be
+given here (the exported function takes them):
+
+| Word | Field |
+|---|---|
+| 0 | sector of the first file |
+| 1 | sector of the second file, or 0 |
+| 2 | low u16: byte offset of the first in its sector; high u16: volume |
+| 3 | low u16: byte offset of the second; high u16: pan |
+| 4 | volume channel |
+| 5 | handle of the stream to queue it on, or 0 |
+| 6 | flags: 1 cued, 2 reverb |
 
 ## Startup: command 0x00
 
@@ -315,6 +345,7 @@ In this order:
 2. All banks are unloaded, music banks first, then block banks, then the remaining sequences; their sounds
    stop ([banks](40-banks.md)).
 3. The voice lock's semaphore is deleted.
+4. [Streaming](70-streams.md) is ended as by command `0x35`.
 5. KOFF[0] and KOFF[1] are written with `0xFFFFFF`.
 6. The tick thread is ended, and the timer is stopped and given back. The driver waits for the timer's end in a
    loop without sleeping, which takes a tick at most.
@@ -411,6 +442,11 @@ and reverb. In all these a failure is reported again with the error of that part
 
 ## Transfers to the sound chip
 
+The chip's two transfer channels, 0 and 1, are shared by banks, streams, the ring and reverb, and each has a
+lock. A bank load, a reverb type and the ring take channel 0 if it is free, else 1. If neither is, they try
+again in a loop without sleeping. Taking a channel clears its transfer interrupt handler. Streams use the
+channels through a queue of their own ([streams](70-streams.md)). The lock is given up:
+
 - by a stream's or a bank's transfer when it has ended (in the interrupt);
 - by reverb, whose work area the channel clears, 10 ticks after it began, without looking at the transfer;
 - by the ring when it is closed. The ring keeps a channel for as long as it is open, so that streams and
@@ -440,9 +476,11 @@ sceSifSendCmd:
 | more data | none: 0, 0 and 0 |
 
 When the state is not 0 it goes first and the error second; when it is 0 the error goes first. So whoever sees
-the state become 0 finds the error in place. Each command is sent with interrupts suspended, and then waited
-for in a loop that asks sceSifDmaStat, before the next one. One that is refused is not sent again *(read, not
-run)*. When they are sent, and with which errors, is on the page of [banks](40-banks.md).
+the state become 0 finds the error in place. Each command is sent with interrupts suspended, and then waited for
+in a loop that asks sceSifDmaStat, before the next one. One that is refused is not sent again *(read, not run)*.
+When they are sent, and with which errors, is on the pages of [banks](40-banks.md) and [streams](70-streams.md).
+For command `0x38` the game sets the state itself before it sends the command; the driver only clears it.
+
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -488,6 +526,20 @@ as there unless shown; a function without a result returns nothing useful.
 | 41 | `23` | 30 |
 | 42 | `24` | 30 |
 | 43 | `25` | 30 |
+| 48 | `2A` | 70 |
+| 49 | `2C`: (sector 1, sector 2, offset 1, offset 2, volume, pan, volume channel, queue on, flags), all 32 bits | 70 |
+| 50 | `2D` | 70 |
+| 51 | pause all streams | 70 |
+| 52 | `2E` | 70 |
+| 53 | `30` | 70 |
+| 54 | set a stream's volume and pan: (handle, volume, pan) | 70 |
+| 55 | `2F` | 70 |
+| 56 | `35` | 70 |
+| 57 | `34` | 70 |
+| 58 | `31` | 70 |
+| 59 | `32` | 70 |
+| 60 | `33` | 70 |
+| 61 | `36` | 70 |
 | 62 | read disc sectors to IOP memory: (sector, count, void *to); 1 if begun, else 0 | 70 |
 | 64 | wait or ask for the end of such a read: (mode as sceCdSync's) | 70 |
 | 65 | `37` | 70 |
@@ -514,6 +566,7 @@ as there unless shown; a function without a result returns nothing useful.
 | 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 98 | read bytes from the disc and wait: (sector, offset, bytes, void *to); 1 or 0 | 40 |
+| 99 | `4F` | 70 |
 | 100 | set the [error handler](#errors): (handler, or 0) | this |
 | 101 | `50` | 20 |
 | 102 | `51` | 20 |
@@ -553,6 +606,32 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `22` | allocation at an address goes past the free piece | | this |
 | `23` | allocation at an address: not free | | this |
 | `24` | tick released more often than held | | this |
+| `25` | streaming is already set up | | 70 |
+| `26` to `29` | a streaming thread could not be created (transfer queue, disc queue, transfer done, disc done) | | 70 |
+| `2A` | no memory for the stream records | number of streams, bytes of one | 70 |
+| `2B` | no memory for the stream buffers | bytes of one, number of streams | 70 |
+| `2C` | no sound chip memory for the stream buffers | | 70 |
+| `2D` | no memory for a buffer's record | | 70 |
+| `2F` | stream played before streaming is set up | | 70 |
+| `30` | no free stream record | | 70 |
+| `31` | a stream's voice address can not be read twice the same | | 70 |
+| `32` | the voices of a stream are too far apart | | 70 |
+| `33` | a voice of a pair is too far behind what has been read | | 70 |
+| `34` | a stream's voice stays outside its buffer | | 70 |
+| `35` | a stream's voice left its buffer after playing | | 70 |
+| `36` | a stream's voice changes halves too fast | | 70 |
+| `37` | a stream's voice went back within its half | | 70 |
+| `38` | disc queue: wait failed | kernel's code | 70 |
+| `3E` | a stream's read could not be started | the same four, but only the first is right | 70 |
+| `3F` | disc done: wait failed | kernel's code | 70 |
+| `40` | a stream's read failed | sceCdGetError or -1, sector, count, address | 70 |
+| `45` | not a stream file | sector, byte offset | 70 |
+| `47` | transfer done: wait failed | kernel's code | 70 |
+| `48` | half of a buffer queued for the sound chip before it was read | | 70 |
+| `49` | half of a buffer queued twice for the disc | | 70 |
+| `4A` | command `36` before streaming is set up (its result is then 1) | | 70 |
+| `4B`, `4C` | buffer given to a stream twice; to its next file | | 70 |
+| `4D` | volume of a stream without buffers | | 70 |
 | `4E` | no such program in a music bank | | 50 |
 | `4F` | wait for the voice lock with interrupts off | | 20 |
 | `50` | wait for the voice lock failed | kernel's code | 20 |

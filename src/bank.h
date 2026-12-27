@@ -109,4 +109,5 @@ bool bank_is_loaded(s32 handle);
 void block_bank_prepare(struct block_bank *bank);
 void music_bank_prepare(struct music_bank *bank);
 
+
 #endif

@@ -1,0 +1,1158 @@
+# SPDX-License-Identifier: MIT
+"""Streams from the disc and data reads through the driver (docs/spec/70-streams.md).
+
+The files are generated: a small sparse disc image with VAG and VPK files whose ADPCM blocks are all different, so that
+every piece of sound memory shows which part of a file it holds. H is half a stream buffer, 4096 bytes here.
+"""
+import atexit
+import os
+import struct
+import tempfile
+
+import grains
+import makebank as mb
+from harness import scenario
+
+CUED, REVERB, LOOP = 1, 2, 4
+H = 4096
+SECTOR = 2048
+HEADER = 48
+
+
+# ---- the disc ----
+
+def adpcm(size, seed):
+    """Blocks with a running number in their second pair of bytes, some sound in the others and no flags."""
+    out = bytearray()
+    for i in range(size // 16):
+        x = (seed * 7919 + i * 31) & 0xFFFF
+        out += struct.pack("<BBH", 0x04 + (i & 0x10), 0, (seed + i) & 0xFFFF) + bytes((x >> (k % 9) ^ k * 37) & 0x77 for k in range(12))
+    return bytes(out)
+
+
+def vag(size, rate=48000, little=False, offset=0, seed=1):
+    e = "<" if little else ">"
+    head = (b"pGAV" if little else b"VAGp") + struct.pack(e + "IIII", 0x20, 0, size, rate)
+    return bytes(offset) + head.ljust(HEADER, b"\0") + adpcm(size, seed)
+
+
+def vpk(size, channels, buffer=2 * H, rate=48000, parts=None):
+    parts = parts or [(127, i, (270, 90, 0, 180)[i % 4]) for i in range(channels)]
+    head = b" KPV" + struct.pack("<5I", size, SECTOR, buffer, rate, channels)
+    head += b"".join(struct.pack("<BBh", *p) for p in parts)
+    half, data = buffer // 2, [adpcm((size + buffer) // 16 * 16, 1000 * (c + 1)) for c in range(channels)]
+    groups = b"".join(d[at:at + half].ljust(half, b"\0") for at in range(0, size, half) for d in data)
+    return head.ljust(SECTOR, b"\0") + groups
+
+
+def ragged(total, seed, marked=0):
+    """A VAG that reaches `total` bytes, whatever its size: the last bytes are a part of a block. marked: the blocks behind
+    one with flag 1, the end mark of the file itself."""
+    size = total - HEADER
+    out = bytearray(vag(size + 15, seed=seed)[:total])
+    out[12:16] = struct.pack(">I", size)
+    if marked:
+        out[HEADER + (size // 16 - marked - 1) * 16 + 1] = 1
+    return bytes(out)
+
+
+def data_of(total):
+    """The size of the ADPCM data of a VAG that reaches `total` bytes, its header included."""
+    return total - HEADER
+
+
+FILES = {
+    # name: (sector, contents)
+    "long": (100, vag(120000)), "long2": (200, vag(120000, seed=9000)),
+    "middle": (300, vag(40000, seed=3)), "short": (330, vag(3200, seed=5)), "two": (340, vag(6400, seed=6)),
+    "tiny": (345, vag(64, seed=7)), "two blocks": (347, vag(32, seed=8)),
+    "= H": (350, vag(data_of(H))), "H + 16": (360, vag(data_of(H + 16))), "2H": (370, vag(data_of(2 * H))),
+    "2H + 16": (380, vag(data_of(2 * H + 16))), "2H + 32": (390, vag(data_of(2 * H + 32))),
+    "2H + 48": (400, vag(data_of(2 * H + 48))), "3H": (410, vag(data_of(3 * H))),
+    "3H - 2032": (420, vag(data_of(3 * H - 2032))), "3H - 2048": (430, vag(data_of(3 * H - 2048))),
+    "8 kHz": (440, vag(8000, 8000)), "22 kHz": (450, vag(20000, 22050)), "44 kHz": (460, vag(30000, 44100)),
+    "96 kHz": (480, vag(60000, 96000)), "little": (520, vag(20000, 32000, little=True)),
+    "offset 512": (540, vag(20000, offset=512, seed=20)), "offset 2000": (560, vag(20000, offset=2000, seed=21)),
+    "offset 2016": (580, vag(20000, offset=2016, seed=22)), "offset 16": (600, vag(3200, offset=16, seed=23)),
+    "late seam 1": (630, vag(3 * H - 3104 - 1984 - HEADER, offset=1984, seed=100)),
+    "late seam 2": (640, vag(3 * H - 2048 - 1984 - HEADER, offset=1984, seed=200)),
+    "junk": (620, b"bad!" * 2048),      # nor does it look like flags where it stays in a buffer
+    "vpk": (700, vpk(40000, 2)), "vpk short": (760, vpk(3200, 2)), "vpk two": (780, vpk(6400, 2)),
+    "vpk mono": (800, vpk(20000, 1, parts=[(100, 0, 45)])), "vpk three": (840, vpk(20000, 3)),
+    "vpk 16K": (900, vpk(20000, 2, buffer=16384)), "vpk parts": (960, vpk(40000, 2, parts=[(127, 3, 270), (64, 9, 90)])),
+    "ragged": (1170, ragged(4 * H + 1001, 31)), "ragged 2": (1190, ragged(5 * H + 385, 32)),
+    "ragged marked": (1210, ragged(4 * H + 1001, 33, marked=5)), "ragged short": (1225, ragged(H + 390, 34)),
+    "ragged front": (1230, ragged(4 * H + 17, 35)), "vpk ragged": (1250, vpk(4 * H + 1001, 2)),
+    "vpk ragged 2": (1280, vpk(3 * H + 1001, 2)),
+    "ragged 3": (1310, ragged(4 * H + 3001, 36)), "ragged 4": (1330, ragged(5 * H + 3001, 37)),
+    "vpk ragged 3": (1346, vpk(2 * H - 35, 2)), "vpk ragged mono": (1358, vpk(2 * H - 35, 1)),
+    "seam of 32": (1366, vag(H + 48 - 1984 - HEADER, offset=1984, seed=38)),
+    "seam of 16": (1372, vag(H + 32 - 1984 - HEADER, offset=1984, seed=39)),
+    "data": (1100, bytes((i * 167 + (i >> 8)) & 255 for i in range(64 * SECTOR))),
+    "vpk three short": (1380, vpk(3200, 3)), "vpk three two": (1390, vpk(6400, 3)),
+}
+SECTORS = 1410
+_image = None
+
+
+def disc():
+    """The path of the image, made once in a run."""
+    global _image
+    if _image is None:
+        handle, path = tempfile.mkstemp(suffix=".iso", prefix="streams-")
+        with os.fdopen(handle, "wb") as f:
+            f.truncate(SECTORS * SECTOR)
+            for sector, contents in FILES.values():
+                f.seek(sector * SECTOR)
+                f.write(contents)
+        atexit.register(os.unlink, path)
+        _image = path
+    return _image
+
+
+def stream_scenario(**options):
+    return scenario(iso=disc, **options)
+
+
+# ---- the commands ----
+
+def set_up(d, what, *words, wanted=None):
+    """Command 0x2A, which gives no result."""
+    d.cmd(0x2A, *words)
+
+
+def setup(d, buffers=1, size=2 * H, speed=1, for_data=1):
+    d.start()
+    set_up(d, "set up", buffers, size, speed, for_data)
+
+
+def begun(d, handle):
+    """Command 0x4F: 0 until the stream has been loaded, then 1, and 0 again when it is gone;
+    0x19 tells the two apart. The result is -1 then."""
+    answer = d.cmd(0x4F, handle)
+    return -1 if answer == 0 and d.cmd(0x19, handle) != handle else answer
+
+
+def play(d, name, second=None, volume=1024, pan=0, channel=2, behind=0, flags=0, offsets=(0, 0), what="handle"):
+    first = FILES[name][0] if isinstance(name, str) else name
+    words = [first, FILES[second][0] if second else 0, volume << 16 | offsets[0], (pan & 0xFFFF) << 16 | offsets[1], channel, behind]
+    handle = d.cmd(0x2C, *words, flags)
+    d.check(what, handle)
+    return handle
+
+
+def state(d, handle, name="state", place=True):
+    """What a game can ask of a stream. Without `place` the position and the time left are left out."""
+    d.check(name, [d.cmd(n, handle) for n in ((0x4F, 0x30, 0x31, 0x32, 0x33) if place else (0x4F, 0x30, 0x33))]
+            + [d.cmd(0x19, handle) == handle])
+
+
+def voices(d, name="voices"):
+    d.check(name, [(v.number, v.volume_left, v.volume_right, v.pitch, v.starts) for v in d.sim.voices()])
+
+
+def follow(d, handle, ticks, step=20, place=True):
+    """Runs on, asking for the state now and then."""
+    for i in range(0, ticks, step):
+        d.ticks(step)
+        state(d, handle, f"after {i + step}", place)
+
+
+def finish(d, handle, limit=4000):
+    """Runs until the stream has ended; the handle must go stale."""
+    for _ in range(limit):
+        if begun(d, handle) == -1:
+            break
+        d.ticks(1)
+    d.check("ended", begun(d, handle), -1)
+    d.ticks(3)
+    voices(d, "voices at the end")
+
+
+@stream_scenario()
+def streams_set_up_twice(d):
+    setup(d)
+    set_up(d, "again", 2, 4 * H, 1, 1)
+    finish(d, play(d, "two"))
+
+
+@stream_scenario()
+def streams_set_up_impossible(d):
+    d.start()
+    set_up(d, "no buffers", 0, 2 * H, 1, 1)
+    set_up(d, "too much", 40, 0x10000, 1, 1)
+    set_up(d, "then right", 1, 2 * H, 1, 1)
+    finish(d, play(d, "two"))
+
+
+@stream_scenario()
+def streams_buffer_sizes(d):
+    """Rounded down to 4096, at least 8192; the reads and transfers show the size."""
+    d.start()
+    for size in (0, -5, 4096, 8191, 12288, 16384 + 100):
+        set_up(d, f"size {size}", 1, size, 1, 1)
+        handle = play(d, "middle")
+        d.ticks(100)
+        state(d, handle)
+        d.cmd(0x35)
+
+
+@stream_scenario()
+def streams_drive_speed(d):
+    """The third word goes into the read mode, its low byte only."""
+    d.start()
+    for speed in (0, 1, 0x101):
+        set_up(d, f"speed {speed}", 1, 2 * H, speed, 1)
+        finish(d, play(d, "short"))
+        d.cmd(0x35)
+
+
+@stream_scenario()
+def streams_close_and_reopen(d):
+    setup(d, 2)
+    old = play(d, "long")
+    d.ticks(60)
+    d.cmd(0x35)
+    voices(d, "none left")
+    d.check("closed", [play(d, "short", what="not set up"), d.cmd(0x36, 0)])
+    d.cmd(0x35)
+    set_up(d, "open again", 1, 2 * H, 1, 1)
+    new = play(d, "short")
+    d.check("numbered anew", old == new)
+    finish(d, new)
+
+
+# ---- one file ----
+
+def one_file(name, flags=0, ticks=None):
+    def run(d):
+        setup(d)
+        handle = play(d, name, flags=flags)
+        state(d, handle, "at the start")
+        if ticks:
+            follow(d, handle, ticks, 40)
+            d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+for _name in ("tiny", "two blocks", "short", "= H", "H + 16", "two", "2H", "2H + 16", "2H + 32", "2H + 48", "3H", "middle",
+              "8 kHz", "22 kHz", "44 kHz", "96 kHz", "little"):
+    stream_scenario(name="stream file " + _name)(one_file(_name))
+for _name in ("short", "= H", "H + 16", "2H", "2H + 16", "2H + 32", "2H + 48", "3H", "3H - 2032", "3H - 2048", "22 kHz"):
+    stream_scenario(name="stream loop " + _name)(one_file(_name, LOOP, 400))
+
+
+@stream_scenario()
+def stream_offsets(d):
+    """The offset is part of the first piece; a header over byte 2000 takes two sectors."""
+    setup(d)
+    for offset in (16, 512, 2000, 2016):
+        finish(d, play(d, f"offset {offset}", offsets=(offset, 0)))
+
+
+@stream_scenario()
+def stream_loop_with_offset(d):
+    setup(d)
+    for offset in (16, 512):
+        handle = play(d, f"offset {offset}", offsets=(offset, 0), flags=LOOP)
+        follow(d, handle, 400, 50)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@stream_scenario()
+def stream_reverb_flag(d):
+    setup(d, 2)
+    a, b = play(d, "middle", flags=REVERB), play(d, "middle", flags=0)
+    d.ticks(80)
+    d.check("wet", [(v.wet_left, v.wet_right) for v in d.sim.voices()])
+    finish(d, a)
+    finish(d, b)
+
+
+@stream_scenario()
+def stream_bad_header(d):
+    """The handle comes first, and goes stale when the header is seen."""
+    setup(d)
+    handle = play(d, "junk")
+    d.check("not yet", begun(d, handle))
+    finish(d, handle)
+    finish(d, play(d, "short"))
+
+
+@stream_scenario()
+def streams_many(d):
+    """No buffer left gives 0; buffers are given back and slots numbered on."""
+    setup(d, 3)
+    handles = [play(d, n) for n in ("long", "middle", "two")]
+    play(d, "short", what="none left")
+    d.ticks(100)
+    voices(d)
+    finish(d, handles[2])
+    play(d, "short", "short", what="no pair")
+    d.check("other", play(d, "short"))
+    for h in handles:
+        d.cmd(0x2F, h)
+    d.ticks(100)
+    voices(d)
+
+
+@stream_scenario()
+def stream_without_voice(d):
+    """A volume channel with one voice has room for one stream, and none for a pair."""
+    setup(d, 3)
+    d.cmd(0x4E, 3, 30, 30)
+    play(d, "middle", "middle", channel=3, what="no pair")
+    a = play(d, "middle", channel=3)
+    play(d, "middle", channel=3, what="no voice")
+    d.ticks(80)
+    voices(d)
+    b = play(d, "middle", channel=2)
+    finish(d, a)
+    finish(d, b)
+
+
+# ---- pairs and volume ----
+
+@stream_scenario()
+def stream_pair(d):
+    setup(d, 2)
+    handle = play(d, "long", "long2")
+    follow(d, handle, 400, 50)
+    voices(d)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_pair_two_pieces(d):
+    setup(d, 2)
+    finish(d, play(d, "two", "two", pan=180))
+
+
+@stream_scenario()
+def stream_pair_loop(d):
+    setup(d, 2)
+    handle = play(d, "middle", "middle", flags=LOOP, pan=20)
+    follow(d, handle, 800, 100)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_pair_cued(d):
+    setup(d, 2)
+    handle = play(d, "middle", "middle", flags=CUED, pan=300)
+    d.ticks(100)
+    state(d, handle)
+    voices(d)
+    d.cmd(0x2E, handle)
+    d.ticks(30)
+    d.cmd(0x2D, handle)
+    voices(d, "paused")
+    d.cmd(0x2E, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_volumes_at_start(d):
+    setup(d, 4)
+    for volume, pan in ((0, 0), (1, 0), (100, 45), (512, 90), (1000, 135), (1024, 180), (1024, 225), (700, 270), (1024, 359), (1024, -1)):
+        handle = play(d, "middle", volume=volume, pan=pan)
+        d.ticks(80)
+        voices(d, f"volume {volume} pan {pan}")
+        d.cmd(0x2F, handle)
+        d.ticks(40)
+
+
+@stream_scenario()
+def stream_volume_changes(d):
+    setup(d)
+    handle = play(d, "long", volume=512, pan=30)
+    d.ticks(50)
+    for volume, pan in ((1024, -2), (4096, 90), (0x7FFFFFFF, 200), (300, -1), (-127, 0), (-64, 300), (-200, -2), (0, 10), (1024, 359), (1024, 400)):
+        d.cmd(0x1B, handle, volume, pan)
+        voices(d, f"volume {volume} pan {pan}")
+    d.cmd(0x1B, handle, 1024, 0)
+    for volume in (1024, 700, 300, 0, 1024):
+        d.cmd(9, 2, volume)
+        voices(d, f"channel volume {volume}")
+
+
+@stream_scenario()
+def stream_volume_before_load(d):
+    """What is set while the file loads counts when it starts."""
+    setup(d)
+    handle = play(d, "middle")
+    d.cmd(0x1B, handle, 400, 120)
+    d.cmd(9, 2, 800)
+    d.ticks(80)
+    voices(d)
+
+
+@stream_scenario()
+def stream_pitch_modifier(d):
+    """Without effect."""
+    setup(d)
+    handle = play(d, "long", flags=CUED)
+    d.ticks(50)
+    d.cmd(0x20, handle, 300)
+    voices(d, "cued")
+    d.cmd(0x2E, handle)
+    for m in (0, 1, 64, 127, 128, 129, 200, 1536, 2000, -1, -64, -127, -128, -129, -1536, 0):
+        d.cmd(0x20, handle, m)
+        voices(d, f"modifier {m}")
+
+
+@stream_scenario()
+def stream_ramps(d):
+    """Volume and pan ramps work on streams; a fade to -4 ends one."""
+    setup(d)
+    handle = play(d, "long", volume=800)
+    d.ticks(60)
+    d.cmd(0x22, handle, 512, 60, 0)
+    d.cmd(0x23, handle, 90, 0, 60, 0)
+    d.ticks(100)
+    voices(d)
+    d.cmd(0x22, handle, -4, 50, 0)
+    finish(d, handle)
+
+
+# ---- cue, pause, stop ----
+
+@stream_scenario()
+def stream_cued(d):
+    setup(d)
+    handle = play(d, "middle", flags=CUED)
+    state(d, handle, "loading")
+    d.ticks(200)
+    state(d, handle, "loaded")
+    voices(d, "silent")
+    d.cmd(0x2E, handle)
+    d.cmd(0x2E, handle)
+    voices(d, "sounds")
+    follow(d, handle, 60)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_cued_and_let_go_early(d):
+    setup(d)
+    handle = play(d, "middle", flags=CUED)
+    d.cmd(0x2E, handle)
+    state(d, handle, "loading")
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_paused(d):
+    setup(d)
+    handle = play(d, "middle")
+    d.ticks(100)
+    d.cmd(0x2D, handle)
+    d.cmd(0x2D, handle)
+    voices(d, "paused")
+    before = d.cmd(0x31, handle)
+    d.ticks(300)
+    d.check("stood still", d.cmd(0x31, handle) == before)
+    state(d, handle)
+    d.cmd(0x1B, handle, 500, 90)
+    voices(d, "still silent")
+    d.cmd(0x2E, handle)
+    voices(d, "goes on")
+    d.cmd(0x13, handle)
+    d.ticks(10)
+    d.cmd(0x14, handle)
+    d.cmd(0x16, 1 << 2)
+    voices(d, "its group paused")
+    d.cmd(0x17, 1 << 2)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_paused_while_loading(d):
+    setup(d)
+    handle = play(d, "middle")
+    d.ticks(5)
+    d.cmd(0x2D, handle)
+    d.ticks(100)
+    state(d, handle)
+    voices(d)
+    d.cmd(0x2E, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_stopped(d):
+    """At each stage: while the header is read, while pieces are, while it plays, cued, paused."""
+    setup(d)
+    for wait, flags in ((0, 0), (5, 0), (18, 0), (80, 0), (80, CUED), (80, LOOP)):
+        handle = play(d, "middle", flags=flags)
+        d.ticks(wait)
+        d.cmd(0x2F, handle)
+        d.check("muted", [(v.volume_left, v.volume_right) for v in d.sim.voices()])
+        finish(d, handle)
+    handle = play(d, "middle")
+    d.ticks(80)
+    d.cmd(0x2D, handle)
+    d.cmd(0x15, handle)
+    finish(d, handle)
+    finish(d, play(d, "short"))
+
+
+@stream_scenario()
+def stream_stale_handles(d):
+    setup(d)
+    handle = play(d, "short")
+    finish(d, handle)
+    for command in (0x2D, 0x2E, 0x2F):
+        d.cmd(command, handle)
+    state(d, handle)
+    d.cmd(0x1B, handle, 100, 0)
+
+
+@stream_scenario()
+def streams_all_stopped(d):
+    setup(d, 4)
+    handles = [play(d, "long"), play(d, "long", "long2"), play(d, "middle", flags=CUED)]
+    play(d, "short", behind=handles[0], what="queued")
+    d.ticks(100)
+    d.cmd(0x34)
+    d.check("gone when it returns", [begun(d, h) for h in handles])
+    d.check("then idle", d.cmd(0x36, 1))
+    d.ticks(3)
+    voices(d, "none")
+    d.cmd(0x34)
+    finish(d, play(d, "two", "two"))
+
+
+@stream_scenario()
+def streams_all_stopped_while_reading(d):
+    setup(d)
+    handle = play(d, "long")
+    d.cmd(0x34)
+    d.check("gone when it returns", begun(d, handle), -1)
+
+
+# ---- queued files ----
+
+def queue(buffers):
+    def run(d):
+        setup(d, buffers)
+        handle = play(d, "two", volume=700, pan=90)
+        play(d, "short", behind=handle, what="queued")
+        play(d, "22 kHz", behind=handle, flags=REVERB, volume=100, pan=0, what="queued")
+        play(d, "tiny", behind=handle, what="queued")
+        follow(d, handle, 700, 10)
+        finish(d, handle)
+    return run
+
+
+for _n in (1, 2, 3):
+    stream_scenario(name=f"stream queue with {_n} buffers")(queue(_n))
+
+
+@stream_scenario()
+def stream_queue_mono_ignores_second(d):
+    setup(d, 2)
+    handle = play(d, "two")
+    play(d, "short", "long", behind=handle, what="queued")
+    d.check("files", d.cmd(0x30, handle))
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_queue_added_late(d):
+    """A file queued while the last one plays, with time to load and without."""
+    setup(d, 2)
+    handle = play(d, "middle")
+    d.ticks(200)
+    play(d, "two", behind=handle, what="queued")
+    d.ticks(180)
+    play(d, "short", behind=handle, what="queued")
+    follow(d, handle, 300, 10)
+    finish(d, handle)
+    finish(d, play(d, "short", behind=handle, what="its stream has ended"))
+
+
+@stream_scenario()
+def stream_queue_full(d):
+    setup(d)
+    handle = play(d, "middle", flags=CUED)
+    d.check("taken", [d.cmd(0x2C, FILES["short"][0], 0, 1024 << 16, 0, 2, handle, 0) for _ in range(66)])
+    d.check("files", d.cmd(0x30, handle))
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    again = play(d, "two", flags=CUED)
+    play(d, "short", behind=again, what="entries are back")
+
+
+@stream_scenario()
+def stream_queue_stopped_and_paused(d):
+    setup(d, 2)
+    handle = play(d, "two", flags=CUED)
+    play(d, "short", behind=handle, what="queued")
+    d.ticks(150)
+    state(d, handle, "both loaded")
+    d.cmd(0x2E, handle)
+    d.ticks(10)
+    d.cmd(0x2D, handle)
+    d.ticks(100)
+    state(d, handle, "paused")
+    d.cmd(0x2E, handle)
+    d.ticks(5)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_queue_behind_loop(d):
+    setup(d, 2)
+    handle = play(d, "short", flags=LOOP)
+    play(d, "two", behind=handle, what="queued")
+    follow(d, handle, 400, 100)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+# ---- sizes that are no multiple of 16 ----
+
+def base_of(d):
+    """Where the halves 0 of the stream buffers begin in the sound chip's memory: the first piece is for the first one."""
+    return next(r.spu for r in d.sim.trace("voice_trans"))
+
+
+def in_the_last_half(d, half, buffers=1, buffer=0):
+    place = d.sim.voice(0).nax - base_of(d) - (half * buffers + buffer) * H
+    return 0 <= place < H
+
+
+def known(d):
+    """Whether the position is fixed behind the end of a ragged file's data."""
+    return False
+
+
+def ragged_file(name, half):
+    def run(d):
+        """The marks of the last piece lie beside the flags, so the voice goes on behind the data. There is a piece of the
+        same file, and its mark leads back to the start of the last piece: the file never ends."""
+        setup(d)
+        handle = play(d, name)
+        d.ticks(60)
+        state(d, handle)
+        d.ticks(340)
+        for i in range(3):
+            d.check("in the last half", in_the_last_half(d, half), True)
+            d.ticks(50)
+        d.check("goes on", d.cmd(0x19, handle) == handle, True)
+        state(d, handle, "long after the end", place=known(d))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+for _name, _half in (("ragged", 0), ("ragged 2", 1)):
+    stream_scenario(name=f"stream file {_name}")(ragged_file(_name, _half))
+
+
+@stream_scenario()
+def ragged_file_that_fills_half_0(d):
+    """The rest of its last sector reaches the end of the half. The voice goes on through the halves 0 that follow and
+    into half 1, whose mark leads back to the last piece: no end."""
+    for buffers in (2, 1):
+        setup(d, buffers)
+        handle = play(d, "ragged 3")
+        d.ticks(260)
+        places = set()
+        for _ in range(60):
+            d.ticks(5)
+            places.add((d.sim.voice(0).nax - base_of(d)) // H)
+        d.check("halves", sorted(places), list(range(buffers + 1)))
+        d.check("goes on", d.cmd(0x19, handle) == handle, True)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+        d.cmd(0x35)
+
+
+@stream_scenario()
+def ragged_file_that_fills_half_1(d):
+    """The voice leaves the buffer at the end of the half, and that ends the file. What is queued behind it follows."""
+    setup(d, 2)
+    handle = play(d, "ragged 4")
+    d.ticks(200)
+    play(d, "two", behind=handle, what="queued")
+    d.ticks(80)
+    d.check("goes on", d.cmd(0x19, handle) == handle, True)
+    finish(d, handle)
+
+
+@stream_scenario()
+def ragged_file_with_its_own_mark(d):
+    """A flag 1 in the last piece ends it, if it is not in the first block of the piece."""
+    setup(d)
+    finish(d, play(d, "ragged marked"))
+
+
+@stream_scenario()
+def ragged_file_of_two_pieces(d):
+    """Behind its data is what the last file has left in the buffer: here the end of its last piece, which ends this file,
+    too."""
+    setup(d)
+    finish(d, play(d, "middle"))
+    handle = play(d, "ragged short")
+    d.ticks(200)
+    state(d, handle, place=known(d))
+    finish(d, handle)
+
+
+@stream_scenario()
+def ragged_pair(d):
+    setup(d, 2)
+    handle = play(d, "ragged", second="ragged 2")
+    d.ticks(400)
+    state(d, handle, "goes on", place=known(d))
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def nothing_follows_a_ragged_file(d):
+    """What is queued behind it waits for good."""
+    setup(d, 2)
+    handle = play(d, "ragged")
+    play(d, "short", behind=handle, what="queued")
+    d.ticks(500)
+    state(d, handle, "still the first", place=known(d))
+    d.check("one start", [v.starts for v in d.sim.voices()], [1])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def ragged_file_behind_another(d):
+    setup(d, 2)
+    handle = play(d, "two")
+    play(d, "ragged", behind=handle, what="queued")
+    d.ticks(600)
+    state(d, handle, "goes on", place=known(d))
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def ragged_file_beside_another(d):
+    """With 17 bytes in the last piece one mark is written in front of it: into the end of the same half of the buffer
+    before, which holds a piece of another stream that waits to be sent."""
+    setup(d, 2)
+    other = play(d, "long", flags=CUED)
+    while begun(d, other) != 1:
+        d.ticks(1)
+    d.ticks(30)
+    handle = play(d, "ragged front")
+    d.ticks(250)
+    d.cmd(0x2F, handle)
+    d.ticks(20)
+    d.cmd(0x2E, other)
+    d.ticks(200)
+    d.cmd(0x2F, other)
+    finish(d, other)
+
+
+def ragged_loop(name, flags=LOOP):
+    def run(d):
+        """The start of the file follows its end at once, not at the next multiple of 16: the blocks behind the seam are
+        noise. Seen until the voice leaves the buffer."""
+        setup(d)
+        handle = play(d, name, flags=flags)
+        d.ticks(TICKS_OF_LOOPS[name])
+        state(d, handle, place=known(d))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+TICKS_OF_LOOPS = {"ragged": 400, "ragged 2": 400, "ragged 3": 350, "ragged 4": 230}
+for _name in TICKS_OF_LOOPS:
+    stream_scenario(name=f"stream loop {_name}")(ragged_loop(_name))
+
+
+@stream_scenario()
+def queued_file_answers_for_the_first(d):
+    """0x4F is 1 before the first key-on if a queued file that fits in one half is in the chip."""
+    for queued, pair, early in (("short", False, True), ("= H", False, True), ("H + 16", False, False), ("2H", False, False),
+                                ("short", True, True)):
+        setup(d, 4)
+        handle = play(d, "middle", "middle" if pair else None)
+        play(d, queued, queued if pair else None, behind=handle, what="queued")
+        while begun(d, handle) == 0:
+            d.ticks(1)
+        d.check(f"{queued}, {pair}: before the key-on", not d.sim.voices(), early)
+        d.cmd(0x34)
+        d.ticks(20)
+        d.cmd(0x35)
+
+
+@stream_scenario()
+def ramp_goes_on_after_a_stop(d):
+    """Steps between the stop and the end start from 0: a falling ramp is at its goal at once, a rising one climbs while a
+    read holds up the end."""
+    setup(d, 4)
+    for command in (0x2F, 0x15, 0x34):
+        for start, goal, wait, steps in ((1024, 93, 4, [0x79]), (1024, 93, 13, []), (400, 1024, 8, [1, 4, 9, 16, 25])):
+            handle = play(d, "long", "long2")
+            d.ticks(59)
+            d.cmd(0x1B, handle, start, 0)
+            d.ticks(1)
+            d.cmd(0x22, handle, goal, 144, 2)
+            d.ticks(wait)
+            before = len(d.sim.trace())
+            d.cmd(command, *([] if command == 0x34 else [handle]))
+            d.ticks(30)
+            d.check(f"{command:x}: {start} to {goal}, after {wait}", [r.value for r in d.sim.trace()[before:] if r.register == "VOLL" and r.where == 0],
+                    [0] + steps)
+
+
+@stream_scenario()
+def goal_of_a_ramp_goes_by_the_start(d):
+    """Started with 300 and sent to 100, a stream comes to 100 * 37 / 1024 = 3."""
+    setup(d)
+    up, down = (689, 72)
+    for volume, goal, old, new in ((300, 100, 4, 91), (300, 1024, up, 0x2D40), (1024, 100, down, 91)):
+        handle = play(d, "long", volume=volume)
+        d.ticks(40)
+        d.cmd(0x22, handle, goal, 20, 0)
+        d.ticks(40)
+        d.check(f"{volume} to {goal}", d.voice(0)["volume_left"], old)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@stream_scenario()
+def kept_volume_is_limited(d):
+    """A stream started over 1024 becomes as loud as 1024 by 0x1B with volume and pan kept."""
+    setup(d)
+    handle = play(d, "long", volume=1300)
+    d.ticks(60)
+    full, before = (0x1FBE, 0x3304)
+    d.check("before", d.voice(0)["volume_left"], before)
+    d.cmd(0x1B, handle, 0x7FFFFFFF, -1)
+    d.ticks(2)
+    level = d.voice(0)["volume_left"]
+    d.check("after", 0x8000 - level if level & 0x4000 else level, full)
+
+
+# ---- disc errors ----
+
+@stream_scenario()
+def stream_read_errors(d):
+    """An error at any piece ends the stream, and the next one plays."""
+    setup(d)
+    first = FILES["middle"][0]
+    for sector in (0, 2, 6, 8, 14):
+        d.sim.cd_fault(first + sector, 1, 0x30, 1)
+        handle = play(d, "middle")
+        finish(d, handle)
+    finish(d, play(d, "middle"))
+
+
+@stream_scenario()
+def stream_read_error_in_queue(d):
+    setup(d, 2)
+    d.sim.cd_fault(FILES["short"][0], 1, 0x30, 1)
+    handle = play(d, "middle")
+    play(d, "short", behind=handle, what="queued")
+    finish(d, handle)
+    finish(d, play(d, "two"))
+
+
+# ---- exported functions ----
+
+def call(d, number, *arguments):
+    value = d.sim.call("snd989", number, *arguments)
+    return value - (1 << 32) if value >> 31 else value
+
+
+@stream_scenario()
+def exports_of_streams(d):
+    setup(d, 3)
+    sector = FILES["middle"][0]
+    a = call(d, 49, sector, 0, 0, 0, 1024, 90, 2, 0, 0)
+    b = call(d, 49, sector, 0, 0, 0, 512, -1, 2, 0, REVERB)
+    c = call(d, 49, sector, 0, 0, 0, 512, -2, 2, 0, CUED)
+    d.check("handles", [a, b, c])
+    d.ticks(100)
+    voices(d)
+    call(d, 51)
+    voices(d, "all paused")
+    d.check("asked", [[call(d, n, h) for n in (53, 58, 59, 60, 99)] for h in (a, b, c)])
+    for h in (a, b, c):
+        call(d, 52, h)
+    call(d, 54, b, 1024, 200)
+    voices(d, "all go on")
+    call(d, 50, a)
+    call(d, 55, b)
+    d.ticks(5)
+    voices(d, "one paused, one stopped")
+    call(d, 57)
+    d.check("idle", call(d, 61, 1))
+    call(d, 56)
+
+
+# ---- a drive and a chip that are not free ----
+
+def errors(d):
+    """Has the causes of all errors and their first value in the trace."""
+    d.sim.call("snd989", 100, d.sim.callback(1, args=2))
+
+
+@stream_scenario()
+def stream_loop_error_at_seam(d):
+    """The file's start can not be read again, behind the last piece and as a piece of its own."""
+    setup(d)
+    errors(d)
+    for name in ("3H - 2048", "3H"):
+        handle = play(d, name, flags=LOOP)
+        d.ticks(14)         # the first piece is under way
+        d.sim.cd_fault(FILES[name][0], 1, 0x30, 1)
+        finish(d, handle)
+
+
+@stream_scenario(options={"cd_seek": 0.0005})
+def stream_loop_with_a_short_piece(d):
+    """The voice changes halves within a few ticks at each seam: no error, however often."""
+    setup(d)
+    errors(d)
+    handle = play(d, "late seam 1", flags=LOOP, offsets=(1984, 1984))
+    d.ticks(1500)
+    state(d, handle, place=False)       # the original's position is wrong after such a seam
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def streams_without_sound_memory(d):
+    d.start()
+    errors(d)
+    kept, size = [], 0x100000
+    while size >= 64:
+        at = d.cmd(0x47, size)
+        if at:
+            kept.append((at, size))
+        else:
+            size //= 2
+    d.check("taken", kept)
+    set_up(d, "none left", 1, 2 * H, 1, 1, wanted=0)
+    for at, size in kept:
+        d.cmd(0x49, at, size)
+    set_up(d, "then right", 1, 2 * H, 1, 1, wanted=1)
+    finish(d, play(d, "short"))
+
+
+def stopped_at(name, second, buffers, flags=0):
+    def run(d):
+        """Stopped at each point of the loading, in steps finer than a transfer."""
+        setup(d, buffers)
+        errors(d)
+        for wait in (0.0001, 0.0503, 0.0505, 0.0506, 0.1011, 0.1012, 0.10125, 0.1014, 0.1020, 0.1021, 0.1022, 0.1029, 0.1030,
+                     0.1037, 0.1038, 0.1519, 0.1520, 0.1528, 0.1529, 0.2035, 0.2036, 0.2044):
+            handle = play(d, name, second, flags=flags)
+            d.run(wait)
+            d.cmd(0x2F, handle)
+            finish(d, handle)
+            d.ticks(20)
+        finish(d, play(d, "short"))
+    return run
+
+
+stream_scenario(name="stream stopped at each point")(stopped_at("middle", None, 1))
+stream_scenario(name="stream stopped at each point, pair")(stopped_at("middle", "long", 2))
+stream_scenario(name="stream stopped at each point, queue")(stopped_at("two", None, 1, LOOP))
+
+
+def channels_taken(d):
+    """Takes both transfer channels, as other modules can."""
+    d.check("taken", [call(d, 88) for _ in range(3)], [0, 1, -1])
+
+
+@stream_scenario()
+def stream_waits_for_a_transfer(d):
+    """Its pieces are sent when a channel is given up: the second one first here."""
+    setup(d, 2)
+    errors(d)
+    channels_taken(d)
+    handle = play(d, "middle", "middle")
+    d.ticks(100)
+    state(d, handle, "waits")
+    call(d, 89, 1)
+    d.ticks(60)
+    state(d, handle, "plays")
+    call(d, 89, 0)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_stopped_while_it_waits_for_a_transfer(d):
+    """It ends in the next tick, and nothing of it is sent when a channel is free."""
+    setup(d)
+    errors(d)
+    channels_taken(d)
+    handle = play(d, "middle")
+    d.ticks(60)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    call(d, 89, 0)
+    d.ticks(5)
+    call(d, 89, 1)
+    finish(d, play(d, "short"))
+
+
+@stream_scenario()
+def stream_beside_a_bank_load(d):
+    """The transfer of a large bank holds the only channel when a half is due to be sent."""
+    setup(d, 2)
+    errors(d)
+    d.check("other channel", call(d, 88), 0)
+    bank = mb.block_bank([mb.sound([mb.play(mb.tone(0))])], samples=[mb.adpcm([0] * 28 * 20000)])
+    handle = play(d, "middle")
+    d.ticks(58)
+    d.handle(d.file_load(2, bank))
+    d.ticks(60)
+    state(d, handle)
+    call(d, 89, 0)
+    finish(d, handle)
+
+
+@stream_scenario(options={"cd_rate": 20000})
+def stream_with_a_slow_drive(d):
+    """The next piece does not come in time: the stream ends."""
+    setup(d)
+    errors(d)
+    handle = play(d, "long")
+    d.run(5)
+    d.check("ended", begun(d, handle), -1)
+
+
+@stream_scenario()
+def stream_loop_with_largest_right_offset(d):
+    """The piece at the first one's seam lasts less than 10 ticks, and the original's position is wrong after it."""
+    setup(d)
+    for name in ("late seam 1", "late seam 2"):
+        handle = play(d, name, offsets=(1984, 0), flags=LOOP)
+        follow(d, handle, 400, 50, place=name != "late seam 1")
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@stream_scenario()
+def seam_with_a_last_piece_of_two_blocks(d):
+    """With the largest offset a seam can make a piece of 32 or 16 bytes, which gets the flags of a last one of that size."""
+    setup(d)
+    for name in ("seam of 32", "seam of 16"):
+        handle = play(d, name, offsets=(1984, 0), flags=LOOP)
+        d.ticks(200)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@stream_scenario()
+def channel_volume_before_the_key_on(d):
+    """0x09 writes a loading stream's voice with the pair it remembers: that of the sound before, or what 0x1B has made."""
+    setup(d, 2)
+
+    def written():
+        before = len(d.sim.trace())
+        d.cmd(0x09, 2, 1024)
+        return [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
+
+    def changed():
+        d.cmd(0x09, 2, 700)
+        return written()
+    handle = play(d, "short", volume=900, pan=40)
+    d.check("a new voice", changed(), [0, 0])
+    while d.cmd(0x4F, handle) != 1:
+        d.ticks(1)
+    pair = changed()
+    d.check("the first plays", min(pair) > 0, True)
+    finish(d, handle)                       # by itself, so that the voice keeps its pair
+    d.ticks(4)
+    handle = play(d, "middle")
+    d.check("behind it", changed(), pair)
+    before = len(d.sim.trace())
+    d.cmd(0x1B, handle, 500, 0)
+    set_ = [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
+    d.check("after 0x1B", changed(), set_ or pair)
+    d.check("0x1B writes", bool(set_), True)
+    d.cmd(0x2F, handle)
+    d.check("after a stop", changed(), [0, 0])
+    finish(d, handle)
+    d.ticks(4)
+    handle = play(d, "short")
+    d.check("behind it", changed(), [0, 0])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
+def stream_started_while_all_are_stopped(d):
+    """Export 57 marks the streams there are, one after another, and waits without holding the tick, so another thread can
+    start one. That plays until all are marked again, 480 ticks later."""
+    setup(d, 2)
+    handle = play(d, "long")
+    d.ticks(60)
+    begin = d.sim.tick
+    stop = d.sim.start_call(d.sim.function("snd989", 57), priority=20)
+    d.run(1 / 4800)
+    start = d.sim.start_call(d.sim.function("snd989", 49), FILES["long2"][0], 0, 0, 0, 1024, 0, 2, 0, LOOP, priority=10)
+    d.run(1 / 4800)
+    new = d.sim.finish_call(start)
+    d.check("started", new)
+    d.ticks(5)
+    d.check("the first has ended", d.cmd(0x19, handle), 0)
+    d.ticks(460)
+    d.check("the new one plays", d.cmd(0x4F, new), 1)
+    d.ticks(500 - (d.sim.tick - begin))
+    d.check("marked again", d.cmd(0x19, new), 0)
+    d.sim.finish_call(stop)
+
+
+@stream_scenario()
+def calls_wait_for_the_lock_while_a_stream_plays(d):
+    """The game has the lock for 60 ticks (0x43), and modules' calls of equal priority wait for it: a volume, and the stop of the
+    stream. After the release they come back and the stream ends; one that nobody stops plays to its end. A driver fails in
+    which a call or the stream never ends."""
+    setup(d, 2)
+    effect = d.cmd(0x11, d.bank(grains.bank(grains.sound([grains.tone(), grains.wait()]))), 0, 1024, 0, 0, 0)
+    for name, stop in ("long", True), ("short", False):
+        stream = play(d, name)
+        while begun(d, stream) != 1:
+            d.ticks(1)
+        d.check("the lock", d.cmd(0x43), 1)
+        calls = [(32, effect, 300 + stop, 0)] + [(29, stream)] * stop
+        threads = [d.sim.start_call(d.sim.function("snd989", number), *words, priority=20) for number, *words in calls]
+        d.run(60 / 240)
+        d.check("still there", d.cmd(0x19, stream), stream)
+        d.cmd(0x46)
+        for thread in threads:
+            d.sim.finish_call(thread, timeout=5)
+        for _ in range(60 if stop else 2400):
+            if d.cmd(0x19, stream) != stream:
+                break
+            d.ticks(1)
+        d.check("over", d.cmd(0x19, stream), 0)
+
+
+# ---- files of the game's disc ----
+
+RETAIL = (186638, 186742)
+
+
+@scenario(iso=True)
+def retail_streams(d):
+    """As the game plays them: one buffer of 8 KiB, cued and let go."""
+    setup(d)
+    for sector in RETAIL:
+        handle = play(d, sector, flags=CUED)
+        d.ticks(150)
+        state(d, handle, "loaded")
+        d.cmd(0x2E, handle)
+        finish(d, handle)

@@ -507,6 +507,11 @@ In a tick core 0 comes before core 1 and left before right. Each step writes bot
 being cleared, when the values are only kept for later *(read, not run)*. Setting the depth (`0x0F`),
 and changing the reverb type, drop the fades of the core.
 
+## 12. Other routines
+
+The callbacks that wake the tick thread, and that end the transfers of banks and streams, are described with
+their users: [10-module.md](10-module.md), [40-banks.md](40-banks.md), [70-streams.md](70-streams.md).
+
 ## 13. What the original does not survive
 
 Banks made with the original's own tools do not contain these, and the disc's do not. The original was seen to
@@ -525,3 +530,7 @@ is what is asked of it:
 | `0x26` in a release part with a voice sounding | never ends | end the release part there; the sound fades away |
 | a failing grain in a release part that starts a voice every time | the sound cannot be stopped, and "stop all" never returns | after a failure in a release part, set the position to *none* |
 | a sound that ends in its start and has a voice in its release part | the voice has no sound any more (section 5) | keep the sound active until the voice ends; the start still gives 0 |
+
+The shutdown (`0x01`) unloads the banks and does not wait for sounds: it came back in every one of these
+cases. "Stop all" before it does not. Whatever the sounds do, a replacement returns from `0x18` with none of
+them left; only streams may have to be waited for ([70-streams.md](70-streams.md)).

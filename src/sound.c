@@ -11,7 +11,7 @@
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
     [SOUND_TONE] = &tone_class,
-    [SOUND_BLOCK] = &block_class};
+    [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
     u8 *sounds;
@@ -48,7 +48,7 @@ struct sound *sound_take_place(enum sound_type type)
 {
     for (u32 i = 0; i < pools[type].count; i++) {
         struct sound *s = place(type, i);
-        if (!sound_plays(s)) {
+        if (!sound_plays(s) && !s->place_kept) {
             u32 handle = s->handle;
             memset(s, 0, sizeof *s);
             s->handle = handle;

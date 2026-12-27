@@ -15,6 +15,21 @@ void transfers_wait_until_free(void);
 /* Writes to the chip's memory and returns when it is done; false if the transfer did not start. */
 bool transfer_and_wait(void *from, u32 spu_address, u32 size);
 
+/* Transfers of streams wait here for a channel. Each is done in the order in which they came, and then `done`
+ * is called in the thread of the transfers. */
+struct transfer {
+    struct transfer *next;
+    void *from;
+    u32 spu_address, size;
+    void *context;
+    void (*done)(struct transfer *);
+};
+bool transfer_thread_start(int priority);
+void transfer_thread_end(void);
+void transfer_queue(struct transfer *t);
+/* Takes one back. False when it is not waiting any more. */
+bool transfer_cancel(struct transfer *t);
+
 /* Copies to the main processor's memory and returns when it has arrived; false if it could not be sent. The
  * size is a multiple of 16. */
 bool send_to_main(const void *from, void *to, int size);

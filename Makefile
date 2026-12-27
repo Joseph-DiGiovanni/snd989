@@ -20,8 +20,8 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
 
 # In the order in which they are linked
 SOURCES := bank.c block_sound.c commands.c disc.c error.c grain.c load.c memory.c module.c oscillator.c \
-           ramp.c random.c reverb.c sound.c spu_memory.c thread.c tick.c transfer.c voice.c volume.c \
-           imports.S exports.S tone_sound.c
+           ramp.c random.c reverb.c sound.c spu_memory.c stream.c stream_file.c thread.c tick.c transfer.c \
+           voice.c volume.c imports.S exports.S tone_sound.c
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx

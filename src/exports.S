@@ -57,20 +57,20 @@ exports:
         .word   nothing                         /* 45 */
         .word   nothing
         .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 50 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 55 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 60 */
-        .word   nothing
+        .word   snd_start_streaming
+        .word   snd_play_stream
+        .word   snd_pause_stream                /* 50 */
+        .word   snd_pause_streams
+        .word   snd_continue_stream
+        .word   snd_stream_files_left
+        .word   snd_set_stream_volume_pan
+        .word   snd_stop_stream                 /* 55 */
+        .word   snd_end_streaming
+        .word   snd_stop_streams
+        .word   snd_stream_position
+        .word   snd_stream_time_left
+        .word   snd_stream_length               /* 60 */
+        .word   snd_is_disc_idle
         .word   snd_read_to_iop
         .word   nothing
         .word   snd_read_sync
@@ -108,7 +108,7 @@ exports:
         .word   snd_set_voice_range
         .word   snd_set_memory_functions
         .word   snd_read_bytes
-        .word   nothing
+        .word   snd_has_stream_begun
         .word   snd_set_error_handler           /* 100 */
         .word   snd_set_reverb
         .word   snd_reserve_reverb

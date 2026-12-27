@@ -12,6 +12,7 @@
 #include "reverb.h"
 #include "sound.h"
 #include "spu_memory.h"
+#include "stream.h"
 #include "thread.h"
 #include "tick.h"
 #include "transfer.h"
@@ -28,7 +29,7 @@ const struct module_id {
 extern struct export_table exports;
 
 struct module_options module_options = {
-    .tick_priority = 9, .command_priority = 58, .serve_commands = 1};
+    .tick_priority = 9, .command_priority = 58, .stream_priority = 60, .serve_commands = 1};
 
 #define VERSION "2.6.8"
 
@@ -54,6 +55,8 @@ static void read_argument(const char *text)
         module_options.tick_priority = argument_value(text);
     else if (ARGUMENT_IS(text, "rpc_priority"))
         module_options.command_priority = argument_value(text);
+    else if (ARGUMENT_IS(text, "stream_priority"))
+        module_options.stream_priority = argument_value(text);
     else if (ARGUMENT_IS(text, "do_rpc"))
         module_options.serve_commands = argument_value(text);
     else
@@ -65,8 +68,8 @@ static void print_banner(void)
     const struct module_options *o = &module_options;
 
     printf("snd989 sound driver, in the place of 989snd %s\n", VERSION);
-    printf("  priorities: tick %d, commands %d, bank loads %d\n", o->tick_priority,
-           o->command_priority, o->command_priority + 1);
+    printf("  priorities: tick %d, commands %d, bank loads %d, streams %d to %d\n", o->tick_priority,
+           o->command_priority, o->command_priority + 1, o->stream_priority, o->stream_priority + 3);
 }
 
 int module_start(int count, char **arguments)
@@ -121,8 +124,10 @@ s32 snd_stop(void)
         return 0;
     if (!voices_lock_ends(any_sound_plays()) || !started)       /* another thread has done it meanwhile */
         return 0;
+    snd_stop_streams();     /* which only the tick can end */
     tick_hold();
     banks_unload_all();
+    snd_end_streaming();
     sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);
     sceSdSetSwitch(SD_KOFF | 1, 0xFFFFFF);
     snd_stop_ticks();

@@ -1,0 +1,349 @@
+# SPDX-License-Identifier: MIT
+"""Streams in odd places, their pauses, and the volume of the ring (docs/spec/70-streams.md and 80-ring.md)."""
+import atexit
+import os
+import tempfile
+
+from harness import scenario
+from sc_streams import CUED, FILES, H, HEADER, SECTOR, base_of, begun, call, errors, finish, setup, vag, vpk
+
+
+def with_marks(contents, marks, first=HEADER):
+    """marks: (block from `first` on, flags)."""
+    out = bytearray(contents)
+    for block, flags in marks:
+        out[first + 16 * block + 1] = flags
+    return bytes(out)
+
+
+def _files():
+    plain, two = vag(60000, seed=50), vpk(60000, 2)
+    yield "plain", plain
+    for piece, block in ((1, 10), (3, 10), (1, 60), (2, 60), (3, 128)):
+        yield f"mark {piece} {block}", with_marks(plain, [(piece * 256 + block, 3)])
+    for piece, block in ((2, 40), (3, 10), (3, 128)):
+        yield f"vpk mark {piece} {block}", with_marks(two, [(piece * 512 + 256 + block, 3)], SECTOR)
+    yield "fast", vag(60000, rate=180000)
+    yield "slow", vag(2000, rate=3000)
+    yield "one block", vag(16)
+
+
+OWN, _image = {}, None
+
+
+def disc():
+    global _image
+    if _image is None:
+        handle, path = tempfile.mkstemp(suffix=".iso", prefix="files-")
+        with os.fdopen(handle, "wb") as f:
+            sector = 16
+            for name, contents in _files():
+                OWN[name] = sector
+                f.seek(sector * SECTOR)
+                f.write(contents)
+                sector += -(-len(contents) // SECTOR) + 1
+            for sector, contents in FILES.values():
+                f.seek((sector + 2000) * SECTOR)
+                f.write(contents)
+            f.truncate(-(-f.seek(0, 2) // SECTOR) * SECTOR)
+        atexit.register(lambda: os.path.exists(path) and os.unlink(path))
+        _image = path
+    return _image
+
+
+def own_scenario(**options):
+    return scenario(iso=disc, **options)
+
+
+def start(d, name, second=None, **options):
+    """A stream of files of this image."""
+    words = [OWN[n] if n in OWN else FILES[n][0] + 2000 if n else 0 for n in (name, second)]
+    return d.cmd(0x2C, *words, options.get("volume", 1024) << 16, 0, 2, options.get("behind", 0), options.get("flags", 0))
+
+
+def causes(d):
+    return [r.a0 for r in d.sim.trace() if r.kind == "callback"]
+
+
+def ending(d, handle, limit=700):
+    """Ticks from the first key-on to the end of the stream, and the causes of errors."""
+    before = len([r for r in d.sim.trace() if r.kind == "callback"])
+    while begun(d, handle) != -1 and limit:
+        d.ticks(1)
+        limit -= 1
+    tick = next(r.tick for r in reversed(d.sim.trace()) if r.register == "KON" and r.value)
+    return d.sim.tick - tick, causes(d)[before:]
+
+
+def elsewhere(d, voice, address):
+    """Another module starts the voice at an address."""
+    d.sim.call("libsd", 9, 0x2040 + 2 * voice, address)     # sceSdSetAddr, SSA
+    d.sim.call("libsd", 7, 0x1500, 1 << voice)              # sceSdSetSwitch, KON of core 0
+
+
+def marks(name, second, wanted):
+    def run(d):
+        """A mark that takes a voice to LSAX: the tick and the cause that ends the stream."""
+        setup(d, 4)
+        errors(d)
+        d.check("ticks and causes", ending(d, start(d, name, second)), wanted)
+    return run
+
+
+@own_scenario()
+def voice_started_again(d):
+    """An address that goes back within its half: 0x37. A pair whose voices have come apart by more than 2048 bytes: 0x32."""
+    for wait, second, voice, wanted in ((75, None, 0, None), (100, None, 0, [0x37]), (75, "long2", 0, [0x37]), (75, "long2", 1, [0x32]),
+                                        (100, "long2", 0, [0x32]), (100, "long2", 1, [0x32])):
+        setup(d, 4)
+        errors(d)
+        before = len(causes(d))
+        handle = start(d, "long", second)
+        d.ticks(wait)
+        elsewhere(d, voice, base_of(d) + voice * 2 * H + HEADER)
+        d.ticks(100)
+        d.check(f"{wait}, {second}, {voice}", causes(d)[before:], wanted or [])
+        d.check("still there", d.cmd(0x19, handle) == handle, wanted is None)
+        d.cmd(0x35)
+
+
+@own_scenario()
+def pause_before_the_key_on(d):
+    """It keeps the place the voice has from another sound, and a file with pieces to come ends in the first tick after its key-on
+    if that is higher than its start."""
+    setup(d, 2)
+    errors(d)
+    for address, name, wanted in ((0x60000, "long", [(0x37, 1)]), (0x1000, "long", []), (0x60000, "short", [])):
+        for voice in (0, 1):
+            elsewhere(d, voice, address)
+        d.ticks(2)
+        at = len(d.sim.trace())
+        handle = start(d, name)
+        d.ticks(3)
+        d.cmd(0x2D, handle)
+        d.cmd(0x2E, handle)
+        d.ticks(50)
+        started = next(r.tick for r in d.sim.trace()[at:] if r.register == "KON" and r.value)
+        d.check(f"{address:#x}, {name}", [(r.a0, r.tick - started) for r in d.sim.trace()[at:] if r.kind == "callback"], wanted)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+def paused_and_let_go(d, handle):
+    d.cmd(0x2D, handle)
+    d.cmd(0x2E, handle)
+
+
+def after_the_last_key_on(d, at):
+    """The causes since a place in the trace, with their ticks from the last key-on."""
+    ticks = [r.tick for r in d.sim.trace()[at:] if r.register == "KON" and r.value]
+    return len(ticks), [(r.a0, r.tick - ticks[-1]) for r in d.sim.trace()[at:] if r.kind == "callback"]
+
+
+@own_scenario()
+def pause_before_a_queued_file(d):
+    """A pause while the first file plays does not reach the second, whose buffer is lower; one while the second is loaded behind
+    the end of the first does, and ends the stream after its key-on."""
+    setup(d, 2)
+    errors(d)
+    at = len(d.sim.trace())
+    other, handle = start(d, "short"), start(d, "middle")
+    finish(d, other)
+    start(d, "long", behind=handle)
+    for _ in range(3):
+        d.ticks(80)
+        paused_and_let_go(d, handle)
+    d.ticks(150)
+    d.check("loaded ahead", [after_the_last_key_on(d, at), d.cmd(0x19, handle) == handle], [(3, []), True])
+    d.cmd(0x35)
+    d.cmd(0x2A, 1, 2 * H, 1, 0)
+    at = len(d.sim.trace())
+    handle = start(d, "middle")
+    start(d, "long", behind=handle)
+    while d.cmd(0x33, handle) != 0 or len([r for r in d.sim.trace()[at:] if r.register == "KON" and r.value]) == 0:
+        d.ticks(1)
+    d.ticks(3)
+    paused_and_let_go(d, handle)
+    d.ticks(60)
+    d.check("one buffer", [after_the_last_key_on(d, at), d.cmd(0x19, handle)], [(2, [(0x37, 1)]), 0])
+    at = len(d.sim.trace())
+    handle = start(d, "long")
+    d.ticks(60)
+    d.check("the next stream", [after_the_last_key_on(d, at), d.cmd(0x19, handle) == handle], [(1, []), True])
+
+
+@own_scenario()
+def position_after_a_pause(d):
+    """The count goes on from the look before the pause: at a low rate the position falls."""
+    setup(d, 1)
+    handle = start(d, "slow")
+    fallen = 0
+    d.ticks(30)
+    for _ in range(12):
+        d.ticks(7)
+        before = d.cmd(0x31, handle)
+        d.cmd(0x2D, handle)
+        d.ticks(3)
+        d.check("stands", d.cmd(0x31, handle), before)
+        d.cmd(0x2E, handle)
+        d.ticks(1)
+        after = d.cmd(0x31, handle)
+        d.check("position", after)
+        fallen += after < before
+    d.check("fallen", fallen > 0, True)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@own_scenario(options={"cd_seek": 0.2})
+def stopped_is_not_begun(d):
+    """After 0x2F 0x4F is 0 at once, though the handle is good until the read is done; a pause is forgotten, so that 0x1B
+    writes the volume."""
+    setup(d, 2)
+    handle = start(d, "long")
+    while d.cmd(0x4F, handle) != 1:
+        d.ticks(1)
+    d.cmd(0x2D, handle)
+    d.check("paused", [d.cmd(0x4F, handle), d.cmd(0x30, handle)], [1, 1])
+    d.cmd(0x2F, handle)
+    d.check("stopped", [d.cmd(0x4F, handle), d.cmd(0x19, handle) == handle], [0, True])
+    d.cmd(0x2E, handle)
+    d.check("still counted", d.cmd(0x30, handle), 1)
+    before = len(d.sim.trace())
+    d.cmd(0x1B, handle, 512, 0)
+    d.check("volume", [r.register for r in d.sim.trace()[before:] if r.register], ["VOLL", "VOLR"])
+    d.cmd(0x1B, handle, 0, 0)
+    finish(d, handle)
+    d.check("gone", [d.cmd(0x4F, handle), d.cmd(0x19, handle)], [0, 0])
+
+
+@own_scenario(options={"spu_rate": 1000000})
+def stopped_on_the_way_to_its_start(d):
+    """The transfer that would start the stream ends after 0x2F: the voice is set up, silent, and keyed off."""
+    setup(d, 2)
+    for name, flags, pitch in (("short", 0, 0x1000), ("short", CUED, 0), ("long", 0, None)):
+        before = len(d.sim.trace("voice_trans"))
+        handle = start(d, name, flags=flags)
+        while len(d.sim.trace("voice_trans")) == before:
+            d.run(2e-4)
+        d.cmd(0x2F, handle)
+        at = len(d.sim.trace())
+        d.ticks(20)
+        written = [(r.register, r.value) for r in d.sim.trace()[at:] if r.register]
+        each = [("VOLL", 0), ("VOLR", 0), ("PITCH", pitch), ("ADSR1", 0x0F), ("ADSR2", 0x1FC0)] if pitch is not None else []
+        d.check(f"{name}, {flags}", [w for w in written if w[0] in ("VOLL", "VOLR", "PITCH", "ADSR1", "ADSR2")], each)
+        d.check("keys", [w for w in written if w[0] in ("KON", "KOFF") and w[1]], [("KOFF", 1)])
+        d.check("gone", d.cmd(0x19, handle), 0)
+
+
+@own_scenario()
+def bytes_played_at_an_early_change(d):
+    """0x31 in the ticks in which a mark takes the voice back to half 0 too early; the count of bytes wraps."""
+    setup(d, 4)
+    handle = start(d, "mark 1 10")
+    while not any(r.register == "KON" and r.value for r in d.sim.trace("set_switch")):
+        d.ticks(1)
+    d.ticks(35)
+    d.check("positions", [(d.ticks(1), d.cmd(0x31, handle) & 0xFFFFFFFF)[1] for _ in range(6)],
+            [153, 157, 68719018, 68718564, 68718109, 68717655])
+    finish(d, handle)
+
+
+@own_scenario()
+def files_do_not_loop(d):
+    """Flag 4 and all others above 2 do nothing."""
+    setup(d, 1)
+    for flags in (0, 4, 8, 0x10, 0x20, 0x40, 0x800):
+        handle = start(d, "short", flags=flags)
+        d.ticks(40)
+        left = d.cmd(0x32, handle)
+        d.check(f"{flags:#x}", (left > 0, d.cmd(0x33, handle)), (True, 119))
+        finish(d, handle, 200)
+
+
+@own_scenario()
+def stale_handle_starts_a_stream(d):
+    """0x2C with a handle that is no longer good in word 5, and what 0x4F says for one."""
+    setup(d, 2)
+    first = start(d, "short")
+    finish(d, first)
+    second = start(d, "middle", behind=first)
+    d.check("a new handle", second not in (0, 1, first), True)
+    d.check("queued", start(d, "short", behind=second), 1)
+    d.check("0x4F", [d.cmd(0x4F, h) for h in (first, 0, second)], [0, 0, 0])
+    d.ticks(60)
+    d.check("begun", d.cmd(0x4F, second), 1)
+    finish(d, second)
+
+
+@own_scenario(options={"cd_seek": 60})
+def drive_that_never_answers(d):
+    """Three rounds of 480 ticks and a message; the drive's work is not broken off."""
+    setup(d, 2)
+    errors(d)
+    a, b = start(d, "long"), start(d, "middle")
+    d.ticks(3)
+    before = d.sim.tick
+    d.cmd(0x34)
+    d.check("ticks", 1435 <= d.sim.tick - before <= 1445, True)
+    d.check("one is left", [d.cmd(0x19, a) == a, d.cmd(0x19, b)], [True, 0])
+    d.ticks(500)
+    d.check("no break", [r.function for r in d.sim.trace("cd_command")], [])
+    d.check("still", [d.cmd(0x19, a) == a, d.cmd(0x36, 0), causes(d)], [True, 0, []])
+
+
+@own_scenario()
+def drive_is_not_waited_for(d):
+    """A read that another module has under way: the driver's own is refused, and that is its end."""
+    setup(d, 2)
+    errors(d)
+    at = d.sim.alloc(20 * SECTOR)
+    d.sim.call("cdvdman", 6, FILES["data"][0] + 2000, 20, at, 0)
+    handle = start(d, "short")
+    d.ticks(3)
+    d.check("ended", [d.cmd(0x19, handle), causes(d)], [0, [0x3E]])
+    d.sim.call("cdvdman", 11, 0)
+    d.ticks(5)
+    handle = start(d, "long")
+    d.ticks(60)
+    d.check("then right", d.cmd(0x4F, handle), 1)
+    finish(d, handle)
+
+
+def volumes(d, start):
+    return [(r.register, r.value) for r in d.sim.trace()[start:] if r.register in ("VOLL", "VOLR")]
+
+
+@own_scenario()
+def volume_in_a_pause(d):
+    """0x1B writes the registers of a stream that is paused or cued, and a stop does; the voice stays at pitch 0."""
+    setup(d, 2)
+    handle = start(d, "long", flags=CUED)
+    d.ticks(60)
+    for when in ("cued", "paused"):
+        at = len(d.sim.trace())
+        d.cmd(0x1B, handle, 700, 90)
+        d.check(when, volumes(d, at), [("VOLL", 0), ("VOLR", 7454)])
+        d.ticks(60)
+        if when == "cued":
+            d.cmd(0x2E, handle)
+            d.ticks(20)
+            d.cmd(0x2D, handle)
+        d.check("pitch", d.voice(0)["pitch"], 0)
+    at = len(d.sim.trace())
+    d.cmd(0x2F, handle)
+    d.check("stopped", volumes(d, at), [("VOLL", 0), ("VOLR", 0)])
+    finish(d, handle)
+
+
+@own_scenario(options={"cd_seek": 0.1})
+def set_up_without_waiting(d):
+    """0x2A does not wait until the drive is free."""
+    d.start()
+    at = d.sim.alloc(20 * SECTOR)
+    d.sim.call("cdvdman", 6, FILES["data"][0] + 2000, 20, at, 0)
+    before = d.sim.tick
+    d.cmd(0x2A, 1, 2 * H, 1, 1)
+    d.check("ticks", d.sim.tick - before, 0)
+    d.ticks(60)
+    finish(d, start(d, "short"))

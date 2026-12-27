@@ -7,6 +7,7 @@ import math
 import struct
 
 import makebank
+import sc_streams as streams
 from harness import scenario
 
 FREE = 0x1FC0           # ADSR2: sustain for ever, release at once
@@ -638,6 +639,26 @@ def channel_volume(d):
     expect(d, "kept", [d.cmd(0x0A, c) for c in (2, 3, none)], [0x123, 0x100, 0x400])
     expect(d, "no channel: not squared", registers(d, 3)[:2], (full >> 1, full >> 1))
     expect(d, "tone's own start", (play(d, bank, 1) != 0, registers(d, 5)[0]), (True, register(full, 0x123)))
+
+
+@streams.stream_scenario()
+def stream_with_an_old_pair(d):
+    """A stream's voice that is not keyed on yet has the volumes of the sound before it: a change of the channel's
+    volume writes them."""
+    d.start()
+    bank = d.bank(effect_bank(plain(2, 100, 60)))
+    before = pan_pair(level(127, 100), 60)
+    play(d, bank, 0, 0x400, 60)
+    d.ticks(3)
+    d.cmd(0x18)
+    d.ticks(3)
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    streams.play(d, "middle")
+    expect(d, "one voice", busy(d), 1)
+    d.cmd(0x09, 2, 0x300)
+    expect(d, "old volumes", registers(d, 0)[:2], tuple(register(x, 0x300) for x in before))
+    d.ticks(100)
+    d.check("plays", registers(d, 0)[:2])
 
 
 @scenario()

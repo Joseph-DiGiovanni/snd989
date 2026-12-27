@@ -182,6 +182,18 @@ through at once in a replacement, in front of the modules' calls that wait, and 
 *Defect:* a thread that has the lock from export 71 and then calls a function that takes it (a volume, a stop,
 unloading a bank that plays) waits for ever. A replacement lets it go on. No scenario shows this.
 
+**What else the lock holds back.** All the work of the tick stands still, so a stream that plays reads and transfers
+nothing new until the release, and its position stays. Loads of banks go on and end. The shutdown:
+
+- With no voice to stop it goes through after 0x43, by command 0x01 and by export 5.
+- *Defect:* with a sound or a stream that plays, 0x01 after 0x43 waits for ever. A replacement shuts down as if the
+  lock were free. Calls of modules that wait for the lock then come back, too, without changing anything: nobody may
+  be left to release it. A start gives 0 then, and so does an export 71 that waits; it does not have the lock. No
+  scenario shows this.
+- While another module has the lock by export 71, such a shutdown waits for the release and then ends as usual. So
+  does export 5, called by a module, after 0x43. Calls that wait beside it come back as well. A replacement does the
+  same.
+
 ## Key on, key off, end of a voice
 
 ### Starting a tone on a voice
