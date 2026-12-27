@@ -123,6 +123,76 @@ Two things make the tick thread do nothing but remember that it owes a tick:
 After every wakeup, held or not, the thread signals a semaphore of its own (at most 1); command `0x34`
 counts waits on it as ticks.
 
+### Which functions let go of the tick
+
+Most functions hold the tick once, over all that they do, so no tick can run in the middle. Those in the table let
+go of it in between. A tick that comes due there runs there, with all that it does, and the function goes on after
+it.
+
+| Command (exports) | The parts, each held by itself |
+|---|---|
+| `21` | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
+| `11`, `12` (24) for a block sound | with flag 2 of the record: the stop of the sounds of this record; then the start |
+| the same | each tone |
+| `4D`, several commands in one call | each command, as it does alone; a tick can run between any two |
+| `06` (11) for a block bank | the stop of all its sounds; then the bank is taken out |
+| `32` (59), a stream's time left | the length of the file; its position |
+| `34` (57), stopping all streams | each stream is muted and marked; then the wait for their end, without a hold |
+| 51, pausing all streams | each stream |
+| `35` (56), the end of streaming | the stops, as in `34`. The waits and the taking down are not held |
+| `18` (31) with streams | muting and marking all of them; then the key-offs and the wait, without a hold |
+
+**A replacement may hold the tick over the whole** of each command, but not while `34`, `35` or `18` wait: the hold
+keeps off only the tick there, and if no tick happens to come due in between, the original does the same. Between
+two commands of a `4D` it lets go.
+
+**A start can thus be torn**: if a tick runs between two tones, the first is keyed on in that tick and the second in
+the next.
+
+**If the sound ends between two parts of `21`**, the parts that are left do nothing, as for a stale handle. The
+result is the handle all the same.
+
+**All commands and exports.** "Held" is over the whole, once. An export stands behind the command that does the
+same.
+
+| Command (export) | The tick |
+|---|---|
+| `00` (4) | does not run before the driver has started |
+| `01` (5) | held to the end |
+| `02` to `05` (9, 10, 12, 13), loads; `07`, `08`, `52` (14, 15, 103); 98 | not held |
+| `06` (11) | see the table above |
+| `09` (16) | held, once for all voices of the channel |
+| `0A` to `0F`, `10`, `4E`, `50`, `51` (17 to 23, 96, 101, 102); 84, 92 | not held |
+| `11`, `12` (24) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
+| `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
+| `16`, `17` (67, 68); 30 | held, once for all sounds |
+| `18` (31) | held, once for all sounds; with streams see the table above |
+| `19`, `1A`, `1C` (25, 26, 34); `41`, `42` (70); 69 | not held |
+| `21` | see the table above |
+| `26`, `27`, `28` (47, 46, 45) | not held |
+| `29` (44) | held, for a piece of music |
+| 81, 82, 83, 85; 86 | held; not held |
+| `2A`, `36`, `37`, `38`, `4F` (48, 61, 65, 63, 99); 62, 64, 66 | not held |
+| `2C` to `2F`, `30`, `31`, `33` (49, 50, 52, 55, 53, 58, 60); 54 | held; `2C` with a pair and a VPK, too |
+| 51 | see the table above |
+| `32`, `34`, `35` (59, 57, 56) | see the table above |
+| `3B` | held only while voices are taken, for a ring that has some |
+| `3C` to `40` | not held |
+| `39`, `3A`, `47` to `4B` (75 to 79); 97, 104 | not held |
+| `43`, `46` (71, 74) | not held, but between them the voice lock does the same |
+| `44`, `45` (72, 73); 88 to 91 | not held |
+| `4C` (93, 94, 95) | not held; what the extension does is its own matter |
+| `4D` | see the table above |
+| 87 | held |
+| 0, 1, 2, 3, 6, 7, 8, 80, 100; `2B` | not held |
+
+**Other threads.** The hold keeps off the tick alone: another thread on the IOP is not kept out by it, and can have
+its turn within a function that holds the tick. Only what takes the voice lock waits for it.
+
+What a function does that has to wait for the voice lock, and in which order such functions go on:
+[20-voices.md](20-voices.md). `sc_holds.py` lets a tick come due at one point after another of `1B`, `13` and `09`.
+For the others the holds themselves were watched.
+
 ### One run
 
 When the thread wakes and nothing holds it, it does this, in order:
@@ -292,6 +362,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `49` | free sound chip memory | address; bytes | none | this |
 | `4A` | free sound chip memory in all | | bytes | this |
 | `4B` | the largest free piece of it | | bytes | this |
+| `4C` | call an [extension](#extensions) | extension's number; function number; five arguments | the function's result, or 0 | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
 | `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
 | `4F` | has a stream begun | handle | 1 yes, 0 not yet, or no such stream | 70 |
@@ -499,6 +570,27 @@ in a loop that asks sceSifDmaStat, before the next one. One that is refused is n
 When they are sent, and with which errors, is on the pages of [banks](40-banks.md) and [streams](70-streams.md).
 For command `0x38` the game sets the state itself before it sends the command; the driver only clears it.
 
+## Extensions
+
+A module on the IOP can add functions that the game calls with command `0x4C`. It registers (export 93) a
+record that must stay in memory:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | s32 | number that identifies the extension |
+| 4 | s32 | count of functions |
+| 8 | | the driver's (link to the next); set to 0 at registration |
+| 12 | | the driver's; set to 0 at registration |
+| 16 | pointers | the functions, `int f(int, int, int, int, int)` |
+
+- Export 93 (register): 1; or 0 with error `0x01` (number, number) if the number is taken.
+- Export 94 (remove): 1; or 0 with error `0x02` (number, number) if there is none with that number. A
+  different record with a number that is registered is undefined.
+- Export 95 (find): the record of a number, or 0.
+- Command `0x4C`: calls function *k* (from 0) with the five words and returns its result. Unknown extension:
+  0 and error `0x03` (number, number). *k* ≥ count: 0 and error `0x04` (number, 0). A negative *k* is not
+  caught.
+
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -584,6 +676,7 @@ as there unless shown; a function without a result returns nothing useful.
 | 77 | `49` | this |
 | 78 | `4A` | this |
 | 79 | `4B` | this |
+| 80 | pitch modifier for a speed in miles an hour: (speed), speed × 1524 / 741 toward 0 | this |
 | 81 | do the event at a [piece of music's place](#music-by-hand), as a note-on: (music) | this |
 | 82 | the same for a note-off: (music) | this |
 | 83 | the same for a pitch bend: (music) | this |
@@ -596,6 +689,7 @@ as there unless shown; a function without a result returns nothing useful.
 | 90 | queue a key-on for the next tick: (core, voice of the core) | 20 |
 | 91 | queue a key-off, taking back a waiting key-on: (core, voice of the core) | 20 |
 | 92 | use a pan table of one's own: (table) | 20 |
+| 93, 94, 95 | register, remove, find an [extension](#extensions): (record), (record), (number) | this |
 | 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 98 | read bytes from the disc and wait: (sector, offset, bytes, void *to); 1 or 0 | 40 |
@@ -635,6 +729,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 
 | Code | Meaning | Numbers | Page |
 |---|---|---|---|
+| `01` | extension's number already registered | number, number | this |
+| `02` | extension to remove is not registered | number, number | this |
+| `03` | command `4C`: no such extension | number, number | this |
+| `04` | command `4C`: function number too large | extension's number | this |
 | `05`, `06` | no memory for the command buffer; for the reply buffer | | this |
 | `07` | unknown argument at load | address of the string | this |
 | `08` | loop end grain without its beginning | | 60 |

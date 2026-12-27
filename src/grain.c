@@ -3,6 +3,7 @@
  * What each type of grain does. A grain that moves the position leaves it one before the grain to go to. */
 #include "block_sound.h"
 
+#include "callbacks.h"
 #include "error.h"
 #include "random.h"
 

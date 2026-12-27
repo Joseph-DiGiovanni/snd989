@@ -278,6 +278,27 @@ def reply_marks(d):
     d.check("less than none", words(d.sim.rpc(COMMANDS, 0x4D, struct.pack("<i", -5), 8)))
 
 
+HARMLESS = {    # arguments for a driver without banks, sounds or streams; None: not sent
+    0x00: None, 0x01: None, 0x02: (0, 0x747572, 0), 0x04: (0, 0x747572, 0), 0x07: None, 0x09: (1, 0x200),
+    0x0E: (3, 0), 0x3E: None, 0x3F: None, 0x40: None, 0x44: None, 0x45: None, 0x4D: None, 0x2A: None, 0x41: None, 0x03: None, 0x05: None, 0x38: None, 0x35: None,
+}
+
+
+@scenario()
+def which_commands_leave_the_reply_word(d):
+    d.start()
+    d.cmd(9, 3, 0x155)
+    kept = []
+    for number in range(0x53):
+        arguments = HARMLESS.get(number, (0,) * 12)
+        if arguments is None:
+            continue
+        d.cmd(0x0A, 3)              # its result, 0x155, stays in the word if the command has none
+        value = d.cmd(number, *arguments)
+        kept.append((number, value))
+    d.check("reply words", kept)
+
+
 @scenario()
 def reply_words_of_commands_that_change_something(d):
     d.start()
@@ -582,6 +603,20 @@ def exports_for_sounds_that_are_not_there(d):
 
 
 @scenario()
+def small_exports(d):
+    d.check("not started", export(d, 6))
+    d.check("registered again", export(d, 0))
+    d.start()
+    d.check("pitch for a speed", [signed(export(d, 80, v)) for v in (0, 1, -1, 100, -100, 741, 1482, -741, 370)])
+    d.check("pan", [export(d, 84, v & 0xFFFFFFFF) for v in (0, 1, 32, 63, 64, 65, 96, 126, 127, 0x140)])
+    d.check("transfer channels", [signed(export(d, 88)) for _ in range(3)])
+    export(d, 89, 0)
+    d.check("the one given up", signed(export(d, 88)))
+    export(d, 89, 1)
+    export(d, 89, 0)
+
+
+@scenario()
 def timer_by_export(d):
     d.start()
     d.ticks(5)
@@ -620,6 +655,29 @@ def startup_puts_the_memory_functions_back(d):
     reply(d, 1)
     d.start()
     d.check("address", d.cmd(0x39, 99) != 0x1234)
+
+
+def extension(d, number, *results):
+    record = d.sim.alloc(16 + 4 * len(results))
+    functions = [d.sim.callback(10 * number + i, r) for i, r in enumerate(results)]
+    d.sim.write(record, [number, len(results), 0x55, 0x55] + functions)
+    return record
+
+
+@scenario()
+def extensions(d):
+    d.start()
+    catch_errors(d)
+    one, two, three = extension(d, 1, 11, 12), extension(d, 2, 21), extension(d, 3, 31)
+    d.check("registered", [export(d, 93, r) for r in (one, two, three)])
+    d.check("twice", (export(d, 93, two), export(d, 93, extension(d, 3, 0))))
+    d.check("found", [export(d, 95, n) == r for n, r in ((1, one), (2, two), (3, three), (4, 0))])
+    d.check("results", [d.cmd(0x4C, *a, 5, 6, 7, 8, 9) for a in ((1, 0), (1, 1), (3, 0), (2, 0))])
+    d.check("not there", [d.cmd(0x4C, *a, 5, 6, 7, 8, 9) for a in ((1, 2), (4, 0))])
+    d.check("removed", (export(d, 94, two), export(d, 94, two)))
+    d.check("the others stay", [export(d, 95, n) == r for n, r in ((1, one), (2, 0), (3, three))])
+    d.check("removed", (export(d, 94, one), export(d, 94, three), export(d, 95, 3)))
+    d.check("and again", (export(d, 93, two), d.cmd(0x4C, 2, 0, 0, 0, 0, 0, 0)))
 
 
 @scenario()

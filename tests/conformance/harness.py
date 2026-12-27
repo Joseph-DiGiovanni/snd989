@@ -171,6 +171,18 @@ class Driver:
 
     # ---- time ----
 
+    def with_a_tick_in(self, call, n, count="tick_after"):
+        """Does call() and lets a tick come due at the n-th call of a library's function in it, by any thread. (its
+        result, whether the tick came in it). A call by sim.call needs priority=100, or the driver's thread has to wait
+        for its end. Which n is where differs from driver to driver: a scenario tries as many for each, lets the same
+        time go by for each, and checks which orders of writes occur, not for which n; and the writes are not compared
+        otherwise (skip). With count="tick_at" n counts instructions, for places with no call of a library."""
+        tick = self.sim.tick
+        self.sim.option(count, n)
+        result = call()
+        self.sim.option(count, 0)
+        return result, self.sim.tick > tick
+
     def ticks(self, count=1):
         """Goes on until the driver's timer has fired `count` more times and it has done its work."""
         goal = self.sim.tick + count

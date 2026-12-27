@@ -3,6 +3,7 @@
  * The remote calls: two services for the main processor, each with a thread of its own, so that a bank can
  * load while other commands are served. */
 #include "bank.h"
+#include "callbacks.h"
 #include "error.h"
 #include "iop.h"
 #include "memory.h"
@@ -43,6 +44,12 @@ static u32 play_stream(const u32 *a)
     /* Volume and pan are not sign-extended, so that a negative one can not be given here. */
     return snd_play_stream(a[0], a[1], (u16)a[2], (u16)a[3], high_half(a[2]), high_half(a[3]), a[4], a[5],
                            a[6]);
+}
+
+static u32 call_extension(const u32 *a)
+{
+    bool found;
+    return extension_call(a[0], a[1], (const s32 *)&a[2], &found);
 }
 
 /* Runs one command. A command without a result leaves *result as it is. */
@@ -138,6 +145,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_FREE_VOICE: snd_free_voice(a[0]); break;
     case CMD_UNLOCK_VOICES: snd_unlock_voices(); break;
     case CMD_SET_VOICE_RANGE: snd_set_voice_range(a[0], a[1], a[2]); break;
+    case CMD_CALL_EXTENSION: *result = call_extension(a); break;
     }
 }
 

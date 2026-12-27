@@ -89,7 +89,7 @@ exports:
         .word   snd_spu_free
         .word   snd_spu_total_free
         .word   snd_spu_largest_free
-        .word   nothing                         /* 80 */
+        .word   snd_speed_modifier              /* 80 */
         .word   snd_music_note_on
         .word   snd_music_note_off
         .word   snd_music_bend
@@ -102,9 +102,9 @@ exports:
         .word   snd_key_on                      /* 90 */
         .word   snd_key_off
         .word   snd_set_pan_table
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 95 */
+        .word   snd_add_extension
+        .word   snd_remove_extension
+        .word   snd_find_extension              /* 95 */
         .word   snd_set_voice_range
         .word   snd_set_memory_functions
         .word   snd_read_bytes

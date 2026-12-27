@@ -4,6 +4,7 @@
 #include "module.h"
 
 #include "bank.h"
+#include "callbacks.h"
 #include "error.h"
 #include "iop.h"
 #include "load.h"
