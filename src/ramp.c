@@ -229,6 +229,7 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
     struct ramp *r;
 
     if (ends_sound && ticks == 0) {
+        give_back(find_ramp(s, RAMP_VOLUME));
         sound_stop(s, false);
         return;
     }

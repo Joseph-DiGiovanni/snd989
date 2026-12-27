@@ -4,6 +4,7 @@
 #include "block_sound.h"
 
 #include "iop.h"
+#include "tick.h"
 
 static struct block_sound block_sounds[BLOCK_SOUNDS];
 
@@ -90,11 +91,13 @@ void block_refresh_pitch(struct block_sound *b)
     write_pitch(b);
 }
 
-static void set_bend(struct sound *s, s16 bend)
+void block_set_bend(struct block_sound *b, s16 bend)
 {
-    block_of(s)->game_bend = bend;
-    block_refresh_pitch(block_of(s));
+    b->game_bend = bend;
+    block_refresh_pitch(b);
 }
+
+static void set_bend(struct sound *s, s16 bend) { block_set_bend(block_of(s), bend); }
 
 static void set_modifier(struct sound *s, s16 modifier)
 {
@@ -176,6 +179,8 @@ static bool run_grain(struct block_sound *b)
 
     if (extra < 0)
         return false;
+    if (b->choice_grains && --b->choice_grains == 0)
+        b->position += b->choice_skip;
     b->position++;
     if (b->position >= record->grain_count) {
         if (!block_has_voices(b))
@@ -204,10 +209,40 @@ static bool step(struct sound *s)
     return false;
 }
 
+/* The grains from a release part on have their turn, without their delays, when the sound is stopped. */
+static s32 find_release_part(const struct block_record *record)
+{
+    for (s32 i = 0; i < record->grain_count - 1; i++)
+        if (record->grains[i].type == GRAIN_RELEASE_PART)
+            return i + 1;
+    return NO_POSITION;
+}
+
 static void stop(struct sound *s, bool silence)
 {
     struct block_sound *b = block_of(s);
+    s32 release_part = find_release_part(block_record(b));
 
+    s->stopping = true;
+    if (release_part != NO_POSITION) {
+        int grains = 0;
+        block_end_voices(b, false);
+        b->position = release_part;
+        while (b->position != NO_POSITION && run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE)
+            ;
+        b->position = NO_POSITION;
+        if (block_has_voices(b))
+            return;
+    }
+    if (b->position == NO_POSITION) {
+        /* It ends with its last voice, as at any other loss. */
+        const u32 mask[CORES] = {b->voices[0], b->voices[1]};
+        voices_lock();
+        voices_end(mask, silence || s->paused);
+        voices_unlock();
+        if (!sound_plays(s))
+            return;
+    }
     block_end_voices(b, silence || s->paused);
     end(b);
 }
@@ -268,6 +303,8 @@ static struct block_sound *start_block(struct block_bank *bank, s32 index, const
         goes_on = run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE;
     if (!goes_on || (b->countdown == 0 && !block_has_voices(b))) {
         sound_stop(&b->sound, false);
+        if (sound_plays(&b->sound))     /* with its release part */
+            sound_enter(&b->sound);
         return NULL;
     }
     sound_enter(&b->sound);
@@ -284,3 +321,43 @@ const struct sound_class block_class = {
     .step = step, .stop = stop, .pause = sound_pause_voices, .resume = sound_resume_voices,
     .set_volume_pan = set_volume_pan, .set_modifier = set_modifier, .set_bend = set_bend,
     .set_note = set_note, .get_note = get_note, .get_bend = get_bend, .voice_lost = voice_lost};
+
+/* For editors of sounds */
+
+u32 snd_play_grain(s32 handle, s32 index, s32 grain)
+{
+    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0};
+    struct block_bank *bank = (struct block_bank *)handle;
+    const struct block_record *record;
+    struct block_sound *b = NULL;
+    u32 result = 0;
+    enum voice_call call;
+
+    grain = (s16)grain;
+    if (!bank->sounds[index].grain_count)
+        return 0;
+    tick_hold();
+    call = voices_wait_for_lock();
+    record = &bank->sounds[index];
+    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded(handle)))
+        b = take_block(bank, record, &plain);
+    if (b) {
+        s32 extra;
+        b->own_volume = b->sound.volume = FULL_VOLUME;
+        b->position = grain;
+        extra = grain_run(b, &record->grains[grain]);
+        b->position = NO_POSITION;
+        b->countdown = max_s32(extra, 0);
+        if (grain + 1 < record->grain_count)
+            b->countdown += record->grains[grain + 1].delay;
+        if (b->countdown == 0 && !block_has_voices(b)) {
+            end(b);
+        } else {
+            sound_enter(&b->sound);
+            result = b->sound.handle;
+        }
+    }
+    voices_end_call(call);
+    tick_release();
+    return result;
+}

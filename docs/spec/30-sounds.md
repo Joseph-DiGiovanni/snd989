@@ -453,6 +453,12 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
   for volume and pan together, one for the modifier and one for the bend, so three with all of them: about 2700
   instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan as before. The
   modifier, the bend and the note are not compared, and always make their pass.
+- **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and
+  let go in the same pass, and whether any is left is asked for the 48 together, without another. A release
+  part runs after the pass, and adds none by itself. A sound that is stopped by the new start of an
+  exclusive one costs the same.
+- **A paused sound** makes the same passes, and the writes too. A stop of it makes one pass; without a release
+  part it is that with silence.
 - **Sounds without voices** make the same passes with all 48 voices.
 - **0x18** stops each sound with one pass (with silence), and then examines all 48 voices once more to silence
   them, also when nothing plays. **Unloading a bank** makes a pass for each sound of it that still plays.

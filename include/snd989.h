@@ -100,7 +100,8 @@ enum snd_memory {
 /* Errors, in the order of their numbers */
 enum snd_error {
     ERR_NO_COMMAND_BUFFER = 0x05, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_LOOP_WITHOUT_START,
-    ERR_LOOP_WITHOUT_END, ERR_BANK_NOT_READ = 0x0E, ERR_NO_BANK_MEMORY, ERR_NO_TRANSFER_MEMORY,
+    ERR_LOOP_WITHOUT_END, ERR_NESTED_RANDOM_CHOICE, ERR_NO_MARKER, ERR_NO_RANDOM_MARKER,
+    ERR_NESTED_TURN_CHOICE, ERR_BANK_NOT_READ, ERR_NO_BANK_MEMORY, ERR_NO_TRANSFER_MEMORY,
     ERR_BANK_BODY_NOT_READ, ERR_SAMPLES_NOT_SENT, ERR_UNLOAD_NO_BANK = 0x14, ERR_UNLOAD_MUSIC_BANK,
     ERR_UNLOAD_BLOCK_BANK, ERR_BANK_TRANSFER_BUSY = 0x19, ERR_NO_SAMPLE_MEMORY, ERR_SAMPLE_PLACE_TAKEN,
     ERR_NO_SPU_MEMORY = 0x20, ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT,
@@ -165,6 +166,7 @@ u32 snd_spu_alloc_at(u32 address, u32 size);
 void snd_spu_free(u32 address, u32 size);
 u32 snd_spu_total_free(void);
 u32 snd_spu_largest_free(void);
+u32 snd_play_grain(s32 bank, s32 index, s32 grain);                                                 /* 87 */
 s32 snd_take_transfer_channel(void);
 void snd_give_transfer_channel(s32 channel);
 void snd_key_on(s32 core, s32 voice);

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """The volume of block sounds, their priorities and pitch, 0x21, and how they end (30-sounds.md and 60-blocks.md). All values come
 from the pages' rules."""
-from grains import KEEP_VOLUME, SHORT, bank, lfo, play, sound, tone, wait
+from grains import (KEEP_VOLUME, ONE_SHOT, SHORT, bank, lfo, play, random_register, release_part, sound, tone, wait)
 from harness import scenario
+from sc_blocks_sounds import stop_ways
 from sc_sounds import left_volumes
 
 
@@ -109,6 +110,18 @@ def pan_flags_together(d):
     d.check("registers", pairs)
 
 
+@scenario()
+def one_grain_is_at_full_volume(d):
+    """Function 87 plays a tone at volume 127, not at the record's."""
+    begin(d)
+    b = d.bank(bank(sound([tone(), wait()], volume=40)))
+    h = d.sim.call("snd989", 87, b, 0, 0)
+    d.ticks()
+    d.check("volume", levels(d), [127])
+    d.cmd(0x1B, h, 1024, 0)
+    d.check("set", levels(d), [40])
+
+
 def pitches(d):
     return [v.pitch for v in d.sim.voices()]
 
@@ -137,6 +150,20 @@ def the_modifier_of_the_start_is_lost(d):
     d.cmd(0x20, h, 640)
     d.cmd(0x1F, h, 0)
     d.check("one that is set stays", pitches(d), [up])
+
+
+@scenario()
+def tones_take_their_numbers_as_they_are(d):
+    """A volume below 0 turns the phase, a pan below 0 goes round, neither looks at registers or draws a random number."""
+    d.start()
+    tones = [tone(volume=-60), tone(volume=60), tone(volume=100, pan=-5), tone(volume=100, pan=355), tone(volume=-5, pan=-5)]
+    b = d.bank(bank(sound([random_register(0, 1, 127), *tones, wait()], flags=4)))
+    play(d, b, 0)
+    d.ticks(2)
+    pairs = [(v.volume_left, v.volume_right) for v in d.sim.voices()]
+    d.check("pairs", pairs)
+    d.check("phase", [(x + y) & 0x7FFF for x, y in zip(pairs[0], pairs[1])], [0x7FFF, 0x7FFF])
+    d.check("round", pairs[2] == pairs[3], True)
 
 
 @scenario()
@@ -174,6 +201,15 @@ def what_is_set_in_a_pause(d):
     d.check("goes on", d.voice(0)["volume_left"], left)
     d.ticks(8)
     d.check("grains", d.playing(), [0, 1])
+
+
+@scenario()
+def stops_without_families(d):
+    """All ways to stop lone sounds, with release parts and without."""
+    d.start()
+    leaf = sound([tone(volume=20), wait()])
+    late = sound([tone(volume=30), wait(), release_part(), tone(SHORT, volume=50), tone(ONE_SHOT, volume=10)])
+    stop_ways(d, [leaf, late, leaf], [(1, 3), (0, 1), (2, 0), (1, 4)])
 
 
 @scenario()

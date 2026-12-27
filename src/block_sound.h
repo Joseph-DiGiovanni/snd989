@@ -4,7 +4,7 @@
 
 #include "bank.h"
 
-enum { BLOCK_SOUNDS = 64 };
+enum { BLOCK_REGISTERS = 4, BLOCK_SOUNDS = 64 };
 enum { BLOCK_NOTE = 60 };           /* that of every block sound until the game sets another */
 
 enum grain_type {
@@ -39,12 +39,19 @@ enum grain_type {
     GRAIN_RELEASE_PART
 };
 
+struct choice_grain {
+    s16 choices, size;
+    s16 state;              /* the last run, or the next one: written by the driver */
+};
+
 struct grain {
     s32 type;
     s16 delay;
     u16 unused;
     union {
         struct tone tone;
+        struct choice_grain choice;
+        s16 numbers[3];
         u8 room[32];
     };
 };
@@ -58,8 +65,11 @@ struct block_sound {
     s16 game_pan, game_bend, game_modifier;
     s16 bend;
     s8 note, fine;
+    s8 registers[BLOCK_REGISTERS];
     s16 position;                   /* of the next grain, or NO_POSITION */
     s16 countdown;                  /* ticks until it */
+    s16 choice_grains;              /* left in the choice that runs, 0 for none */
+    s16 choice_skip;                /* grains to pass over after it */
     u32 voices[CORES];
 };
 enum { NO_POSITION = -1 };
@@ -75,8 +85,14 @@ static inline struct block_sound *block_of(struct sound *s) { return (struct blo
 
 /* Computes bend and modifier, and writes the pitch of the voices. */
 void block_refresh_pitch(struct block_sound *b);
+void block_set_bend(struct block_sound *b, s16 bend);
 void block_play_tone(struct block_sound *b, const struct tone *tone);
 void block_end_voices(struct block_sound *b, bool silence);
+/* Registers that do not exist read as 0. */
+static inline s8 block_register(const struct block_sound *b, s32 number)
+{
+    return (u32)number < BLOCK_REGISTERS ? b->registers[number] : 0;
+}
 static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
 
 /* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */

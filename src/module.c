@@ -8,6 +8,7 @@
 #include "iop.h"
 #include "load.h"
 #include "memory.h"
+#include "random.h"
 #include "reverb.h"
 #include "sound.h"
 #include "spu_memory.h"
@@ -72,6 +73,7 @@ int module_start(int count, char **arguments)
 {
     for (int i = 1; i < count; i++)
         read_argument(arguments[i]);
+    random_init();
     load_init();
     snd_register_library();
     print_banner();

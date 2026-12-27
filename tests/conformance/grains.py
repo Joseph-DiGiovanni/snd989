@@ -27,9 +27,27 @@ def lfo(number, target, shape, depth, step, width=1024, other=0, flags=0, start=
 
 def wait(ticks=ALWAYS): return grain(0x14, delay=ticks)
 def loop_start(delay=0): return grain(0x15, delay=delay)
+def loop_end(delay=0): return grain(0x16, delay=delay)
+def loop_exit(delay=0): return grain(0x17, delay=delay)
 def end(delay=0): return grain(0x18, delay=delay)
+def random_play(choices, size=1, delay=0): return grain(0x19, choices, size, 0, delay=delay)
+def random_delay(most, delay=0): return grain(0x1A, most, delay=delay)
+def random_bend(percent, delay=0): return grain(0x1B, percent, delay=delay)
+def set_bend(amount, delay=0): return grain(0x1C, amount, delay=delay)
+def set_register(register, value, delay=0): return grain(0x1E, register, value, delay=delay)
+def random_register(register, low, high, delay=0): return grain(0x1F, register, low, high, delay=delay)
+def increment(register, delay=0): return grain(0x20, register, delay=delay)
+def decrement(register, delay=0): return grain(0x21, register, delay=delay)
+def test(register, how, value, delay=0): return grain(0x22, register, how, value, delay=delay)
 def mark(number, delay=0): return grain(0x23, number, delay=delay)
+def goto(number, delay=0): return grain(0x24, number, delay=delay)
+def goto_random(low, high, delay=0): return grain(0x25, low, high, delay=delay)
+def wait_for_voices(delay=0): return grain(0x26, delay=delay)
+def play_in_turn(choices, size=1, delay=0): return grain(0x27, choices, size, 0, delay=delay)
+def add_register(register, amount, delay=0): return grain(0x28, amount, register, delay=delay)
+def key_off(delay=0): return grain(0x29, delay=delay)
 def silence(delay=0): return grain(0x2A, delay=delay)
+def release_part(delay=0): return grain(0x2B, delay=delay)
 
 
 def sound(grains, volume=127, channel=0, pan=0, flags=0):

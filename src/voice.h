@@ -20,7 +20,7 @@ enum voice_key { KEY_NONE, KEY_ON, KEY_OFF };
 /* A sample and how it is to sound, as banks have it */
 struct tone {
     s8 priority;
-    s8 volume;
+    s8 volume;              /* one below 0 turns the phase round */
     s8 center_note;         /* negative: the sample was made for 48000 Hz, else for 44100 */
     s8 center_fine;
     s16 pan;

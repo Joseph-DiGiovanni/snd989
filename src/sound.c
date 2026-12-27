@@ -6,6 +6,7 @@
 #include "bank.h"
 #include "iop.h"
 #include "ramp.h"
+#include "thread.h"
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
@@ -322,6 +323,8 @@ void snd_stop_all(void)
     voices_unlock();
     voices_end_call(call);
     tick_release();
+    while (*(struct sound *volatile *)&first_sound)
+        DelayThread(POLL);
 }
 
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)

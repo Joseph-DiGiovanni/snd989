@@ -77,6 +77,54 @@ def volume_of_later_tones(d):
 
 
 @scenario()
+def tone_values_from_registers(d):
+    """Volume and pan of -1 to -4: volumes below 0 turn the phase, pans below 0 go round the circle."""
+    d.start()
+    for values in (100, 64, 1, 127), (-100, -64, -1, -128), (0, 45, -45, 90):
+        values = [max(v, -40) for v in values]
+        grains = [set_register(n, v) for n, v in enumerate(values)]
+        b = d.bank(bank(sound(grains + [tone(volume=-1 - n, pan=-1 - (n + 1) % 4) for n in range(4)] + [wait()])))
+        h = play(d, b, 0, pan=30)
+        d.ticks(2)
+        d.cmd(0x1B, h, 0x300, 200)
+        stop(d, h)
+
+
+@scenario()
+def random_tones(d):
+    """Volume draws before pan."""
+    d.start()
+    both = tone(volume=-128, pan=-30000)      # any below -4, later only -5
+    both = tone(volume=-128, pan=-90)   # plain numbers there, and a pan below -90 reads outside the table
+    b = d.bank(bank(sound([tone(volume=-5), tone(pan=-5), both, wait()])))
+    for _ in range(12):
+        stop(d, play(d, b, 0), 1)
+
+
+@scenario()
+def a_refused_tone_draws_nothing(d):
+    """With all voices taken by higher priorities the grain does nothing; the next random number is not used up."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(priority=100)] * 24 + [wait()]),
+            sound([tone(volume=-5, pan=-5, priority=99), tone(volume=-5, priority=100), wait()]),
+            sound([tone(priority=20)]),
+            sound([tone(priority=20), wait(4), tone(priority=20)]),
+        )
+    )
+    play(d, b, 0)
+    play(d, b, 0)
+    d.ticks(2)
+    play(d, b, 1)
+    d.ticks(2)
+    d.check("nothing to play", d.cmd(0x11, b, 2, 0x400, 0, 0, 0), 0)
+    h = play(d, b, 3)
+    d.ticks(8)
+    alive(d, "alive", h, False)
+
+
+@scenario()
 def narrow_pan(d):
     """Flag 4 of the record: the tone's pan closes with the game volume, at the start and when it changes."""
     d.start()
@@ -164,6 +212,216 @@ def fades_before_the_first_tone(d):
                 d.cmd(number, h, target, 20, 0)
                 d.ticks(60)
                 stop(d, h)
+
+
+# ---- ends ----
+
+
+@scenario()
+def release_part_at_a_stop(d):
+    """Run at once at a stop, without its delays; the sound lasts as long as its voices."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound(
+                [
+                    tone(volume=50),
+                    wait(5),
+                    tone(volume=60),
+                    wait(),
+                    release_part(delay=9),
+                    add_register(0, 40, delay=50),
+                    tone(SHORT, volume=-1, delay=60),
+                    random_delay(9, delay=3),
+                    tone(SHORT, volume=100),
+                ]
+            )
+        )
+    )
+    for ticks in 2, 8:
+        h = play(d, b, 0)
+        d.ticks(ticks)
+        d.cmd(0x15, h)
+        alive(d, "in its release", h, True)
+        d.ticks(2)
+        d.cmd(0x1B, h, 0x200, 120)
+        d.ticks(30)
+        alive(d, "over", h, False)
+
+
+@scenario()
+def stopped_again_in_the_release_part(d):
+    """The voices of the first are let go, and it runs again; stopping all ends it."""
+    d.start()
+    b = d.bank(bank(sound([tone(volume=50), wait(), release_part(), add_register(0, 30), tone(volume=-1)])))
+    h = play(d, b, 0)
+    for _ in range(3):
+        d.ticks(3)
+        d.cmd(0x15, h)
+        alive(d, "alive", h, True)
+    d.ticks(3)
+    d.cmd(0x18)
+    alive(d, "alive", h, False)
+    d.ticks(3)
+
+
+@scenario()
+def release_part_without_a_voice(d):
+    """The sound is gone with the command. A marker as the last grain is no release part."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(), wait(), release_part(), random_register(0, 1, 9)]),
+            sound([tone(), wait(), release_part()]),
+            sound([random_register(1, 1, 127), tone(volume=-2), wait()]),
+        )
+    )
+    for i in 0, 1, 2, 1, 2:
+        h = play(d, b, i)
+        d.ticks(2)
+        d.cmd(0x15, h)
+        alive(d, "alive", h, False)
+        d.ticks(2)
+
+
+@scenario()
+def release_part_at_the_natural_end(d):
+    """Only when the grains run out without a voice; not when the last voice ends."""
+    d.start()
+    tail = [release_part(), tone(SHORT, volume=99)]
+    b = d.bank(
+        bank(
+            sound([wait(3), wait(2), *tail]), sound([tone(SHORT), *tail]), sound([tone(SHORT), wait(30), *tail]), sound([tone(), end(delay=4), *tail])
+        )
+    )
+    for i in range(4):
+        h = play(d, b, i)
+        d.ticks(20)
+        alive(d, "alive", h)
+        d.ticks(40)
+        alive(d, "over", h, False)
+
+
+@scenario()
+def release_part_with_jumps(d):
+    """Loops, choices and jumps work in it, and a jump leads out of it."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound(
+                [
+                    mark(1),
+                    tone(volume=40),
+                    wait(),
+                    release_part(),
+                    loop_start(),
+                    increment(0),
+                    test(0, 1, 5),
+                    loop_exit(),
+                    loop_end(delay=4),
+                    random_play(2),
+                    tone(SHORT, volume=70),
+                    tone(SHORT, volume=80),
+                    test(0, 0, 5),
+                    goto(1),
+                    tone(SHORT, volume=20),
+                ]
+            )
+        )
+    )
+    for _ in range(4):
+        h = play(d, b, 0)
+        d.ticks(3)
+        d.cmd(0x15, h)
+        d.ticks(20)
+        alive(d, "over", h, False)
+
+
+@scenario()
+def release_part_while_paused(d):
+    """Its voices sound."""
+    d.start()
+    b = d.bank(bank(sound([tone(), wait(), release_part(), tone(SHORT, volume=77)])))
+    h = play(d, b, 0)
+    d.ticks(3)
+    d.cmd(0x13, h)
+    d.ticks(3)
+    d.cmd(0x15, h)
+    alive(d, "alive", h, True)
+    d.ticks(30)
+    alive(d, "alive", h, False)
+
+
+# ---- the order of stops, and places ----
+
+
+def stop_ways(d, sounds, starts, ways=(0x18, 1, 0, 0x15)):
+    """Starts sounds, given as (index, ticks after), and stops them: by 0x18, by export 30 with silence (1) or release
+    (0), and by stopping the first."""
+    b = d.bank(bank(*sounds))
+    for way in ways:
+        hs = []
+        for index, ticks in starts:
+            hs.append(play(d, b, index))
+            d.ticks(ticks)
+        if way == 0x18:
+            d.cmd(way)
+        elif way == 0x15:
+            d.cmd(way, hs[0])
+        else:
+            d.sim.call("snd989", 30, b, way)
+        d.check("alive", [d.cmd(0x19, h) == h for h in hs])
+        d.ticks(2)
+        d.cmd(0x18)
+        d.ticks(3)
+        d.check("none left", [d.cmd(0x19, h) == h for h in hs], [False] * len(hs))
+
+
+@scenario()
+def a_start_that_ends_in_its_release_part(d):
+    """It gives 0 and its voices are heard to their end, by failing and by running out of grains; another sound that
+    is started and stopped meanwhile does not touch them. Places are not compared: the original's fault there is not
+    to be copied."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(volume=20), end(), release_part(), tone(SHORT, volume=30), tone(ONE_SHOT, volume=40)]),
+            sound([set_register(0, 70), release_part(), tone(ONE_SHOT, volume=-1)]),
+            sound([tone(volume=50), wait()]),
+        )
+    )
+    for index in 0, 1:
+        d.check("start", d.cmd(0x11, b, index, 0x400, 0, 0, 0), 0)
+        d.ticks(3)
+        h = play(d, b, 2)
+        d.ticks(2)
+        d.cmd(0x1B, h, 0x200, 50)
+        d.ticks(2)
+        d.cmd(9, 0, 0x300)
+        stop(d, h)
+        d.check("voices left", len(d.playing()), 1)
+        d.ticks(160)
+        d.check("voices left", len(d.playing()), 0)
+
+
+# ---- exported functions, reverb ----
+
+
+@scenario()
+def one_grain(d):
+    """Export 87 plays one grain by itself."""
+    d.start()
+    b = d.bank(bank(sound([tone(SHORT), tone(volume=60, pan=90), set_register(0, 3), set_register(0, 4, delay=9)], volume=90, pan=45), sound([])))
+    for index, grain_number, want in (0, 0, True), (0, 1, True), (0, 3, False), (1, 0, False):
+        h = d.sim.call("snd989", 87, b, index, grain_number)
+        d.check(f"grain {grain_number} of {index}", h != 0, want)
+        d.ticks(10)
+        if h:
+            alive(d, "alive", h)
+            d.cmd(0x1B, h, 0x300, 33)
+            d.ticks(2)
+            d.cmd(0x15, h)
+        d.ticks(5)
 
 
 @scenario()

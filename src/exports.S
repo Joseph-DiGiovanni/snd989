@@ -96,7 +96,7 @@ exports:
         .word   nothing
         .word   nothing                         /* 85 */
         .word   nothing
-        .word   nothing
+        .word   snd_play_grain
         .word   snd_take_transfer_channel
         .word   snd_give_transfer_channel
         .word   snd_key_on                      /* 90 */

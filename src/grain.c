@@ -4,6 +4,53 @@
 #include "block_sound.h"
 
 #include "error.h"
+#include "random.h"
+
+/* 0 to count - 1, and 0 for a count of 0. The sign of the count does not matter: there are banks with ranges
+ * whose ends have changed places. */
+static s32 random_below(s32 count)
+{
+    s32 number = random_next();
+    return count ? number % count : 0;
+}
+
+/* Plays one of `choices` runs of `size` grains that follow, and passes over the others. */
+static void choose(struct block_sound *b, const struct choice_grain *g, s32 choice)
+{
+    b->choice_grains = g->size + 1;     /* this grain is counted too */
+    b->choice_skip = (g->choices - choice - 1) * g->size;
+    b->position += choice * g->size;
+}
+
+static s32 choose_random(struct block_sound *b, struct choice_grain *g)
+{
+    s32 choice;
+
+    if (b->choice_grains) {
+        report_error_with(ERR_NESTED_RANDOM_CHOICE, b->bank->head.id,
+                          block_record(b) - b->bank->sounds, b->position + 1, 0);
+        return GRAIN_FAILED;
+    }
+    choice = random_below(g->choices);
+    if (choice == g->state && ++choice == g->choices)
+        choice = 0;
+    g->state = choice;
+    choose(b, g, choice);
+    return 0;
+}
+
+static s32 choose_in_turn(struct block_sound *b, struct choice_grain *g)
+{
+    s32 choice = g->state;
+
+    if (b->choice_grains) {
+        report_error(ERR_NESTED_TURN_CHOICE);
+        return GRAIN_FAILED;
+    }
+    g->state = choice + 1 == g->choices ? 0 : choice + 1;
+    choose(b, g, choice);
+    return 0;
+}
 
 /* The nearest grain of a type before or behind the present one, or -1 */
 static s32 find_grain(const struct block_sound *b, s32 type, s32 direction)
@@ -16,14 +63,57 @@ static s32 find_grain(const struct block_sound *b, s32 type, s32 direction)
     return -1;
 }
 
+static bool go_to_marker(struct block_sound *b, s32 number)
+{
+    const struct block_record *record = block_record(b);
+
+    for (s32 i = 0; i < record->grain_count; i++)
+        if (record->grains[i].type == GRAIN_MARKER && record->grains[i].numbers[0] == number) {
+            b->position = i - 1;
+            return true;
+        }
+    return false;
+}
+
 static s32 fail(enum snd_error error, u32 number)
 {
     report_error_with(error, number, 0, 0, 0);
     return GRAIN_FAILED;
 }
 
+/* A number between two, both included */
+static s32 random_between(s32 low, s32 high) { return low + random_below(high - low + 1); }
+
+static s32 random_bend(s32 percent)
+{
+    s32 bend = random_next() % 32767 * 65535 / 32767 - 32768;
+    return bend * percent / 100;
+}
+
+/* A bend given on a scale of 127 */
+static s32 bend_of(s32 amount) { return amount < 0 ? -(-amount * 32768 / 127) : amount * 32767 / 127; }
+
+static void set_register(struct block_sound *b, s32 number, s32 value)
+{
+    if ((u32)number < BLOCK_REGISTERS)
+        b->registers[number] = value;
+}
+
+static bool test_register(s8 number, s32 test, s32 value)
+{
+    enum { BELOW, EQUAL, ABOVE };
+
+    switch (test) {
+    case BELOW: return number < value;
+    case EQUAL: return number == value;
+    case ABOVE: return number > value;
+    default: return true;
+    }
+}
+
 s32 grain_run(struct block_sound *b, const struct grain *g)
 {
+    const s16 *numbers = g->numbers;
     s32 place;
 
     switch (g->type) {
@@ -32,6 +122,7 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_3:
     case GRAIN_WAIT:
     case GRAIN_LOOP_START:
+    case GRAIN_MARKER:
         return 0;
     case GRAIN_TONE:
         block_play_tone(b, &g->tone);
@@ -50,6 +141,62 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
         return 0;
     case GRAIN_END:
         return GRAIN_FAILED;
+    case GRAIN_CHOOSE_RANDOM:
+        return choose_random(b, (struct choice_grain *)&g->choice);
+    case GRAIN_CHOOSE_IN_TURN:
+        return choose_in_turn(b, (struct choice_grain *)&g->choice);
+    case GRAIN_WAIT_RANDOM:
+        return random_between(0, numbers[0]);
+    case GRAIN_BEND_RANDOM:
+        block_set_bend(b, random_bend(numbers[0]));
+        return 0;
+    case GRAIN_BEND_SET:
+        block_set_bend(b, bend_of(numbers[0]));
+        return 0;
+    case GRAIN_BEND_ADD:
+        block_set_bend(b, clamp_s32(b->bend + numbers[0] * 32767 / 127, -0x8000, 0x7FFF));
+        return 0;
+    case GRAIN_REGISTER_SET:
+        set_register(b, numbers[0], numbers[1]);
+        return 0;
+    case GRAIN_REGISTER_RANDOM:
+        set_register(b, numbers[0], random_between(numbers[1], numbers[2]));
+        return 0;
+    case GRAIN_REGISTER_UP:
+        set_register(b, numbers[0], min_s32(block_register(b, numbers[0]) + 1, 127));
+        return 0;
+    case GRAIN_REGISTER_DOWN:
+        set_register(b, numbers[0], max_s32(block_register(b, numbers[0]) - 1, -128));
+        return 0;
+    case GRAIN_REGISTER_ADD:
+        set_register(b, numbers[1], clamp_s32(block_register(b, numbers[1]) + numbers[0], -128, 127));
+        return 0;
+    case GRAIN_REGISTER_TEST:
+        if (!test_register(block_register(b, numbers[0]), numbers[1], numbers[2]))
+            b->position++;
+        return 0;
+    case GRAIN_GO_TO:
+        return go_to_marker(b, numbers[0]) ? 0 : fail(ERR_NO_MARKER, 0);
+    case GRAIN_GO_TO_RANDOM:
+        place = random_between(numbers[0], numbers[1]);
+        return go_to_marker(b, place) ? 0 : fail(ERR_NO_RANDOM_MARKER, place);
+    case GRAIN_WAIT_FOR_VOICES:
+        if (!block_has_voices(b))
+            return 0;
+        /* A release part has no time to wait in. */
+        if (b->sound.stopping)
+            return GRAIN_FAILED;
+        b->position--;
+        return 1;
+    case GRAIN_KEY_OFF:
+        block_end_voices(b, false);
+        return 0;
+    case GRAIN_SILENCE:
+        block_end_voices(b, true);
+        return 0;
+    case GRAIN_RELEASE_PART:
+        b->position = block_record(b)->grain_count - 1;
+        return 0;
     default:
         return GRAIN_FAILED;
     }

@@ -505,6 +505,7 @@ as there unless shown; a function without a result returns nothing useful.
 | 77 | `49` | this |
 | 78 | `4A` | this |
 | 79 | `4B` | this |
+| 87 | start one grain of a block sound by itself: (bank, index, s16 grain); handle or 0 | 60 |
 | 88 | take a [transfer channel](#transfers-to-the-sound-chip): (); 0, 1 or -1 | this |
 | 89 | give a transfer channel up: (channel) | this |
 | 90 | queue a key-on for the next tick: (core, voice of the core) | 20 |
@@ -532,6 +533,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `07` | unknown argument at load | address of the string | this |
 | `08` | loop end grain without its beginning | | 60 |
 | `09` | loop exit grain without a loop end | | 60 |
+| `0A` | random-play grain inside another's group | bank's number, sound's index, grain (from 1) | 60 |
+| `0B` | goto grain: marker not found | | 60 |
+| `0C` | goto-random grain: marker not found | marker | 60 |
+| `0D` | cycle-play grain inside another's group | | 60 |
 | `0E` | bank could not be read, its head or its samples | | 40 |
 | `0F` | no memory for a bank | bytes | 40 |
 | `10` | no memory to pass the samples through | | 40 |

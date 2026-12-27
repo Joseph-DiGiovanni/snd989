@@ -21,7 +21,7 @@ struct sound {
     u32 handle;
     const void *record;                 /* of the bank */
     u8 type, channel;
-    bool paused;
+    bool paused, stopping;
     s16 volume;                         /* 0 to 127 */
     s16 pan;
     s16 modifier;                       /* added to the note, 1/128 of a semitone */
