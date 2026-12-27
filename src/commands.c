@@ -3,6 +3,7 @@
  * The remote calls: a service for the main processor, with a thread of its own. */
 #include "error.h"
 #include "iop.h"
+#include "memory.h"
 #include "module.h"
 #include "thread.h"
 #include "tick.h"
@@ -25,6 +26,14 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_GET_CHANNEL_VOLUME: *result = snd_get_channel_volume(a[0]); break;
     case CMD_SET_OUTPUT_MODE: snd_set_output_mode(a[0]); break;
     case CMD_GET_OUTPUT_MODE: *result = snd_get_output_mode(); break;
+
+    case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
+    case CMD_FREE: memory_free((void *)a[0]); break;
+    case CMD_SPU_ALLOC: *result = snd_spu_alloc(a[0]); break;
+    case CMD_SPU_ALLOC_AT: *result = snd_spu_alloc_at(a[0], a[1]); break;
+    case CMD_SPU_FREE: snd_spu_free(a[0], a[1]); break;
+    case CMD_SPU_TOTAL_FREE: *result = snd_spu_total_free(); break;
+    case CMD_SPU_LARGEST_FREE: *result = snd_spu_largest_free(); break;
 
     case CMD_GET_TICKS: *result = snd_get_ticks(); break;
     }

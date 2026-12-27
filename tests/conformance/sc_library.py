@@ -47,6 +47,23 @@ def caller(d, *calls):
     return at
 
 
+# ---- other ----
+
+@scenario()
+def list_of_free_sound_memory_is_printed(d):
+    d.start()
+    for address in (0x9000, 0x20000, 0x100000):
+        d.cmd(0x48, address, 0x400)
+    before = len(d.sim.printed())
+    export(d, 104)
+    text = d.sim.printed()[before:]
+    pieces = [(0x5040, 0x3FC0), (0x9400, 0x16C00), (0x20400, 0xDFC00), (0x100400, 0xFFC00)]
+    numbers = re.findall(r"\b(?:0x)?[0-9a-f]+\b", text)
+    d.check("addresses in both bases, and sizes", [[s in numbers for s in (str(a), f"{a:#x}", str(n))]
+                                                   for a, n in pieces], [[True] * 3] * 4)
+    d.check("no others", sum(n in numbers for n in ("0x9000", "0x20000", "0x100000")), 0)
+
+
 def fill(d, leave):
     """Takes all of the IOP's memory but one piece."""
     kept = d.sim.alloc(leave) if leave else 0

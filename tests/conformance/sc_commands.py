@@ -47,12 +47,37 @@ def batches_of_commands(d):
 
 
 @scenario()
+def sound_memory_by_the_library(d):
+    d.start()
+    first = export(d, 75, 0x100)
+    d.check("places", (first, export(d, 76, 0x8000, 0x100), export(d, 76, 0x8000, 0x100)), (0x5040, 0x8000, 0))
+    d.check("free", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x200, 0x200000 - 0x8100))
+    export(d, 77, first, 0x100)
+    d.check("free after", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x100, 0x200000 - 0x8100))
+
+
+@scenario()
 def digital_output_leaves_the_mixer(d):
     d.start()
     for flags in (0, 0), (0, 1), (1, 0), (1, 1), (2, 1):
         since = mark(d)
         d.cmd(0x0D, *flags)
         d.check(f"{flags}", what(d, since), [])
+
+
+@scenario()
+def memory_of_size_0(d):
+    """0x47 gives the place that a piece would get, and takes nothing. 0x49 does so for a size of 0 without an error."""
+    d.start()
+    catch_errors(d)
+    free = d.cmd(0x4A)
+    d.check("place", (d.cmd(0x47, 0), d.cmd(0x47, 0), d.cmd(0x4A) == free), (0x5040, 0x5040, True))
+    d.check("a piece", d.cmd(0x47, 64), 0x5040)
+    d.cmd(0x49, 0x5040, 0)
+    d.check("still taken", free - d.cmd(0x4A), 64)
+    d.cmd(0x49, 0x5040, 64)
+    d.check("given back", d.cmd(0x4A) == free, True)
+    errors(d, "no errors")
 
 
 @scenario()

@@ -84,11 +84,11 @@ exports:
         .word   nothing
         .word   nothing
         .word   nothing
-        .word   nothing                         /* 75 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_spu_alloc                   /* 75 */
+        .word   snd_spu_alloc_at
+        .word   snd_spu_free
+        .word   snd_spu_total_free
+        .word   snd_spu_largest_free
         .word   nothing                         /* 80 */
         .word   nothing
         .word   nothing
@@ -106,10 +106,14 @@ exports:
         .word   nothing
         .word   nothing                         /* 95 */
         .word   nothing
-        .word   nothing
+        .word   snd_set_memory_functions
         .word   nothing
         .word   nothing
         .word   snd_set_error_handler           /* 100 */
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   snd_print_spu_memory
         .word   0
 
         .set    noreorder

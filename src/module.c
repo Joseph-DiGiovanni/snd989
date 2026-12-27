@@ -5,6 +5,8 @@
 
 #include "error.h"
 #include "iop.h"
+#include "memory.h"
+#include "spu_memory.h"
 #include "thread.h"
 #include "tick.h"
 #include "volume.h"
@@ -89,6 +91,8 @@ s32 snd_start(void)
 {
     if (started)
         return -1;
+    spu_memory_reset();
+    snd_set_memory_functions(NULL, NULL);
     sceSdInit(0);
     snd_start_ticks();
     snd_set_output_mode(OUTPUT_STEREO);

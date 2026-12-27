@@ -201,13 +201,23 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `0A` | get a volume channel | channel | volume | 20 |
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
 | `0C` | get the output mode | | the mode (s16, sign-extended) | 20 |
+| `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
+| `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
+| `47` | allocate sound chip memory | bytes | address, or 0 | [this](#sound-chip-memory) |
+| `48` | allocate sound chip memory at an address | address; bytes | the address, or 0 | this |
+| `49` | free sound chip memory | address; bytes | none | this |
+| `4A` | free sound chip memory in all | | bytes | this |
+| `4B` | the largest free piece of it | | bytes | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
 
 ## Startup: command 0x00
 
 If the driver has already started, nothing happens (the exported function returns -1). Otherwise, in this order:
 
+1. The sound chip's memory is made all free ([below](#sound-chip-memory)); the memory functions are set back
+   to the driver's own; the lists of banks are emptied; all voices are free, no channel is limited to some
+   voices, the cores are not divided; no sound plays.
 2. sceSdInit(0). Then EnableIntr is called for the interrupts `0x24`, `0x28` (the two transfer channels of the
    sound chip) and 9 (the sound chip), in this order. libsd has them enabled already, as far as is known, so
    nothing follows from it; a replacement may call it or not.
@@ -264,6 +274,74 @@ should send `0x34`, wait, and then `0x01`. A replacement ends the streams at onc
 reverb's channel back itself, waits for a transfer only until it is over, and returns at once if it has not
 started.
 
+## The driver's memory on the IOP
+
+Banks, sequences, stream buffers and the ring are allocated through a pair of functions that a module on the
+IOP may replace (export 97; a 0 for either gives the driver's own back). Startup puts the driver's own back,
+so they are replaced after it.
+
+    void *alloc(int bytes, int kind, int *got);    /* 0 if there is none */
+    void  free(void *memory);
+
+`got`, if not 0, gets the number of bytes allocated.
+
+| Kind | For | End of memory |
+|---|---|---|
+| 1 | a bank | high |
+| 2 | not used | high |
+| 3 | music sequences | high |
+| 4 | stream records, one allocation for the table and one for each buffer | high |
+| 5 | stream buffers, and the buffer for command `0x38` | high |
+| 6 | the ring | low |
+| 7 | the game's own (command `0x39`) | high |
+| 8 | passing a bank's samples from the disc to the sound chip; freed after the load | low |
+
+High is AllocSysMemory's mode 1 (last fitting place), low its mode 0 (first); any other kind goes low. The
+command and reply buffers and the threads' stacks do not come from here.
+
+For kinds other than 8 the size must be had whole. For kind 8 *up to* `bytes` are given, `got` telling how
+many:
+
+1. *f* is the largest free piece (QueryMaxFreeMemSize).
+2. *f* is rounded down to a multiple of 16.
+3. The size is the smaller of `bytes` and *f*; if it is 0 nothing is allocated and the result is 0.
+
+Command `0x39` calls alloc with kind 7 and reports no error on failure.
+
+## Sound chip memory
+
+Addresses and sizes are in bytes. At startup one piece is free: `0x5040` to `0x200000`. What is below,
+20,544 bytes, is never given out: the chip's own output areas and libsd's. Every size is rounded up to a
+multiple of 64; addresses given to `0x48` and `0x49` are used as they are.
+
+- **Allocate** (`0x47`): the smallest free piece that is large enough, and of several of the same size the one
+  that has had this size for the longest. If a part taken out of the middle of a free piece, by `0x48` or for
+  reverb, leaves two pieces of the same size, the lower one counts as the one that has had it longer. The
+  beginning of the piece is given and the rest stays free. Size 0 gives the place where a small piece would go,
+  `0x5040` after the start, and takes nothing, so that the next call gets the same place. No piece large enough
+  gives 0 with error `0x20` (rounded size).
+- **Allocate at an address** (`0x48`): takes that part out of the free piece that contains the address,
+  leaving what is before and after free. No free piece contains it: 0 with error `0x23`. *Defects:* that the
+  part ends inside the piece is not checked. If the address is inside the piece, error `0x22` is reported,
+  the address is returned all the same, and nothing after it is free any more. If the address is the piece's
+  beginning, no error is reported and the list holds a piece of nonsensical size. If the part lies inside a
+  piece and the list is full, `0x23` and 0 result, but the piece has lost its end. A replacement refuses all
+  three with 0 and leaves the list as it was.
+- **Free** (`0x49`): joins the part with the free pieces directly before and after it. Size 0 does nothing,
+  without a report. Freeing what is already free is not noticed.
+- **Free in all** (`0x4A`) and **largest piece** (`0x4B`).
+- **For reverb** (no command of its own; [voices](20-voices.md)): a reverb area must end at a multiple of 128
+  KB. For each free piece, let *e* be its end rounded down to such a multiple; the piece serves if *e* lies
+  after its beginning and the area fits between the two. The smallest serving piece is taken, of several of the
+  same size the one in the lowest place of the list (below), and the area is given just below *e*. If none
+  serves, error `0x58` is reported, but only if the free memory in all would have been enough.
+
+The list holds at most 129 free pieces. A freed part that would be one more reports `0x21` and is lost.
+Interrupts are disabled during the commands' and the exports' work on the list.
+
+Who takes memory: banks at load, for their samples; streams at `0x2A`, the buffer size times their number;
+and reverb. In all these a failure is reported again with the error of that part.
+
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -283,7 +361,14 @@ as there unless shown; a function without a result returns nothing useful.
 | 18 | `0B` | 20 |
 | 19 | `0C` | 20 |
 | 70 | `41` | this |
+| 75 | `47` | this |
+| 76 | `48` | this |
+| 77 | `49` | this |
+| 78 | `4A` | this |
+| 79 | `4B` | this |
+| 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 100 | set the [error handler](#errors): (handler, or 0) | this |
+| 104 | print each free piece of sound chip memory: address in both bases and size | this |
 
 ## Errors
 
@@ -296,6 +381,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 |---|---|---|---|
 | `05`, `06` | no memory for the command buffer; for the reply buffer | | this |
 | `07` | unknown argument at load | address of the string | this |
+| `20` | no sound chip memory | bytes | this |
+| `21` | list of free sound chip memory is full; the address is not told | | this |
+| `22` | allocation at an address goes past the free piece | | this |
+| `23` | allocation at an address: not free | | this |
 | `53` | volume channel 7 can not be set | | 20 |
 
 Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not

@@ -17,7 +17,14 @@ enum snd_command {
     CMD_GET_CHANNEL_VOLUME,
     CMD_SET_OUTPUT_MODE,
     CMD_GET_OUTPUT_MODE,
+    CMD_ALLOC = 0x39,
+    CMD_FREE,
     CMD_GET_TICKS = 0x41,
+    CMD_SPU_ALLOC = 0x47,
+    CMD_SPU_ALLOC_AT,
+    CMD_SPU_FREE,
+    CMD_SPU_TOTAL_FREE,
+    CMD_SPU_LARGEST_FREE,
     CMD_BATCH = 0x4D
 };
 
@@ -29,10 +36,19 @@ enum { SND_VOLUME_FULL = 0x400 };
 
 /* What a module can hang into the driver */
 typedef void (*snd_error_handler)(s32 code, u32 a, u32 b, u32 c, u32 d);
+typedef void *(*snd_alloc_function)(s32 bytes, s32 kind, s32 *got);
+typedef void (*snd_free_function)(void *memory);
+
+/* What memory is asked for */
+enum snd_memory {
+    MEMORY_BANK = 1, MEMORY_MUSIC = 3, MEMORY_STREAM_RECORDS = 4, MEMORY_STREAM_BUFFERS = 5, MEMORY_RING = 6,
+    MEMORY_GAME = 7, MEMORY_TRANSFER = 8
+};
 
 /* Errors, in the order of their numbers */
 enum snd_error {
-    ERR_NO_COMMAND_BUFFER = 0x05, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_CHANNEL_NOT_SETTABLE = 0x53
+    ERR_NO_COMMAND_BUFFER = 0x05, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_NO_SPU_MEMORY = 0x20,
+    ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_CHANNEL_NOT_SETTABLE = 0x53
 };
 
 /* The library's functions, by number */
@@ -47,6 +63,13 @@ s32 snd_get_channel_volume(s32 channel);
 void snd_set_output_mode(s32 mode);
 s32 snd_get_output_mode(void);
 u32 snd_get_ticks(void);                                                                            /* 70 */
+u32 snd_spu_alloc(u32 size);                                                                        /* 75 */
+u32 snd_spu_alloc_at(u32 address, u32 size);
+void snd_spu_free(u32 address, u32 size);
+u32 snd_spu_total_free(void);
+u32 snd_spu_largest_free(void);
+void snd_set_memory_functions(snd_alloc_function alloc, snd_free_function free);
 void snd_set_error_handler(snd_error_handler handler);                                              /* 100 */
+void snd_print_spu_memory(void);                                                                    /* 104 */
 
 #endif

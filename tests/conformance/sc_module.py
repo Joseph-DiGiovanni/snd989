@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 """The module itself (docs/spec/10-module.md): arguments, startup and shutdown, the tick, the remote calls and their
 reply words, the batch command, sound chip memory, exports by number, extensions, callbacks, the status of disc reads."""
+import random
 import struct
 
 import harness
 
 COMMANDS, LOADS = 0x123456, 0x123457
 ERROR = 100                                     # the number of the callback that stands for the error handler
+SOUND_MEMORY = 0x200000 - 0x5040
 
 
 # ---- helpers ----
@@ -71,6 +73,10 @@ def errors(d, name):
     called(d, name, ERROR, 4)
 
 
+def memory(d, name):
+    d.check(name, (d.cmd(0x4A), d.cmd(0x4B)))
+
+
 # ---- loading ----
 
 @scenario()
@@ -103,6 +109,17 @@ def no_remote_calls(d):
 scenario("do_rpc_0", args=("do_rpc=0",))(no_remote_calls)
 scenario("do_rpc_2_is_off_too", args=("do_rpc=2",))(no_remote_calls)
 scenario("do_rpc_without_a_number", args=("do_rpc",))(no_remote_calls)
+
+
+@scenario()
+def startup_twice(d):
+    d.start()
+    d.cmd(9, 2, 0x111)
+    d.cmd(0x47, 0x1000)
+    d.start()
+    d.check("by export", signed(export(d, 4, 0)))
+    d.check("volume kept", d.cmd(0x0A, 2))
+    memory(d, "memory kept")
 
 
 @scenario()
@@ -142,6 +159,131 @@ def batch_runs_within_a_tick(d):
     d.ticks(1)
 
 
+# ---- sound chip memory ----
+
+@scenario()
+def sound_memory_sizes(d):
+    d.start()
+    catch_errors(d)
+    for size in (0, 1, 63, 64, 65, 100, 0x1000, 0x12345):
+        d.check(f"{size} bytes", d.cmd(0x47, size))
+    memory(d, "left")
+    d.check("too much", d.cmd(0x47, SOUND_MEMORY))
+    d.check("just all that is left", d.cmd(0x47, d.cmd(0x4B)))
+    memory(d, "nothing left")
+    d.check("one more", d.cmd(0x47, 1))
+    errors(d, "errors")
+
+
+@scenario()
+def sound_memory_is_joined(d):
+    d.start()
+    pieces = [d.cmd(0x47, 0x1000) for _ in range(6)]
+    for i in (1, 3, 5, 2, 0, 4):            # alone, alone, before the rest, between two, before one, last gap
+        d.cmd(0x49, pieces[i], 0x1000)
+        memory(d, f"after piece {i}")
+
+
+@scenario()
+def sound_memory_best_fit(d):
+    d.start()
+    pieces = []
+    for size in (0x3000, 0x1000, 0x2000, 0x1000, 0x1000, 0x4000):
+        pieces.append((d.cmd(0x47, size), size))
+        d.cmd(0x47, 0x40)
+    for i in (5, 3, 0, 1, 4, 2):            # of the equal ones the first freed is taken first
+        d.cmd(0x49, *pieces[i])
+    d.check("places", [d.cmd(0x47, size) for size in (0x1000, 0xFC0, 0x1000, 0x40, 0x1800, 0x2FC0, 0x40, 0x800,
+                                                    0x40)])
+    memory(d, "left")
+
+
+@scenario()
+def sound_memory_equal_rests(d):
+    # a piece that has become smaller counts from then on, not from when it was freed
+    d.start()
+    pieces = []
+    for size in (0x2000, 0x1000, 0x3000, 0x1000):
+        pieces.append((d.cmd(0x47, size), size))
+        d.cmd(0x47, 0x40)
+    d.cmd(0x49, *pieces[0])
+    d.cmd(0x49, *pieces[1])
+    d.check("begin of the larger", d.cmd(0x48, pieces[0][0], 0x1000))
+    d.cmd(0x49, *pieces[3])
+    d.check("order", [d.cmd(0x47, 0x1000) for _ in range(4)])
+
+
+@scenario()
+def sound_memory_at_an_address(d):
+    d.start()
+    catch_errors(d)
+    d.check("inside", d.cmd(0x48, 0x10000, 0x1000))
+    d.check("taken", d.cmd(0x48, 0x10800, 0x40))
+    d.check("beginning", d.cmd(0x48, 0x5040, 100))
+    d.check("end", d.cmd(0x48, 0x200000 - 0x800, 0x7C1))
+    d.check("up to a taken one", d.cmd(0x48, 0x10000 - 0x80, 0x80))
+    d.check("exactly a gap", d.cmd(0x48, 0x50C0, 0x10000 - 0x80 - 0x50C0))
+    d.check("below the first", d.cmd(0x48, 0x5000, 0x40))
+    d.check("not on a multiple of 64", d.cmd(0x48, 0x20008, 0x40))
+    memory(d, "left")
+    d.check("next", d.cmd(0x47, 0x100))
+    d.cmd(0x49, 0x20008, 0x40)
+    memory(d, "joined again")
+    d.cmd(0x49, 0x30000, 0)
+    errors(d, "errors")
+
+
+@scenario()
+def sound_memory_list_is_full(d):
+    d.start()
+    catch_errors(d)
+    pieces = [d.cmd(0x47, 0x40) for _ in range(262)]
+    d.cmd(0x47, d.cmd(0x4B))
+    for piece in pieces[::2]:               # 131 separate pieces, of which 129 fit
+        d.cmd(0x49, piece, 0x40)
+    memory(d, "129 pieces")
+    errors(d, "errors")
+    d.cmd(0x49, pieces[1], 0x40)            # joins three into one
+    d.cmd(0x49, pieces[5], 0x40)
+    memory(d, "after joining")
+    d.check("places", [d.cmd(0x47, size) for size in (0xC0, 0x40, 0x80, 0x40)])
+    errors(d, "no more errors")
+
+
+@scenario()
+def sound_memory_at_random(d):
+    d.start()
+    for seed in range(4):
+        rng = random.Random(seed)
+        used, log = {}, []
+        for _ in range(220):
+            what = rng.random()
+            if used and what < 0.42:
+                address = rng.choice(sorted(used))
+                d.cmd(0x49, address, used.pop(address))
+            elif what < 0.5 and used:
+                # a place at an address right behind a used one, if it is free: 0 or the address
+                address = rng.choice(sorted(used))
+                behind = address + (used[address] + 63 & ~63)
+                if behind + 0x40 <= 0x200000:
+                    got = d.cmd(0x48, behind, 0x40)
+                    log.append(got)
+                    if got:
+                        used[got] = 0x40
+            else:
+                size = rng.choice((1, 0x40, 0x80, 0x100, 0x100, 0x1000, 0x7FF, 0x8000, 0x20000,
+                                   rng.randrange(1, 0x30000)))
+                got = d.cmd(0x47, size)
+                log.append(got)
+                if got:
+                    used[got] = size
+        d.check(f"places {seed}", log)
+        memory(d, f"left {seed}")
+        for address in sorted(used, key=lambda a: a * 7919 % 10007):
+            d.cmd(0x49, address, used[address])
+        memory(d, f"all free {seed}")
+
+
 @scenario()
 def timer_by_export(d):
     d.start()
@@ -154,3 +296,21 @@ def timer_by_export(d):
     d.check("started", export(d, 7))
     d.sim.run(0.5)
     d.check("ticks", d.cmd(0x41) - ticks)
+
+
+# ---- memory functions, extensions, callbacks, errors ----
+
+@scenario()
+def memory_functions_of_the_game(d):
+    d.start()
+    given = d.sim.alloc(64)
+    export(d, 97, d.sim.callback(1, given), d.sim.callback(2))
+    d.check("address", d.cmd(0x39, 99) == given)
+    called(d, "alloc", 1, 3)
+    d.cmd(0x3A, 0x1234)
+    called(d, "free", 2, 1)
+    export(d, 97, 0, 0)
+    address = d.cmd(0x39, 99)
+    d.check("the driver's own again", address not in (0, given))
+    d.cmd(0x3A, address)
+    d.check("no more than there is", d.cmd(0x39, 0x400000))
