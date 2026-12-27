@@ -24,6 +24,22 @@ enum snd_command {
     CMD_SET_REVERB_TYPE,
     CMD_SET_REVERB_DEPTH,
     CMD_FADE_REVERB_DEPTH,
+    CMD_PLAY,
+    CMD_PLAY_NO_RESULT,
+    CMD_PAUSE,
+    CMD_CONTINUE,
+    CMD_STOP_SOUND,
+    CMD_PAUSE_CHANNELS,
+    CMD_CONTINUE_CHANNELS,
+    CMD_STOP_ALL,
+    CMD_IS_PLAYING,
+    CMD_DOES_LOOP,
+    CMD_SET_VOLUME_PAN,
+    CMD_BANK_NOTE,
+    CMD_GET_NOTE,
+    CMD_SET_NOTE,
+    CMD_SET_BEND,
+    CMD_SET_MODIFIER,
     CMD_ALLOC = 0x39,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
@@ -47,8 +63,14 @@ enum snd_command {
 /* The first two or three words of a reply hold this where they are not a result. */
 #define SND_REPLY_MARK 0xFFFFFFFFu
 
-/* The volumes of channels go from 0 to this. */
-enum { SND_VOLUME_FULL = 0x400 };
+/* A handle: 1 bit for "plays", 5 of the type, 8 of the place among the sounds of the type, 16 of a serial
+ * number */
+#define SND_HANDLE_PLAYING 0x80000000u
+#define SND_NO_HANDLE 0xFFFFFFFFu
+
+/* Volumes and pans with a meaning of their own */
+enum { SND_VOLUME_FULL = 0x400, SND_VOLUME_KEEP = 0x7FFFFFFF };
+enum { SND_PAN_OF_BANK = -1, SND_PAN_KEEP = -2 };
 
 /* What a module can hang into the driver */
 typedef void (*snd_error_handler)(s32 code, u32 a, u32 b, u32 c, u32 d);
@@ -67,12 +89,13 @@ enum snd_error {
     ERR_NO_BANK_MEMORY, ERR_NO_TRANSFER_MEMORY, ERR_BANK_BODY_NOT_READ, ERR_SAMPLES_NOT_SENT,
     ERR_UNLOAD_NO_BANK = 0x14, ERR_UNLOAD_MUSIC_BANK, ERR_UNLOAD_BLOCK_BANK, ERR_BANK_TRANSFER_BUSY = 0x19,
     ERR_NO_SAMPLE_MEMORY, ERR_SAMPLE_PLACE_TAKEN, ERR_NO_SPU_MEMORY = 0x20, ERR_SPU_LIST_FULL,
-    ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT, ERR_LOCK_INTERRUPTS = 0x4F, ERR_LOCK_WAIT,
-    ERR_UNLOCK_INTERRUPTS, ERR_CHANNEL_NOT_SETTABLE = 0x53, ERR_NOT_A_BANK, ERR_REVERB_RESERVE,
-    ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE
+    ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT, ERR_NO_PROGRAM = 0x4E, ERR_LOCK_INTERRUPTS,
+    ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE, ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK,
+    ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE
 };
 
-/* The library's functions, by number */
+/* The library's functions, by number. Of modifiers, bends, values of music registers and numbers of grains
+ * only the low 16 bits count. */
 s32 snd_register_library(void);                                                                     /* 0 */
 s32 snd_start(void);
 s32 snd_stop(void);
@@ -90,10 +113,28 @@ void snd_split_cores(s32 split);                                                
 void snd_set_reverb_type(u32 cores, s32 type);
 void snd_set_reverb_depth(u32 cores, s32 left, s32 right);
 void snd_fade_reverb_depth(u32 cores, s32 depth, s32 ticks, s32 sides);
+u32 snd_play(s32 bank, s32 index, s32 volume, s32 pan, s32 modifier, s32 bend);
+u32 snd_is_playing(u32 handle);                                                                     /* 25 */
+s32 snd_does_loop(s32 bank, s32 index);
+void snd_pause(u32 handle);
+void snd_continue(u32 handle);
+void snd_stop_sound(u32 handle);
+void snd_stop_bank_sounds(s32 bank, s32 silence);                                                   /* 30 */
+void snd_stop_all(void);
+void snd_set_volume_pan(u32 handle, s32 volume, s32 pan);
+void snd_set_note(u32 handle, s32 note);
+s32 snd_bank_note(s32 bank, s32 index);
+s32 snd_get_note(u32 handle);                                                                       /* 35 */
+void snd_set_bend(u32 handle, s32 bend);
+s32 snd_get_bend(u32 handle);
+void snd_set_modifier(u32 handle, s32 modifier);
+s32 snd_get_nothing(u32 handle);
 s32 snd_read_to_iop(u32 sector, u32 count, void *to);
 s32 snd_read_sync(s32 mode);
 s32 snd_break_read(void);                                                                           /* 65 */
 s32 snd_read_error(void);
+void snd_pause_channels(u32 channels);
+void snd_continue_channels(u32 channels);
 s32 snd_voice_state(s32 voice);
 u32 snd_get_ticks(void);                                                                            /* 70 */
 s32 snd_lock_voices(s32 wait);
@@ -107,6 +148,9 @@ u32 snd_spu_total_free(void);
 u32 snd_spu_largest_free(void);
 s32 snd_take_transfer_channel(void);
 void snd_give_transfer_channel(s32 channel);
+void snd_key_on(s32 core, s32 voice);
+void snd_key_off(s32 core, s32 voice);
+void snd_set_pan_table(const void *table);
 void snd_set_voice_range(s32 channel, s32 first, s32 last);
 void snd_set_memory_functions(snd_alloc_function alloc, snd_free_function free);
 s32 snd_read_bytes(u32 sector, u32 offset, u32 size, void *to);

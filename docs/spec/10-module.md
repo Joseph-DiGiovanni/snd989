@@ -215,6 +215,22 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `0E` | set the reverb type **W** | mask of cores (1, 2); type | none | 20 |
 | `0F` | set the reverb depth | mask of cores; left; right | none | 20 |
 | `10` | fade the reverb depth | mask of cores; depth to reach; ticks; 1 left, 3 both, any other right | none | 20 |
+| `11` | play a sound | bank (-1: the first in the list); index; volume; pan; pitch modifier s16; pitch bend s16 | handle, or 0 (also -1: 50) | [30](30-sounds.md) |
+| `12` | the same without a result | as `11` | none | 30 |
+| `13` | pause a sound | handle | none | 30 |
+| `14` | continue a sound | handle | none | 30 |
+| `15` | stop a sound | handle | none | 30 |
+| `16` | pause sounds by volume channel | mask, bit *n* = channel *n* | none | 30 |
+| `17` | continue sounds by volume channel | mask | none | 30 |
+| `18` | stop all sounds and wait for their end **W** | | none | 30 |
+| `19` | is a sound still there | handle | the handle, or 0 | 30 |
+| `1A` | does a sound loop | bank; index | nonzero if so | 30 |
+| `1B` | set volume and pan | handle; volume; pan | none | 30 |
+| `1C` | a sound's own pitch | bank; index | note × 128 + fine | 30 |
+| `1D` | a playing sound's pitch | handle | note × 128 + fine | 30 |
+| `1E` | set the pitch | handle; note × 128 + fine | none | 30 |
+| `1F` | set the pitch bend | handle; bend s16 | none | 30 |
+| `20` | set the pitch modifier | handle; modifier s16 | none | 30 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -434,10 +450,28 @@ as there unless shown; a function without a result returns nothing useful.
 | 21 | `0E` | 20 |
 | 22 | `0F` | 20 |
 | 23 | `10` | 20 |
+| 24 | `11` | 30 |
+| 25 | `19` | 30 |
+| 26 | `1A` | 30 |
+| 27 | `13` | 30 |
+| 28 | `14` | 30 |
+| 29 | `15` | 30 |
+| 30 | stop all sounds of a bank: (bank, int how) | 30 |
+| 31 | `18` | 30 |
+| 32 | `1B` | 30 |
+| 33 | `1E` | 30 |
+| 34 | `1C` | 30 |
+| 35 | `1D` | 30 |
+| 36 | `1F` | 30 |
+| 37 | get the pitch bend: (handle) | 30 |
+| 38 | `20` | 30 |
+| 39 | (handle): always 0 | 30 |
 | 62 | read disc sectors to IOP memory: (sector, count, void *to); 1 if begun, else 0 | 70 |
 | 64 | wait or ask for the end of such a read: (mode as sceCdSync's) | 70 |
 | 65 | `37` | 70 |
 | 66 | the last read's error | 70 |
+| 67 | `16` | 30 |
+| 68 | `17` | 30 |
 | 69 | a voice's state: (voice), 0 for free | 20 |
 | 70 | `41` | this |
 | 71 | take the voice lock: (nonzero to wait for it); 1 or 0 | 20 |
@@ -451,6 +485,9 @@ as there unless shown; a function without a result returns nothing useful.
 | 79 | `4B` | this |
 | 88 | take a [transfer channel](#transfers-to-the-sound-chip): (); 0, 1 or -1 | this |
 | 89 | give a transfer channel up: (channel) | this |
+| 90 | queue a key-on for the next tick: (core, voice of the core) | 20 |
+| 91 | queue a key-off, taking back a waiting key-on: (core, voice of the core) | 20 |
+| 92 | use a pan table of one's own: (table) | 20 |
 | 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 98 | read bytes from the disc and wait: (sector, offset, bytes, void *to); 1 or 0 | 40 |
@@ -487,9 +524,11 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `22` | allocation at an address goes past the free piece | | this |
 | `23` | allocation at an address: not free | | this |
 | `24` | tick released more often than held | | this |
+| `4E` | no such program in a music bank | | 50 |
 | `4F` | wait for the voice lock with interrupts off | | 20 |
 | `50` | wait for the voice lock failed | kernel's code | 20 |
 | `51` | voice lock released in an unknown interrupt state | | 20 |
+| `52` | voice put in use twice | | 20 |
 | `53` | volume channel 7 can not be set | | 20 |
 | `54` | not a bank file | | 40 |
 | `55` | no sound chip memory to set aside for reverb | | 20 |

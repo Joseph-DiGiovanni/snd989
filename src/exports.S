@@ -33,22 +33,22 @@ exports:
         .word   snd_set_reverb_type
         .word   snd_set_reverb_depth
         .word   snd_fade_reverb_depth
-        .word   nothing
-        .word   nothing                         /* 25 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 30 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 35 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_play
+        .word   snd_is_playing                  /* 25 */
+        .word   snd_does_loop
+        .word   snd_pause
+        .word   snd_continue
+        .word   snd_stop_sound
+        .word   snd_stop_bank_sounds            /* 30 */
+        .word   snd_stop_all
+        .word   snd_set_volume_pan
+        .word   snd_set_note
+        .word   snd_bank_note
+        .word   snd_get_note                    /* 35 */
+        .word   snd_set_bend
+        .word   snd_get_bend
+        .word   snd_set_modifier
+        .word   snd_get_nothing
         .word   nothing                         /* 40 */
         .word   nothing
         .word   nothing
@@ -76,8 +76,8 @@ exports:
         .word   snd_read_sync
         .word   snd_break_read                  /* 65 */
         .word   snd_read_error
-        .word   nothing
-        .word   nothing
+        .word   snd_pause_channels
+        .word   snd_continue_channels
         .word   snd_voice_state
         .word   snd_get_ticks                   /* 70 */
         .word   snd_lock_voices
@@ -99,9 +99,9 @@ exports:
         .word   nothing
         .word   snd_take_transfer_channel
         .word   snd_give_transfer_channel
-        .word   nothing                         /* 90 */
-        .word   nothing
-        .word   nothing
+        .word   snd_key_on                      /* 90 */
+        .word   snd_key_off
+        .word   snd_set_pan_table
         .word   nothing
         .word   nothing
         .word   nothing                         /* 95 */

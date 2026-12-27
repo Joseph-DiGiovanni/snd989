@@ -14,19 +14,18 @@ IOP_TOOLS ?= ../openps2sdk/iop-tools
 IOPFIXUP  ?= $(or $(shell command -v iopfixup),$(IOP_TOOLS)/iopfixup)
 
 TARGET   := -target mipsel-none-elf -march=mips1 -mabi=32 -msoft-float -mno-abicalls -fno-pic
-CPPFLAGS := -Iinclude -Isrc -MMD -MP
+CPPFLAGS := -Iinclude -Isrc -Ibuild/tables -MMD -MP
 CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno-check-zero-division \
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := bank.c commands.c disc.c error.c load.c memory.c module.c reverb.c spu_memory.c thread.c tick.c \
-           transfer.c voice.c volume.c imports.S exports.S
+SOURCES := bank.c commands.c disc.c error.c load.c memory.c module.c reverb.c sound.c spu_memory.c \
+           thread.c tick.c transfer.c voice.c volume.c imports.S exports.S tone_sound.c
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx
 
-build/%.c.o: src/%.c Makefile
-	@mkdir -p $(@D)
+build/%.c.o: src/%.c Makefile | build/tables/pan_tables.h
 	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MT $@ -c -o $@ $<
 
 build/%.S.o: src/%.S Makefile
@@ -43,11 +42,15 @@ build/989snd.irx: build/989snd.rel
 
 -include $(OBJECTS:.o=.d)
 
+build/tables/pan_tables.h: src/tables.py
+	@mkdir -p $(@D)
+	$(PYTHON) $< pan $@
+
 size: build/989snd.irx
 	$(SIZE) build/989snd.rel
 
 clean:
-	rm -rf build/*.o build/*.d build/989snd.*
+	rm -rf build/*.o build/*.d build/989snd.* build/tables
 
 .DELETE_ON_ERROR:
 .PHONY: all size clean

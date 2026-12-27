@@ -14,6 +14,45 @@ enum {
 
 enum output_mode { OUTPUT_STEREO, OUTPUT_MONO, OUTPUT_PLAIN_STEREO };
 
+/* The volumes of a sound that a tone, a program and so on scale go from 0 to 127; all together make a level,
+ * of which this is the part for one of them. */
+enum { FULL_VOLUME = 127, LEVEL_UNIT = 256 };
+
+/* A level turned into a left and a right volume. A negative one is the same with the phase turned round,
+ * which puts a sound behind the listener. */
+struct volume_pair {
+    s16 left, right;
+};
+
+/* Entries for half degrees from the left to the right */
+struct pan_entry {
+    s16 left, right;
+};
+
 void volume_start(void);
+
+/* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */
+void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
+
+/* One side of a pair scaled with the volume of a channel */
+s32 volume_scale(s32 value, s32 channel);
+
+/* The same as a voice's register has it: 15 bits, the top one for the chip's ramps. */
+static inline u16 volume_register(s32 value, s32 channel)
+{
+    return (volume_scale(value, channel) & 0xFFFF) >> 1;
+}
+
+/* An angle brought into 0 to 359. */
+static inline s32 wrap_angle(s32 angle)
+{
+    if (angle >= 0 && angle < 360)
+        return angle;
+    angle %= 360;
+    return angle < 0 ? angle + 360 : angle;
+}
+
+/* A volume of the game, 1024 for full, times one of the bank, on the bank's scale. */
+s32 volume_of_game(s32 volume, s32 base);
 
 #endif

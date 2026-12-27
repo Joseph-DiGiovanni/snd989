@@ -12,6 +12,7 @@
 #include "voice.h"
 
 u32 tick_count;
+volatile bool tick_runs;
 
 static int thread, timer;
 static u32 timer_compare;
@@ -33,6 +34,8 @@ static u32 timer_interrupt(void *arg)
 static void tick_once(void)
 {
     tick_count++;
+    voices_send_key_offs();
+    voices_send_key_ons();
     reverb_tick();
 }
 
@@ -43,9 +46,13 @@ static void tick_thread(void *arg)
         SleepThread();
         ticks_owed++;
         voices_wake_forgotten();
-        if (hold_count <= 0 && !voices_are_locked())
+        if (hold_count <= 0 && !voices_are_locked()) {
+            tick_runs = true;
+            voices_find_ended();
             for (; ticks_owed > 0; ticks_owed--)
                 tick_once();
+            tick_runs = false;
+        }
     }
 }
 
@@ -57,6 +64,7 @@ s32 snd_start_ticks(void)
     timer_compare = second.low / TICKS_PER_SECOND;
     hold_count = 0;
     ticks_owed = 0;
+    tick_runs = false;
     stop_timer = timer_stopped = false;
     thread = thread_start(tick_thread, module_options.tick_priority, STACK_SIZE);
     timer = AllocHardTimer(TC_SYSCLOCK, 32, 1);

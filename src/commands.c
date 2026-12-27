@@ -53,6 +53,23 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_REVERB: snd_set_reverb(a[0], a[1], a[2], a[3], a[4]); break;
     case CMD_RESERVE_REVERB: snd_reserve_reverb(a[0], a[1]); break;
 
+    case CMD_PLAY: *result = snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
+    case CMD_PLAY_NO_RESULT: snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
+    case CMD_PAUSE: snd_pause(a[0]); break;
+    case CMD_CONTINUE: snd_continue(a[0]); break;
+    case CMD_STOP_SOUND: snd_stop_sound(a[0]); break;
+    case CMD_PAUSE_CHANNELS: snd_pause_channels(a[0]); break;
+    case CMD_CONTINUE_CHANNELS: snd_continue_channels(a[0]); break;
+    case CMD_STOP_ALL: snd_stop_all(); break;
+    case CMD_IS_PLAYING: *result = snd_is_playing(a[0]); break;
+    case CMD_DOES_LOOP: *result = snd_does_loop(a[0], a[1]); break;
+    case CMD_SET_VOLUME_PAN: snd_set_volume_pan(a[0], a[1], a[2]); break;
+    case CMD_BANK_NOTE: *result = snd_bank_note(a[0], a[1]); break;
+    case CMD_GET_NOTE: *result = snd_get_note(a[0]); break;
+    case CMD_SET_NOTE: snd_set_note(a[0], a[1]); break;
+    case CMD_SET_BEND: snd_set_bend(a[0], a[1]); break;
+    case CMD_SET_MODIFIER: snd_set_modifier(a[0], a[1]); break;
+
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;
     case CMD_SPU_ALLOC: *result = snd_spu_alloc(a[0]); break;

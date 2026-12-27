@@ -4,6 +4,8 @@
 
 #include "bank.h"
 
+enum { BLOCK_NOTE = 60 };           /* that of every block sound until the game sets another */
+
 enum grain_type { GRAIN_TONE = 1 };
 
 struct grain {

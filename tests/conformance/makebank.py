@@ -188,6 +188,12 @@ def program(tones, vol=127, pan=0):
     return dict(tones=tones, vol=vol, pan=pan)
 
 
+def tone_record(program=0, note=60, fine=0, vol=127, channel=0, pan=0, kind=1, bank=None, index=0):
+    """The record of a sound that plays a program's tones, or, for kinds 6 to 12, links to another bank."""
+    return dict(kind=kind, tail=struct.pack("<bbbb", kind, program, note, fine), vol=vol, repeat=0,
+                channel=channel, pan=pan, index=index, bank=bank)
+
+
 def music_record(kind=5, sequence="TEST", vol=127, channel=1, pan=0, repeat=0, index=0, bank=None):
     """The record of music: kind 5 a group, kind 4 one sequence, or part `index` of a group, `repeat`
     times."""

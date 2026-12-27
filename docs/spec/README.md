@@ -9,6 +9,7 @@ The build described is the one of *Jak and Daxter: The Precursor Legacy*, versio
 |---|---|
 | [10-module.md](10-module.md) | loading, arguments, threads, timers, memory, remote calls, exported library, errors |
 | [20-voices.md](20-voices.md) | hardware voices: choice and theft, volume, pan, pitch, envelopes, reverb |
+| [30-sounds.md](30-sounds.md) | sounds and their handles: play, stop, pause, volume channels, markers |
 | [40-banks.md](40-banks.md) | the bank file and loading it |
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of

@@ -110,8 +110,10 @@
         function sceSdSetParam, 5
         function sceSdGetParam, 6
         function sceSdSetSwitch, 7
+        function sceSdGetSwitch, 8
         function sceSdSetAddr, 9
         function sceSdSetCoreAttr, 11
+        function sceSdNote2Pitch, 13
         function sceSdVoiceTrans, 17
         function sceSdSetEffectAttr, 23
         function sceSdClearEffectWorkArea, 25

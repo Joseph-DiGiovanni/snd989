@@ -7,10 +7,15 @@
 
 enum { CORES = 2, BOTH_CORES = 3, CORE_VOICES = 24, VOICES = CORES * CORE_VOICES };
 
-/* Voices with this priority are safe from others. */
-enum { PRIORITY_SAFE = 126 };
+/* Voices with these priorities are safe from others. Those of the game with the higher one even keep their
+ * voice when all are silenced. */
+enum { PRIORITY_SAFE = 126, PRIORITY_KEPT = 127 };
 
 enum voice_state { VOICE_FREE, VOICE_PLAYING, VOICE_ALLOCATED, VOICE_RESERVED, VOICE_STREAM };
+
+/* How far the key-off of a voice has come */
+/* What has last been written for a voice of the chip, whoever had it */
+enum voice_key { KEY_NONE, KEY_ON, KEY_OFF };
 
 /* A sample and how it is to sound, as banks have it */
 struct tone {
@@ -26,17 +31,42 @@ struct tone {
     u32 sample;             /* address in the chip's memory */
     u32 number;
 };
+enum { TONE_REVERB = 1 };
 _Static_assert(sizeof(struct tone) == 24, "as in the file");
 
+struct sound;
+
+/* What a voice needs of its tone is copied, so that it can go on when the bank has been unloaded. */
 struct voice {
+    struct voice *next, *prev;      /* the playing voices, in the order in which they were started */
+    struct sound *owner;
     u32 start_tick;
-    u8 state;
-    u8 priority;
+    struct volume_pair pair;        /* without the channel's volume */
+    u8 state, last_key;
+    u8 silent_checks;               /* how many more readings of a silent envelope end it */
+    u8 priority, channel;
+    /* pitch */
+    s8 note, fine;
+    s8 center_note, center_fine, bend_down, bend_up;
+    s16 bend, modifier;
+    /* the parts of the level that belong to the tone, and what the types of sounds keep here */
+    s8 tone_volume;
+    s8 program_volume;              /* tone sounds */
+    s16 tone_pan;                   /* the program's included */
 };
 extern struct voice voices[VOICES];
 
 void voices_reset(void);
 
+/* The parts of the tick */
+void voices_find_ended(void);
+void voices_send_key_offs(void);
+void voices_send_key_ons(void);
+
+/* For the time of a change, against the tick and other threads. The tick itself does not need it, but may
+ * call what does. */
+void voices_lock(void);
+void voices_unlock(void);
 /* Whether the game has taken the lock that it can hold. Then nothing of the tick happens. */
 bool voices_are_locked(void);
 
@@ -56,14 +86,80 @@ void voices_refuse_waiting(void);
 /* In the tick: lets those go on that a release with interrupts off could not wake. */
 void voices_wake_forgotten(void);
 
+/* What follows is for whoever has the lock, or runs in the tick. */
+
 /* Takes a voice for a channel, a free one or one of another sound that is not more important. NULL if there
  * is none. */
 struct voice *voice_allocate(s32 channel, s32 priority);
 void voice_free(struct voice *v);
 
+/* Copies the tone's part, and sets the levels' to the tone's own. */
+void voice_set_tone(struct voice *v, const struct tone *tone);
+/* Writes all of the voice's registers and queues its key-on. */
+void voice_start(struct voice *v, struct sound *owner, const struct tone *tone);
+/* Queues the key-off; the owner then does not have the voice any more. */
+void voice_stop(struct voice *v);
+/* Cuts voices off at once, whatever they are used for. */
+void voices_silence(const u32 mask[CORES]);
+/* Stops, or cuts off, the voices of a mask. */
+void voices_end(const u32 mask[CORES], bool silence);
+
+void voice_queue_key_on(struct voice *v, bool reverb);
+/* This one leaves the reverb as it was with the voice's last sound. */
+void voice_queue_key_on_only(struct voice *v);
+void voice_queue_key_off(struct voice *v);
+
+void voice_write_volume(const struct voice *v);
+void voice_write_pitch_at(const struct voice *v, s8 note, s8 fine);
+static inline void voice_write_pitch(const struct voice *v) { voice_write_pitch_at(v, v->note, v->fine); }
+void voice_write_pitch_value(const struct voice *v, u16 pitch);
+void voice_write_silence(const struct voice *v);
+void voice_join_dry_mix(const struct voice *v);
+void voice_write_volume_pair(const struct voice *v, u16 left, u16 right);
+
+/* For all voices of a sound, the ones in their release included */
+void voices_pause(const struct sound *owner);
+void voices_continue(const struct sound *owner);
+
+/* Writes the volumes of the voices of channels again, a bit for each. */
+void voices_write_channel_volumes(u32 channels);
 /* The voices of a core that are not free, a bit for each. */
 u32 voices_in_use(int core);
 
 static inline int voice_number(const struct voice *v) { return v - voices; }
+static inline int voice_core(const struct voice *v) { return v >= voices + CORE_VOICES; }
+static inline u32 voice_bit(const struct voice *v)
+{
+    int number = voice_number(v);
+    return 1u << (number >= CORE_VOICES ? number - CORE_VOICES : number);
+}
+/* What the voice adds to a register's number */
+static inline u16 voice_entry(const struct voice *v)
+{
+    int number = voice_number(v);
+    return number >= CORE_VOICES ? (number - CORE_VOICES) << 1 | 1 : number << 1;
+}
+static inline void mask_add(u32 mask[CORES], const struct voice *v) { mask[voice_core(v)] |= voice_bit(v); }
+static inline void mask_remove(u32 mask[CORES], const struct voice *v)
+{
+    mask[voice_core(v)] &= ~voice_bit(v);
+}
+static inline bool mask_has(const u32 mask[CORES], const struct voice *v)
+{
+    return mask[voice_core(v)] & voice_bit(v);
+}
+static inline bool mask_is_empty(const u32 mask[CORES]) { return !(mask[0] | mask[1]); }
+
+/* Go through the voices of a mask in rising order. The mask must not change meanwhile. The first one examines all
+ * voices, as the original does for whatever is done to a sound: games can notice how long that takes. The second
+ * one, for the end of a tick, goes from one to the next. */
+#define FOR_EACH_VOICE(v, mask) \
+    for (struct voice *v = voices; v < voices + VOICES; v++) \
+        if (!mask_has(mask, v)) \
+            ; \
+        else
+struct voice *mask_next(const u32 mask[CORES], const struct voice *after);
+#define FOR_EACH_PENDING_VOICE(v, mask) \
+    for (struct voice *v = mask_next(mask, NULL); v; v = mask_next(mask, v))
 
 #endif

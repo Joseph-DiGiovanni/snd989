@@ -4,6 +4,7 @@
 #ifndef BANK_H
 #define BANK_H
 
+#include "sound.h"
 #include "voice.h"
 
 /* The offsets of the file are made into pointers at loading. */
@@ -31,6 +32,7 @@ struct block_record {
     u16 flags;
     struct grain *grains;
 };
+enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2 };
 
 struct block_bank {
     struct bank head;
@@ -94,6 +96,15 @@ _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 
 void banks_unload_all(void);
 
+u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
+
+/* NULL, with an error, when the bank has no such program */
+const struct program *bank_program(const struct music_bank *bank, s32 number);
+/* The tones of a program whose keys include the note, one after another; only the first 32 tones count. */
+const struct tone *program_next_tone(const struct program *program, s32 note, const struct tone *after);
+
+/* Also for -1, which stands for the first bank there is */
+bool bank_is_loaded(s32 handle);
 /* Entering what a load has brought into the lists, and taking it out */
 void block_bank_prepare(struct block_bank *bank);
 void music_bank_prepare(struct music_bank *bank);

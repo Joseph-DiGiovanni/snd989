@@ -182,6 +182,40 @@ def tick_rate(d):
     d.check("ticks in a second", d.cmd(0x41) - before)
 
 
+@scenario()
+def held_ticks_are_made_up_for(d):
+    d.start()
+    d.ticks(3)
+    d.check("lock", (d.cmd(0x43), d.cmd(0x43)))
+    held = d.cmd(0x41)
+    export(d, 90, 1, 5)
+    d.ticks(10)
+    d.check("counter while held", d.cmd(0x41) - held)
+    d.check("no key-on while held", len(d.sim.trace("set_switch")))
+    d.cmd(0x46)
+    d.ticks(1)
+    d.check("counter after", d.cmd(0x41) - held)
+    d.check("free again", d.cmd(0x43))
+    d.cmd(0x46)
+
+
+@scenario()
+def key_requests_wait_for_the_tick(d):
+    d.start()
+    d.ticks(2)
+    export(d, 90, 0, 3)             # on, then taken back by the off
+    export(d, 91, 0, 3)
+    export(d, 90, 0, 4)
+    export(d, 91, 0, 9)             # off, then on: both are written
+    export(d, 90, 0, 9)
+    d.check("nothing yet", len(d.sim.trace("set_switch")))
+    d.ticks(2)
+    export(d, 91, 1, 23)            # only one core: both are written
+    d.ticks(2)
+    export(d, 90, 1, 0)
+    d.ticks(2)
+
+
 # ---- replies ----
 
 @scenario()
@@ -192,6 +226,16 @@ def reply_marks(d):
     d.check("a third of it", reply(d, 0x0A, 3, size=8))
     d.check("no commands", words(d.sim.rpc(COMMANDS, 0x4D, struct.pack("<I", 0), 8)))
     d.check("less than none", words(d.sim.rpc(COMMANDS, 0x4D, struct.pack("<i", -5), 8)))
+
+
+# ---- many commands in one call ----
+
+@scenario()
+def batch_results_in_order(d):
+    d.start()
+    d.check("results", batch(d, [(9, 1, 100), (0x0A, 1), (9, 1, 200), (0x0A, 1), (0x0C,), (0x19, -1)]))
+    d.check("words of an earlier reply stay", batch(d, [(9, 1, 1), (9, 2, 2), (9, 3, 3), (0x0A, 3)]))
+    d.check("the word after the end mark", batch(d, [(0x0A, 1)], extra=2))
 
 
 @scenario()

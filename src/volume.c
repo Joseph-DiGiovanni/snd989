@@ -1,26 +1,106 @@
 /* SPDX-License-Identifier: MIT
  *
- * The volumes of the channels and what the chip gets of them. */
+ * From volumes and pans to what the chip gets. */
 #include "volume.h"
 
 #include "error.h"
 #include "iop.h"
 #include "snd989.h"
+#include "pan_tables.h"
+#include "tick.h"
+#include "voice.h"
 
-enum { PAN_UNIT = 16383 };
+enum { LEVEL_MAX = FULL_VOLUME * LEVEL_UNIT, PAN_UNIT = 16383 };
 
 static s32 channel_volumes[CHANNELS];
 static s16 output_mode;
+static const struct pan_entry *pan_table = constant_power_pan;
+
+/* Pairs */
+
+static void choose_signs(struct volume_pair *pair, s32 left, s32 right, bool behind)
+{
+    const struct volume_pair old = *pair;
+
+    if (!behind) {
+        bool negative;
+        if ((old.left < 0) == (old.right < 0))
+            negative = old.left < 0;
+        else
+            negative = abs_s32(old.left) > abs_s32(old.right) ? old.left < 0 : old.right < 0;
+        pair->left = negative ? -left : left;
+        pair->right = negative ? -right : right;
+    } else if (output_mode == OUTPUT_PLAIN_STEREO) {
+        pair->left = left;
+        pair->right = right;
+    } else {
+        /* One side is turned round: the one that is so already, or that with the smaller change. */
+        bool turn_right;
+        if ((old.left < 0) != (old.right < 0))
+            turn_right = old.right < 0;
+        else
+            turn_right = old.left < 0 ? right > left : right < left;
+        pair->left = turn_right ? left : -left;
+        pair->right = turn_right ? -right : right;
+    }
+}
+
+void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
+{
+    const struct pan_entry *entry;
+    s32 place;
+
+    if (!level || output_mode == OUTPUT_MONO) {
+        pair->left = pair->right = level;
+        return;
+    }
+    place = wrap_angle(angle + 90);
+    if (place < 180) {
+        entry = &pan_table[place];
+        choose_signs(pair, level * entry->left / PAN_UNIT, level * entry->right / PAN_UNIT, false);
+    } else {
+        entry = &pan_table[place - 180];
+        choose_signs(pair, level * entry->right / PAN_UNIT, level * entry->left / PAN_UNIT, true);
+    }
+}
+
+void snd_set_pan_table(const void *table) { pan_table = table; }
 
 /* Channels */
 
+s32 volume_scale(s32 value, s32 channel)
+{
+    s32 volume;
+
+    if (channel >= SOUND_CHANNELS)
+        return value;
+    volume = channel_volumes[channel];
+    value = value * volume / SND_VOLUME_FULL;
+    return value < 0 ? -(value * value / LEVEL_MAX) : value * value / LEVEL_MAX;
+}
+
+s32 volume_of_game(s32 volume, s32 base)
+{
+    return min_s32((volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : volume) * base >> 10, FULL_VOLUME);
+}
+
 void snd_set_channel_volume(s32 channel, s32 volume)
 {
+    enum voice_call call = CALL_GOES_ON;
+
     if (channel == NO_CHANNEL) {
         report_error(ERR_CHANNEL_NOT_SETTABLE);
         return;
     }
     volume = clamp_s32(volume, 0, SND_VOLUME_FULL);
+    tick_hold();
+    if (channel >= 0 && channel < SOUND_CHANNELS)
+        call = voices_wait_for_lock();
+    if (call == CALL_REFUSED) {
+        voices_end_call(call);
+        tick_release();
+        return;
+    }
     if (channel >= 0 && channel < CHANNELS)
         channel_volumes[channel] = volume;
     if (channel == MASTER_CHANNEL) {
@@ -28,7 +108,11 @@ void snd_set_channel_volume(s32 channel, s32 volume)
         u16 master = volume * PAN_UNIT / SND_VOLUME_FULL;
         sceSdSetParam(SD_MVOLL | 1, master);
         sceSdSetParam(SD_MVOLR | 1, master);
+    } else if (channel >= 0 && channel < SOUND_CHANNELS) {
+        voices_write_channel_volumes(1u << channel);
     }
+    voices_end_call(call);
+    tick_release();
 }
 
 s32 snd_get_channel_volume(s32 channel)

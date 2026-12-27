@@ -9,6 +9,7 @@
 #include "load.h"
 #include "memory.h"
 #include "reverb.h"
+#include "sound.h"
 #include "spu_memory.h"
 #include "thread.h"
 #include "tick.h"
@@ -101,6 +102,7 @@ s32 snd_start(void)
     spu_memory_reset();
     snd_set_memory_functions(NULL, NULL);
     voices_reset();
+    sounds_reset();
     transfers_reset();
     reverb_reset();
     sceSdInit(0);
@@ -115,7 +117,7 @@ s32 snd_stop(void)
 {
     if (!started)
         return 0;
-    if (!voices_lock_ends(false) || !started)       /* another thread has done it meanwhile */
+    if (!voices_lock_ends(any_sound_plays()) || !started)       /* another thread has done it meanwhile */
         return 0;
     tick_hold();
     banks_unload_all();

@@ -182,6 +182,22 @@ def waiting_with_interrupts_off(d):
     d.ticks(2)
 
 
+# ---- keys ----
+
+@scenario()
+def keys_of_voices_that_nobody_has(d):
+    d.start()
+    for arguments in ((0, 0), (0, 23), (1, 0), (1, 23)):
+        export(d, KEY_ON, *arguments)
+    d.ticks(1)
+    export(d, KEY_ON, 0, 0)
+    export(d, KEY_ON, 1, 5)
+    d.ticks(1)
+    for core, voice in ((0, 0), (0, 23), (1, 0), (1, 5), (1, 23)):
+        export(d, KEY_OFF, core, voice)
+    d.ticks(2)
+
+
 def block(**options):
     tone = makebank.tone(prio=50, **options)
     return makebank.block_bank([makebank.sound([makebank.play(tone)])])

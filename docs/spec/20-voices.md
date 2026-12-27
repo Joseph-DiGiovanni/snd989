@@ -55,6 +55,8 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x4E | 96 | channel, first, last | voice range of a channel |
 | 0x50 | 101 | cores, type, depth, delay, feedback | reverb type and depth together |
 | 0x51 | 102 | cores, type | reserves reverb memory |
+| | 90, 91 | core, bit | requests key on, key off for one voice |
+| | 92 | pointer | sets a pan table of the caller's |
 
 *cores* is a mask: bit 0 for core 0, bit 1 for core 1. With both, core 0 is served first, completely.
 
@@ -132,6 +134,9 @@ voice is in state 3, or 2 for voice 0, and ignore a number that is not 0 to 47. 
 number was *read, not run*.) A voice that has been reserved a second time cannot be told from the first time;
 the game has to forget a voice that it lost.
 
+Only command 0x18 (stop everything, [30-sounds.md](30-sounds.md)) touches reserved voices: it silences all 48,
+as described below, so it writes volume 0 and a key off for them and frees those whose priority is not 127.
+
 Exports 90 and 91 put a voice (core 0 or 1, bit 0 to 23) into the pending key-on and key-off masks of the next
 tick. Export 90 leaves the voice's reverb mark as it was. Export 91 also withdraws a pending key on.
 
@@ -167,7 +172,249 @@ waits for ever, because the 0x46 that would release it comes through the same co
 should let commands of the main processor go on while the lock is held by 0x43: the lock then only holds back
 the ticks.
 
+**Calls of other modules** that take the lock themselves (a start, a stop, a pause, a volume) wait while it is held,
+by 0x43 or by export 71, until it is released. If several wait, the thread of the highest priority goes first, and
+among equals the one that has waited longest. Calls that do not take the lock go on at once meanwhile: exports 25
+and 35, a ramp with ticks, one with a stale handle, the load of a bank. A replacement does the same; that commands
+of the main processor go on after 0x43 changes nothing for the modules: such a command, a 0x1B for instance, goes
+through at once in a replacement, in front of the modules' calls that wait, and these go on after the release.
+
+*Defect:* a thread that has the lock from export 71 and then calls a function that takes it (a volume, a stop,
+unloading a bank that plays) waits for ever. A replacement lets it go on. No scenario shows this.
+
+## Key on, key off, end of a voice
+
+### Starting a tone on a voice
+
+These are written at once, by whoever starts the sound (the command thread, or the tick when music and effects
+play a tone):
+
+1. `VOLL`, then `VOLR` (see Volume)
+2. `VMIXL` of the core read back and written with the voice's bit added; the same for `VMIXR`. The driver
+   never removes these bits before shutdown.
+3. `PITCH` (see Pitch)
+4. `SSA` = the tone's sample address in sound memory
+5. `ADSR1`, `ADSR2` = the tone's two words, unchanged
+
+Then the voice's reverb mark is set or cleared from the tone's flag bit 0, the voice is added to the pending
+key-on mask, and it enters state 1 with the current tick as its start tick.
+
+### Order in a tick
+
+In every run of the tick, unless the lock is held:
+
+1. All playing voices are checked for their end (below). This happens once for a run, however many ticks it
+   makes up for.
+2. For each tick due: the tick count goes up by one, the active sounds are run (music, effects, streams,
+   ramps), the pending key offs are written, the pending key ons are written, the reverb is run (below), then
+   the low-frequency oscillators of effects.
+
+So a tone started by music or an effect in a tick is keyed on in the same tick, and one started by a command
+is keyed on in the next.
+
+*Key offs*, only if at least one is pending on either core: `KOFF` of core 0, `KOFF` of core 1, each with its
+mask, which may be 0.
+
+*Key ons*, only if at least one is pending on either core: `VMIXEL` and `VMIXER` of core 0, `VMIXEL` and
+`VMIXER` of core 1, each with the core's complete mask of reverb marks, then `KON` of core 0, `KON` of core 1.
+A changed reverb mark reaches the chip only this way. The marks of voices that have ended stay until those
+voices are started again.
+
+The masks are cleared after they are written. Key offs of voice *v* go out before key ons of the same tick, so
+a voice that was stopped and taken again within a tick gets both, in that order.
+
+### Key off
+
+A voice started and stopped before the next tick never sounds. When it is free again depends on what was
+written for it earlier; see "How the end is found".
+
+*Silencing* (used where a sound has to stop at once; see [30-sounds.md](30-sounds.md)) goes through a set of
+voices in rising order, whatever their state, and for each: tells the sound, frees the voice unless its
+priority is 127, writes `VOLL` = 0 and `VOLR` = 0, withdraws its pending key on and requests its key off. The
+voice can be allocated again at once.
+
+The voices that a stop of a tone sound, an effect or music keys off or silences are those the sound still
+counts as its own. Voices it has stopped or lost before are not touched, also not when the sound was paused
+and the pause has written 0 to them (below).
+
+### How the end is found
+
+The driver remembers for each of the 48 voices of the chip whether the last key it has *written* for it was a
+key on or a key off: writing `KON` marks the voices of the mask as on, writing `KOFF` as off. The marks do not
+go away when a voice is freed, stolen, silenced or allocated anew. At start-up a voice has neither.
+
+For each voice in state 1 that has no key on pending, in the order the voices were started, `ENVX` is read:
+
+- not 0: the voice sounds. Its count of silent checks starts over.
+- 0 and marked as off: the voice is free, and has neither mark now. (Exception: priority 127, below.)
+- 0 and marked as on: the check is counted. At the fourth in a row the voice's key off is requested as above.
+  The sound is told, `KOFF` is written in the same run, and the voice is free in the next run.
+- 0 and neither: nothing. This is a voice that was started and stopped before its key on went out; its key off
+  goes out in this run, and the next run finds it marked as off.
+
+An old mark can free a voice too early. Command 0x18 writes a key off for all 48 voices, and silencing one for
+a voice that is free at once; those marks stay until the voice's next key on. If such a voice is taken,
+started and stopped before the next tick, the next check finds the old mark and the voice is free before its
+own key off is written. That key off still goes out in the same run. Sounds that start voices in that tick can
+already get this one, so its key off and new key on go out together.
+
+A sample without a loop that runs out therefore ends its sound 4 checks after the envelope became 0, about 13
+to 17 ms, and the voice is free one tick later. An attack so slow that the envelope still reads 0 at 4 checks
+in a row after the key on ends the voice too.
+
+A tone with priority 127 is never freed by its end or by silencing: its sound ends, but the voice stays in
+state 1 for good, silent, and cannot be stolen. Bank tones must not use 127. A replacement should free such a
+voice like any other.
+
+Streams and reserved voices are not checked this way. A stream takes one voice for each of its files
+when it is started; a file of several channels takes the voices for its other channels only when its header
+has been read, one after another in the order of the channels, each by the choice above. When a stream ends or
+has been stopped, all its voices enter state 1 with priority 0, in the order of its channels, and their key
+off is requested. From there on they are freed like any other, also early by an old mark if the stream was
+never keyed on, and are stolen first. They keep their start tick, that of the allocation.
+
+### Pause
+
+Pausing a sound writes 0 to `VOLL`, `VOLR` and `PITCH`, in that order, of every voice that is not free and has
+that sound as its owner, voices in rising order. The envelope runs on, and the check above goes on too: a
+voice whose envelope reaches 0 during the pause ends.
+
+Continuing writes `VOLL`, `VOLR` and `PITCH` again for the same set, computed from what the voice remembers:
+its unscaled volume pair, the channel's present volume, its note, bend and pitch modifier.
+
+Consequences to keep:
+
+- **What is set in a pause is written at once.** `0x1B`, `0x1E`, `0x1F`, `0x20`, `0x21`, ramps, oscillators and
+  bends of a sequence do not look whether the sound is paused: they write `VOLL` and `VOLR`, or `PITCH`, of its
+  voices as if it played. The pause had set them to 0, so a volume alone is not heard, but volume and pitch
+  together bring the sound back while it counts as paused. Continuing it then writes all three, as always.
+- The note is remembered by the voice from its start. A note set later for a tone sound or an effect (command
+  0x1E) is written to `PITCH` at once but is not remembered by the voice: after a pause, or after a note set
+  during one, the voice comes back with the note it was started with, until the next change of the sound's
+  note, bend or modifier.
+- A change of a channel's volume writes volumes to paused voices too. Their pitch stays 0, so they hold their
+  present sample at that level.
+- A releasing voice still names the entry of the sound it belonged to. If a new sound has got that entry,
+  pausing the new one also stops the old voice.
+- A voice goes on naming its last sound when a stream takes it (`0x2C`) or `0x44` reserves it. So while that sound
+  still plays, for instance an effect that waits in its grains, or a new sound that has got its entry, pausing it
+  (`0x13`, `0x16`) writes 0 to `VOLL`, `VOLR` and `PITCH` of such a voice, and continuing it (`0x14`, `0x17`)
+  writes all three from what the voice remembers. The stream falls silent, or goes on louder or at another pitch:
+  the volumes are the stream's own present ones, and the pitch is that of the note, the tone, the bend and the pitch
+  modifier the voice had in the sound. A reserved voice gets the volumes and the pitch it had in the sound. A free
+  voice is not written. Neither is one that another sound has taken, which it names then, nor that of a stream after
+  its key-off. *Defect:* the original looks the tone up in the bank's memory once more. If the bank has been unloaded
+  since, any pitch can come out. A replacement writes the pitch the voice had.
+
 ## Volume
+
+### From volumes to the pair
+
+Volumes multiply on a scale of 0 to 127 and give an amplitude A of 0 to 32512 (127 * 256):
+
+```
+tone sound   A = trunc(trunc(256 * sound * tone / 127) * program / 127)
+effect       A = trunc(256 * tone * sound / 127)
+music        A = trunc(trunc(trunc(256 * n * tone / 127) * program / 127) * sound / 127),
+             n = trunc(velocity * MIDI channel volume / 127)
+stream       A = trunc(trunc(256 * sound * channel / 127) * part / 127)
+ring         A = 256 * v,   v = trunc(volume * 127 / 1024) (arithmetic shift by 10)
+```
+
+If A is 0, the pair is (0, 0). In mode 1 (mono), the pair is (A, A).
+
+Otherwise the pan angles are added, in degrees: 0 is in front, 90 right, 180 behind, 270 left.
+
+The sum is brought into 0 to 359 by adding or subtracting 360, and `i = (pan + 90) mod 360`. (*Defect:* one that
+is negative is not. Down to -90 this makes no difference. Below, the original reads outside its table, and any
+loudness can come out, for all kinds of sounds and for the ring. A replacement brings every sum into the range.)
+With the pan table P (180 entries of a left and a right value, below):
+
+```
+i < 180, left through front to right:    L = trunc(A * P[i].left / 16383)
+                                         R = trunc(A * P[i].right / 16383)
+i >= 180, right through rear to left:    L = trunc(A * P[i - 180].right / 16383)
+                                         R = trunc(A * P[i - 180].left / 16383)
+```
+
+### Signs
+
+In the front half both values have the same sign. In the rear half, in mode 0 (and in any mode other than 1
+and 2), one of the two is negated, so that a surround decoder puts the sound behind the listener. Which signs
+are used depends on the pair the voice had before, to flip as little as possible. Let (L', R') be that pair; a
+newly started voice has (0, 0). 0 counts as not negative.
+
+Front half (every mode but 1):
+
+| Before | Now |
+|---|---|
+| neither negative | both positive |
+| both negative | both negated |
+| one negative | the sign of the larger in absolute value of L' and R' (of R' if they are equal) for both |
+
+Rear half (mode 2: both positive, whatever was before):
+
+| Before | Negated now |
+|---|---|
+| neither negative | R if R < L, else L (the quieter one; L if they are equal) |
+| both negative | R if R > L, else L (the louder one; L if they are equal) |
+| only L' negative | L |
+| only R' negative | R |
+
+L and R are compared before the negation. Mode 1 and A = 0 set positive values and so forget the signs.
+
+The pair is what the voice remembers. It does not contain the channel volume. It is not cleared when the voice
+is freed or allocated: a stream's voice keeps the pair of the last sound that played on it until the stream is
+keyed on. A command 0x09 for the stream's channel in the meantime writes volumes made of that old pair (0, 0
+on a voice not used since start-up), which nobody hears because the voice is off. Tones do not show this: they
+start from (0, 0) and make their pair at once.
+
+### From the pair to the register
+
+For each side, with *c* the volume (0 to 1024) of the voice's channel, when the channel is 0 to 6:
+
+```
+x = trunc(value * c / 1024)
+r = sign(x) * trunc(x * x / 32512)
+register = (r & 0xFFFF) >> 1
+```
+
+A sound on channel 7 or above is not scaled and not squared: r = value.
+
+The channel is the one in the sound's record in the bank for tone sounds, music and effects, and the one in
+the start command for streams.
+
+Examples, mode 0, the voice newly started, *c* = 1024 unless given:
+
+| Volumes | pan | table | A | pair | `VOLL`, `VOLR` |
+|---|---|---|---|---|---|
+| 127, 127, 127 | 0 | constant power | 32512 | 22988, 22988 | 0x1FBE, 0x1FBE |
+| 127, 127, 127 | 90 | constant power | 32512 | 0, 32512 | 0, 0x3F80 |
+| 127, 127, 127 | 45 | constant power | 32512 | 12440, 30035 | 0x094B, 0x3631 |
+| 127, 127, 127 | 180 | constant power | 32512 | -22988, 22988 | 0x6041, 0x1FBE |
+| 127, 127, 127 | 225 | constant power | 32512 | 30035, -12440 | 0x3631, 0x76B4 |
+| 100, 110, 127; c = 512 | 320 | constant power | 22173 | 20095, 9369 | 0x0610, 0x0151 |
+
+### The pan table
+
+Entry *i*, 0 to 179, stands for i / 2 degrees of a quarter circle; 0 is left, 90 the middle.
+
+The table is one of *constant power*:
+
+```
+left(i) = floor(16383 * cos(i / 2 degrees)),  right(i) = floor(16383 * sin(i / 2 degrees))
+```
+
+except entry 1, whose right value is 182 where the formula gives 142.
+
+Export 92 takes the address of a table of the caller's: 180 pairs of s16,
+left first, on the same scale; it is used in place, not copied. The ring uses the table that is in use, too. A
+change of table or of mode writes nothing: it is used the next time a pair is computed, that is at a new tone
+or at the next volume or pan command of a sound. (For an effect only if that command changes its volume or its
+angle: [30-sounds.md](30-sounds.md).)
+
+Export 84 turns a MIDI pan *p* (0 to 127) into an angle, as music does: for p < 64, `trunc(p * 90 / 64) + 270`
+(270 to 358); otherwise `trunc((p - 64) * 90 / 63)` (0 to 90).
 
 ### Channel volumes and the master
 
@@ -184,6 +431,70 @@ command 0x0A, which returns the stored value *(read, not run)*; a replacement sh
 At start-up all are 1024 and the mode is 0. The mode is kept as an s16.
 
 All these writes happen when the command runs, not at a tick.
+
+## Pitch
+
+A tone's pitch is counted in 128ths of a semitone, 1536 to the octave. With the sound's note and fine, its
+pitch modifier *m* (s16), its bend *b* (s16) and the tone's bend range up and down (semitones, s8):
+
+```
+bend  = trunc(b * up * 128 / 32767)     for b >= 0
+        trunc(b * down * 128 / 32768)   for b < 0
+total = note * 128 + fine + m + bend
+n = trunc(total / 128),  f = total - n * 128      (f has the sign of total)
+p = sceSdNote2Pitch(|center note|, center fine, n, f)
+```
+
+`sceSdNote2Pitch` is libsd's (ps2sdk's order of arguments; the first three are passed as 16-bit unsigned
+values, so a negative center fine is passed as its two's complement, the last as s16). It returns the chip's
+pitch, 4096 at the center note and doubling with each octave. The driver has no pitch table of its own.
+
+The sign of the tone's center note says at what rate the sample was made: negative means 48000 Hz and `PITCH`
+= p; 0 or positive means 44100 Hz and `PITCH = trunc(p * 44100 / 48000)` (unsigned). The driver does not limit
+the result; its low 16 bits are written.
+
+Example: center note 60, fine 0, played at note 60 with nothing else: 4096 * 44100 / 48000 = 3763.
+
+A pitch modifier of 1524 for one octave is 12/128 of a semitone short of it (a factor of 1.989).
+
+Streams do not use this. Their `PITCH` is `trunc(rate * 4096 / 48000)`.
+
+## Tone sounds
+
+A bank's sound of type 1, 2 or 3 is a plain tone sound: all tones of one program that cover one note, started
+together. It is made by command 0x11 (0x12) with a volume, a pan, a pitch modifier and a bend, and by the
+record in the bank: program, note, fine, volume (s16), pan, volume channel.
+
+Start:
+
+1. For type 2, every sound that is playing from the same record is stopped first (key off; silenced if
+   paused).
+2. A volume of 0x7FFFFFFF counts as 1024. The sound's volume is `volume * record volume / 1024` as an
+   arithmetic shift by 10, and at most 127. A pan of -1 or -2 is the record's pan.
+3. The program's tones whose key range contains the record's note (both ends included) are taken in the file's
+   order; only the first 32 tones of a program are looked at.
+4. For each: a voice is chosen with the record's channel and the tone's priority. If there is none, this tone is
+   left out. Otherwise it is started as above. With few voices, later tones of the same sound can steal those of
+   earlier ones. *Defect:* if all the voices it has got so far are taken so, the original forgets which record
+   it plays: 0x1B then reads low memory and makes it silent, and other commands can hang the driver. A
+   replacement remembers it.
+5. If at least one tone got a voice, the reply is the sound's handle, otherwise 0.
+
+Volume and pan (command 0x1B):
+
+- volume below 0: the sound's volume becomes -volume, on the scale of 127
+- 0x7FFFFFFF: unchanged
+- otherwise: `volume * record volume / 1024` (shift), as at the start
+- more than 127 becomes 127
+- pan -1: the record's pan; -2: unchanged; otherwise the value itself, kept as s16
+
+The pairs of all its voices are computed again. `VOLL` and `VOLR` are written, voices in rising order, also if
+the sound is paused.
+
+Note (0x1E): the value is note * 128 + fine, split with truncation. Bend (0x1F) and pitch modifier (0x20) are
+s16. Each writes `PITCH` for all voices of the sound, also if it is paused.
+
+The sound ends when it has no voice left. There is no message.
 
 ## Reverb
 

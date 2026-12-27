@@ -21,6 +21,12 @@ def play(d, bank, index=0):
     return d.cmd(0x11, bank, index, 0x400, 0, 0, 0)
 
 
+# ---- sequences of their own ----
+
+def held(id, key):
+    return mb.group([mb.sequence(mb.track((0, mb.note_on(0, key, 100)), (0x4000, mb.end())), id)], id)
+
+
 def name(folder, title):
     return f"host:{folder}/{title}".encode() + b"\0"
 
