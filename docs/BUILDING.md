@@ -1,0 +1,44 @@
+# Building
+
+    make
+    make size               # what the driver takes of the I/O processor's memory
+    make clean
+
+The result is `build/989snd.irx`. A game wants the file under the name the
+original has on its disc, `989SND.IRX`.
+
+## What it needs
+
+| | |
+|---|---|
+| clang and lld | the compiler and linker; version 23 is what is tested. MIPS has to be among clang's targets, as it is in the usual packages. An older clang may not keep to the rule that a loaded value can not be used in the next instruction; the tests with `--strict` tell |
+| `llvm-size` | only for `make size` |
+| Python 3 | works on the linker's output |
+| `iopfixup` | makes an IRX of a linked object; from [iop-tools](https://github.com/Joseph-DiGiovanni/iop-tools), where `make` builds it |
+
+`iopfixup` is looked for in the `PATH`, and then in `../openps2sdk/iop-tools`. Another place is given with
+`IOP_TOOLS` (a directory) or `IOPFIXUP` (the program):
+
+    make IOPFIXUP=~/iop-tools/iopfixup
+
+ps2sdk is not needed: `include/iop.h` declares what the driver uses of the console, and `src/imports.S` has the
+tables by which the kernel finds it.
+
+## The steps
+
+1. clang compiles each file, for a MIPS I processor without floating point.
+2. `ld.lld -r` with `src/module.ld` joins the objects, imports first, and keeps the relocations.
+3. `src/addresses.py` works out the addresses in the joined object again. The linker can leave one 0x10000 too
+   low, depending on where a file's data comes to lie.
+4. `src/relocations.py` gives each high half of an address a low half of its own, as the console's loader
+   wants them in pairs and clang shares them.
+5. `iopfixup` turns the result into an IRX that begins at `module_start`.
+
+## Testing a build
+
+    python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
+        --iso DISC.iso --strict -j 8
+
+A run takes a few seconds. `--only` runs one scenario, those of a file or those
+of a pattern, `--all` shows every difference, and `--exact` also compares the order of writes within a tick.
+The simulator needs a C compiler for Linux; it builds itself when it is first used.

@@ -8,6 +8,13 @@ It is new code. The original is described in prose and tables, and the driver is
 description by people and agents that have not seen the original's code. [docs/CLEANROOM.md](docs/CLEANROOM.md)
 has the rules, and [docs/spec/](docs/spec/README.md) the description.
 
+## Building
+
+    make
+
+needs clang and lld, Python 3 and [iopfixup](https://github.com/Joseph-DiGiovanni/iop-tools). See
+[docs/BUILDING.md](docs/BUILDING.md).
+
 ## Testing
 
 The tests compare a driver with the original in a simulator of the I/O processor
@@ -24,6 +31,9 @@ the processor's pipeline.
 
 | | |
 |---|---|
+| `include/snd989.h` | the driver's interface: commands, exported functions, errors |
+| `include/iop.h` | what it uses of the console's kernel and libraries |
+| `src/` | the driver, a file for each subject |
 | `docs/spec/` | what the original does |
 | `tools/iopsim/` | the simulator |
 | `tests/conformance/` | the scenarios |

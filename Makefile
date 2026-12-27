@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT
+#
+# make                  the driver: build/989snd.irx
+# make size             what it takes of the IOP's memory
+# See docs/BUILDING.md.
+
+CC      := clang
+LD      := ld.lld
+SIZE    := llvm-size
+PYTHON  := python3
+
+# iopfixup makes an IRX of a linked object; it is part of https://github.com/Joseph-DiGiovanni/iop-tools
+IOP_TOOLS ?= ../openps2sdk/iop-tools
+IOPFIXUP  ?= $(or $(shell command -v iopfixup),$(IOP_TOOLS)/iopfixup)
+
+TARGET   := -target mipsel-none-elf -march=mips1 -mabi=32 -msoft-float -mno-abicalls -fno-pic
+CPPFLAGS := -Iinclude -Isrc -MMD -MP
+CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno-check-zero-division \
+            -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
+
+# In the order in which they are linked
+SOURCES := module.c imports.S exports.S
+OBJECTS := $(SOURCES:%=build/%.o)
+
+all: build/989snd.irx
+
+build/%.c.o: src/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MT $@ -c -o $@ $<
+
+build/%.S.o: src/%.S Makefile
+	@mkdir -p $(@D)
+	$(CC) $(TARGET) $(CPPFLAGS) -MT $@ -c -o $@ $<
+
+build/989snd.rel: $(OBJECTS) src/module.ld src/addresses.py src/relocations.py
+	$(LD) -r -T src/module.ld -Map $(@:.rel=.map) -o $@ $(OBJECTS)
+	$(PYTHON) src/addresses.py $@ $(@:.rel=.map)
+	$(PYTHON) src/relocations.py $@
+
+build/989snd.irx: build/989snd.rel
+	$(IOPFIXUP) -e module_start -o $@ $<
+
+-include $(OBJECTS:.o=.d)
+
+size: build/989snd.irx
+	$(SIZE) build/989snd.rel
+
+clean:
+	rm -rf build/*.o build/*.d build/989snd.*
+
+.DELETE_ON_ERROR:
+.PHONY: all size clean
