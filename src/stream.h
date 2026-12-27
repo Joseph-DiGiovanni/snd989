@@ -59,6 +59,8 @@ struct stream_file {
     volatile u8 state;
     volatile bool failed;
     volatile bool reads_header;
+    bool row_moved;                     /* a VPK whose header was read into another buffer than its first */
+    bool interleaved;                   /* a VPK, whose channels are read together */
     bool reverb;
     u8 channel_count;
     u32 rate, size;                     /* bytes of sound of a channel */
@@ -82,6 +84,7 @@ struct stream {
     u8 channel_count;                   /* that it was started with */
     u8 voice_count;
     bool has_begun;
+    bool sounds_in_pause;               /* a VPK that began in one */
     bool stopped_in_pause;              /* and so not to begin aloud */
     u32 file_begun_at;                  /* the tick in which the present file got its voices */
     struct queued_file *queue;
@@ -127,6 +130,8 @@ void stream_piece_arrived(struct stream_file *f);
 /* Where the voice of a buffer is to go on from the end of a half */
 /* A read or a transfer of a stream that is to end is over. */
 void stream_work_ended(struct stream_file *f);
+/* Takes voices for all channels of the file that plays or is to play. False when there are not enough. */
+bool stream_take_voices(struct stream_file *f);
 void stream_set_loop_address(const struct stream_buffer *b, u32 chip);
 
 #endif

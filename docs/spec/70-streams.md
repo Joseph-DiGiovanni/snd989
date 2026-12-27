@@ -92,9 +92,29 @@ header is read.** The second file must have the same size and rate; its 48 heade
 
 ### VPK: several channels
 
+One file with its channels interleaved. The header is at the given offset, little-endian:
+
 | Offset | Contents |
 |---|---|
+| 0x00 | bytes ` KPV` (first a space) |
+| 0x04 | u32, bytes of audio data per channel, S |
+| 0x08 | not looked at |
+| 0x0C | u32, must be 2H, the buffer size of 0x2A after rounding |
 | 0x10 | u32, sample rate in Hz |
+| 0x14 | u32, number of channels, n |
+| 0x18 + 4i | for channel i: u8 volume (0 to 127), u8 part (0 to 15), s16 pan in degrees |
+
+The audio starts in the next sector after the file's first sector, whatever the offset. It is a row of groups
+of n * H bytes; each has H bytes for channel 0, then H bytes for channel 1, and so on. The last group has this
+form too, also if less of it is used. The first 48 bytes of each channel are not played.
+
+The part has no effect (it chooses one of 16 volumes that are always 127).
+
+A VPK takes n stream buffers that are neighbors in the order they were allocated in; the one the header was
+read into may be one of them. Without them the stream ends (cause 0x44). It ends too if the size at 0x0C
+differs (cause 0x43).
+
+Anything else at the header's place ends the stream (cause 0x45).
 
 ## Starting: 0x2C
 

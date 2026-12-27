@@ -6,7 +6,7 @@ import struct
 import tempfile
 
 from harness import scenario
-from sc_streams import CUED, FILES, H, HEADER, SECTOR, base_of, begun, call, errors, finish, setup, vag, vpk
+from sc_streams import CUED, REVERB, FILES, H, HEADER, SECTOR, base_of, begun, call, errors, finish, setup, vag, vpk
 
 
 def with_marks(contents, marks, first=HEADER):
@@ -91,6 +91,15 @@ def marks(name, second, wanted):
     return run
 
 
+for _name, _second, _wanted in (
+        ("mark 1 10", None, (42, [0x36])), ("mark 3 10", None, (114, [0x36])), ("mark 1 60", None, (498, [])),
+        ("plain", "mark 1 10", (49, [0x32])), ("plain", "mark 2 60", (85, [0x32])), ("plain", "mark 3 128", (508, [])),
+        ("vpk mark 2 40", None, (77, [0x32])), ("vpk mark 3 10", None, (109, [0x32])), ("vpk mark 3 128", None, (507, [0x37])),
+        ("fast", None, (39, [0x36])), ("one block", None, (41, [0x34])),
+        ("mark 1 10", "mark 1 10", (49, [0x33]))):
+    own_scenario(name=f"ends of {_name}" + (f", {_second}" if _second else ""))(marks(_name, _second, _wanted))
+
+
 @own_scenario()
 def voice_started_again(d):
     """An address that goes back within its half: 0x37. A pair whose voices have come apart by more than 2048 bytes: 0x32."""
@@ -106,6 +115,53 @@ def voice_started_again(d):
         d.check(f"{wait}, {second}, {voice}", causes(d)[before:], wanted or [])
         d.check("still there", d.cmd(0x19, handle) == handle, wanted is None)
         d.cmd(0x35)
+
+
+@own_scenario()
+def errors_carry_nothing(d):
+    """The causes 0x34 to 0x37 have no handle with them."""
+    d.start()
+    d.sim.call("snd989", 100, d.sim.callback(1, args=4))
+    for name in ("mark 1 10", "one block", "vpk mark 3 128", "long"):
+        d.cmd(0x2A, 4, 2 * H, 1, 0)
+        handle = start(d, name)
+        d.ticks(75)
+        if name == "long":
+            elsewhere(d, 0, base_of(d) + 0x20000)
+        finish(d, handle)
+        d.cmd(0x35)
+        for at in range(base_of(d), base_of(d) + 8 * H, H):     # the next one finds no old marks
+            d.sim.spu[at:at + H] = bytes(H)
+    d.check("values", [(r.a0, r.a1, r.a2) for r in d.sim.trace() if r.kind == "callback"],
+            [(0x36, 0, 0), (0x34, 0, 0), (0x37, 0, 0), (0x35, 0, 0)])
+
+
+@own_scenario()
+def pause_moves_the_voices(d):
+    """0x2D writes the place of the first voice, a multiple of 16, to NAX of each, and the position goes back by less than a
+    block."""
+    setup(d, 3)
+    handle = start(d, "vpk mark 2 40")
+    apart = []
+    d.ticks(40)
+    for wait in (3, 7, 1, 2):
+        d.ticks(wait)
+        before, start_of_trace = d.sim.voice(0).nax, len(d.sim.trace())
+        d.cmd(0x2D, handle)
+        written = [(r.register, r.where, r.value) for r in d.sim.trace()[start_of_trace:] if r.register]
+        places = [value for register, _, value in written if register == "NAX"]
+        d.check("order", [(register, where) for register, where, _ in written],
+                [(r, v) for v in (0, 1) for r in ("VOLL", "VOLR", "PITCH")] + [("NAX", 0), ("NAX", 1)])
+        d.check("places", [places[0] % 16, places[1] - places[0]], [0, H])
+        apart.append(0 <= before - places[0] < 32)
+        d.ticks(3)
+        still = d.cmd(0x31, handle)
+        d.ticks(3)
+        d.check("stands", d.cmd(0x31, handle) - still, 0)
+        d.cmd(0x2E, handle)
+    d.check("near", apart, [True] * 4)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
 
 
 @own_scenario()
@@ -171,6 +227,41 @@ def pause_before_a_queued_file(d):
     handle = start(d, "long")
     d.ticks(60)
     d.check("the next stream", [after_the_last_key_on(d, at), d.cmd(0x19, handle) == handle], [(1, []), True])
+
+
+@own_scenario()
+def pause_before_the_header_of_a_vpk(d):
+    """The header sets the last addresses back, so a pause before it does nothing."""
+    setup(d, 2)
+    errors(d)
+    for voice in (0, 1):
+        elsewhere(d, voice, 0x60000)
+    d.ticks(2)
+    at = len(d.sim.trace())
+    handle = start(d, "vpk mark 3 128")
+    d.ticks(5)
+    paused_and_let_go(d, handle)
+    d.ticks(80)
+    d.check("plays", [after_the_last_key_on(d, at), d.cmd(0x19, handle) == handle], [(1, []), True])
+
+
+@own_scenario()
+def pause_while_the_voices_are_apart(d):
+    """The second voice, some 1900 bytes ahead and in its next half, is moved to the first one's place. A VPK ends with 0x37 when
+    it comes back to the half it counts as in, a pair with 0x32, as its count is a half too high."""
+    for name, second, cause in (("vpk mark 3 128", None, 0x37), ("plain", "mark 3 128", 0x32)):
+        setup(d, 4)
+        errors(d)
+        before, tick = len(causes(d)), d.sim.tick
+        handle = start(d, name, second)
+        d.ticks(300)
+        d.check("apart", causes(d)[before:], [])
+        d.cmd(0x2D, handle)
+        d.ticks(3)
+        d.cmd(0x2E, handle)
+        d.ticks(8)
+        d.check("ended", [causes(d)[before:], d.cmd(0x19, handle)], [[cause], 0])
+        d.cmd(0x35)
 
 
 @own_scenario()
@@ -345,6 +436,27 @@ def volume_in_a_pause(d):
     at = len(d.sim.trace())
     d.cmd(0x2F, handle)
     d.check("stopped", volumes(d, at), [("VOLL", 0), ("VOLR", 0)])
+    finish(d, handle)
+
+
+@own_scenario()
+def cued_vpk_sounds(d):
+    """A VPK of two channels does not wait for 0x2E, nor does it take flag 2, though it counts as paused for 0x2D."""
+    setup(d, 2)
+    handle = start(d, "vpk mark 3 128", flags=CUED | REVERB)
+    d.ticks(60)
+    d.check("plays", [d.cmd(0x4F, handle), d.cmd(0x30, handle), d.cmd(0x31, handle) > 100], [1, 0, True])
+    d.check("no reverb", [r.value for r in d.sim.trace("set_switch") if r.register == "VMIXEL" and r.where == 0], [0])
+    before = d.cmd(0x31, handle)
+    d.cmd(0x2D, handle)
+    d.ticks(5)
+    d.check("goes on", d.cmd(0x31, handle) > before, True)
+    d.cmd(0x2E, handle)
+    d.cmd(0x2D, handle)
+    before = d.cmd(0x31, handle)
+    d.ticks(5)
+    d.check("paused", d.cmd(0x31, handle) - before, 0)
+    d.cmd(0x2F, handle)
     finish(d, handle)
 
 

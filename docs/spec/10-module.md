@@ -638,6 +638,8 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `40` | a stream's read failed | sceCdGetError or -1, sector, count, address | 70 |
 | `41` | a data read failed | the same four | 70 |
 | `42` | read data could not be queued for the main processor | | 70 |
+| `43` | multichannel file made for another buffer size | the driver's, the file's | 70 |
+| `44` | no neighboring free buffers for a multichannel file | | 70 |
 | `45` | not a stream file | sector, byte offset | 70 |
 | `47` | transfer done: wait failed | kernel's code | 70 |
 | `48` | half of a buffer queued for the sound chip before it was read | | 70 |

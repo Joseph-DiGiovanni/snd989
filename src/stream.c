@@ -8,6 +8,7 @@
 #include "iop.h"
 #include "memory.h"
 #include "module.h"
+#include "thread.h"
 #include "tick.h"
 
 enum { FILE_HEAD = 48, BLOCK = 16, BLOCK_SAMPLES = 28 };
@@ -127,7 +128,10 @@ static void write_pitch(const struct stream *s)
 /* Playing a file */
 
 /* For a file that begins and in the count of those left, a stop does not end a pause. */
-static bool is_paused(const struct stream *s) { return s->sound.paused || s->stopped_in_pause; }
+static bool is_paused(const struct stream *s)
+{
+    return (s->sound.paused || s->stopped_in_pause) && !s->sounds_in_pause;
+}
 
 static void start_voice(const struct stream *s, const struct stream_buffer *b, struct voice *v)
 {
@@ -146,16 +150,41 @@ static void start_voice(const struct stream *s, const struct stream_buffer *b, s
     voice_queue_key_on(v, b->file->reverb);
 }
 
+/* For a thread that holds the tick. A stop ends it: what gives the voices free may come only after that. */
+static void wait_for_unlock(const struct stream *s)
+{
+    tick_release();
+    while (voices_are_locked() && !stream_is_ending(s))
+        wait_a_little();
+    tick_hold();
+}
+
+bool stream_take_voices(struct stream_file *f)
+{
+    struct stream *s = f->stream;
+
+    if (s->voice_count < f->channel_count && voices_are_locked())
+        wait_for_unlock(s);
+    return fit_voices(s, f->channel_count);
+}
+
 /* False when there are not enough voices for the file. */
 static bool start_file(struct stream *s)
 {
     struct stream_file *f = present_file(s);
     int i = 0;
 
-    if (!fit_voices(s, f->channel_count))
+    /* There is nothing in the only group of an empty VPK. */
+    if (f->interleaved && !f->size) {
+        f->state = FILE_ENDED;
+        s->has_begun = true;
+        return true;
+    }
+    if (!stream_take_voices(f))
         return false;
     voices_lock();
     f->state = FILE_PLAYING;
+    s->sounds_in_pause = f->interleaved && s->sound.paused;
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
         struct voice *v = stream_voice(s, i);
         v->pair.left = v->pair.right = 0;
@@ -283,7 +312,7 @@ static bool are_too_far_behind(const struct stream_file *f)
 {
     const u32 most = stream_memory.half_bytes / 512 + 1;
 
-    if (f->channel_count < 2)
+    if (f->interleaved || f->channel_count < 2)
         return false;
     for (const struct stream_buffer *b = f->buffers; b; b = b->next)
         if ((b->next_offset + SECTOR_BYTES - 1) / SECTOR_BYTES - b->played / SECTOR_BYTES > most)
@@ -427,7 +456,7 @@ static bool step(struct sound *sound)
         end_stream(s);
         return false;
     }
-    if (present_file(s)->state == FILE_PLAYING && !sound->paused) {
+    if (present_file(s)->state == FILE_PLAYING && (!sound->paused || s->sounds_in_pause)) {
         watch_file(s);
         if (sound->stopping) {
             end_stream(s);
@@ -509,7 +538,7 @@ static void resume(struct sound *sound)
     if (!sound->paused)
         return;
     voices_lock();
-    sound->paused = false;
+    sound->paused = s->sounds_in_pause = false;
     if (plays(s)) {
         write_pitch(s);
         for (int i = 0; i < s->voice_count; i++)

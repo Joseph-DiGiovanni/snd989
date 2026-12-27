@@ -638,6 +638,55 @@ def stream_queue_behind_loop(d):
     finish(d, handle)
 
 
+# ---- interleaved files ----
+
+def interleaved(name, buffers, flags=0, ticks=0):
+    def run(d):
+        setup(d, buffers)
+        handle = play(d, name, flags=flags, pan=10, volume=900)
+        if ticks:
+            follow(d, handle, ticks, 25)
+            voices(d)
+            d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+for _name, _buffers in (("vpk", 2), ("vpk short", 2), ("vpk two", 2), ("vpk mono", 1), ("vpk parts", 2)):
+    stream_scenario(name="stream " + _name)(interleaved(_name, _buffers))
+stream_scenario(name="stream vpk loop")(interleaved("vpk", 2, LOOP, 900))
+stream_scenario(name="stream vpk loop short")(interleaved("vpk short", 2, LOOP, 400))
+
+
+@stream_scenario()
+def stream_vpk_refused(d):
+    """Another buffer size, or too few neighboring buffers."""
+    setup(d, 2)
+    finish(d, play(d, "vpk 16K"))
+    finish(d, play(d, "vpk three"))
+    a = play(d, "middle", flags=CUED)
+    d.ticks(60)
+    finish(d, play(d, "vpk"))
+    d.cmd(0x2F, a)
+    d.ticks(5)
+    finish(d, play(d, "vpk short"))
+
+
+@stream_scenario()
+def stream_vpk_cued_and_changed(d):
+    setup(d, 2)
+    handle = play(d, "vpk parts", flags=CUED)
+    d.ticks(60)
+    state(d, handle)
+    d.cmd(0x2E, handle)
+    d.cmd(0x1B, handle, 600, 180)
+    voices(d)
+    d.cmd(0x2D, handle)
+    d.cmd(0x2E, handle)
+    voices(d)
+    finish(d, handle)
+
+
 # ---- sizes that are no multiple of 16 ----
 
 def base_of(d):
@@ -799,6 +848,44 @@ for _name in TICKS_OF_LOOPS:
     stream_scenario(name=f"stream loop {_name}")(ragged_loop(_name))
 
 
+def ragged_vpk(name):
+    def run(d):
+        """Nothing leads back from the end of the last group: from half 1 the voices leave their buffers."""
+        setup(d, 2)
+        handle = play(d, name)
+        d.ticks(400)
+        state(d, handle, place=known(d))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+for _name in ("vpk ragged", "vpk ragged 2"):
+    stream_scenario(name=f"stream file {_name}")(ragged_vpk(_name))
+
+
+@stream_scenario()
+def later_channel_is_outside_from_the_key_on(d):
+    """The second voice of a VPK, started elsewhere in the same way: 0x32 in the first tick,
+    in which the two are too far apart."""
+    setup(d, 8)
+    errors(d)
+    for name in ("vpk short", "vpk two", "vpk"):
+        before = len(d.sim.trace())
+        handle, ticks = play(d, name), 0
+        while not any(r.register == "KON" and r.value for r in d.sim.trace("set_switch")[-2:]):
+            d.run(1e-4)
+        while ticks < 20 and not any(r.kind == "callback" for r in d.sim.trace()[before:]):
+            d.sim.call("libsd", 9, 0x2042, 0x60000)
+            d.sim.call("libsd", 7, 0x1500, 2)
+            d.ticks(1)
+            ticks += 1
+        causes = [r.a0 for r in d.sim.trace()[before:] if r.kind == "callback"]
+        d.check(name, (ticks, causes), (1, [0x32]))
+        finish(d, handle)
+        d.ticks(20)
+
+
 @stream_scenario()
 def queued_file_answers_for_the_first(d):
     """0x4F is 1 before the first key-on if a queued file that fits in one half is in the chip."""
@@ -848,6 +935,20 @@ def goal_of_a_ramp_goes_by_the_start(d):
         d.check(f"{volume} to {goal}", d.voice(0)["volume_left"], old)
         d.cmd(0x2F, handle)
         finish(d, handle)
+
+
+@stream_scenario()
+def loop_address_after_a_piece_of_a_vpk(d):
+    """Once for each voice."""
+    setup(d, 4)
+    handle = play(d, "vpk")
+    d.ticks(60)
+    before = len(d.sim.trace())
+    d.ticks(40)
+    d.check("voices", [r.where for r in d.sim.trace()[before:] if r.register == "LSAX"],
+            [0, 1])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
 
 
 @stream_scenario()
@@ -1306,6 +1407,7 @@ def stopped_at(name, second, buffers, flags=0):
 
 stream_scenario(name="stream stopped at each point")(stopped_at("middle", None, 1))
 stream_scenario(name="stream stopped at each point, pair")(stopped_at("middle", "long", 2))
+stream_scenario(name="stream stopped at each point, vpk")(stopped_at("vpk", None, 2, CUED))
 stream_scenario(name="stream stopped at each point, queue")(stopped_at("two", None, 1, LOOP))
 
 
@@ -1395,6 +1497,22 @@ for _command in (0x34, 0x18):
 
 
 @stream_scenario()
+def stream_stopped_before_its_header(d):
+    """What is wrong with the file is not reported then; a failed read is."""
+    setup(d, 2)
+    for name in ("junk", "vpk 16K", "vpk three"):
+        for wait in (0, 5):
+            handle = play(d, name)
+            d.ticks(wait)
+            d.cmd(0x2F, handle)
+            finish(d, handle)
+    d.sim.cd_fault(FILES["short"][0], 1, 0x30, 1)
+    handle = play(d, "short")
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario()
 def drive_speed_stays(d):
     """Direct reads take the last speed set, also after 0x35 and a shutdown."""
     d.start()
@@ -1425,6 +1543,20 @@ def stream_loop_with_largest_right_offset(d):
 
 
 @stream_scenario()
+def ragged_vpk_that_is_all_in_the_chip(d):
+    """The second channel ends it when it leaves its buffer; with one channel the first voice counts as
+    outside, too.
+    This counts on memory without end marks behind the buffers, which is 0 in the simulator."""
+    setup(d, 2)
+    for name, ends in (("vpk ragged 3", True), ("vpk ragged mono", False)):
+        handle = play(d, name)
+        d.ticks(200)
+        d.check("over", begun(d, handle), -1)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@stream_scenario()
 def seam_with_a_last_piece_of_two_blocks(d):
     """With the largest offset a seam can make a piece of 32 or 16 bytes, which gets the flags of a last one of that size."""
     setup(d)
@@ -1433,6 +1565,36 @@ def seam_with_a_last_piece_of_two_blocks(d):
         d.ticks(200)
         d.cmd(0x2F, handle)
         finish(d, handle)
+
+
+@stream_scenario()
+def volume_before_the_header(d):
+    """0x1B and 0x22 go by the file whose header was last read into the buffer."""
+    half, full = (0x1FBE, 0x3F80)
+
+    def written(before):
+        return [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
+
+    def check(what, *wanted):
+        handle = play(d, "middle")
+        before = len(d.sim.trace())
+        d.cmd(0x1B, handle, 1024, -1)
+        d.check(what, written(before), list(wanted))
+        before = len(d.sim.trace())
+        d.cmd(0x22, handle, 300, 3, 0)
+        d.ticks(2)
+        d.check("steps", [v > 0 for v in written(before)], [v > 0 for v in wanted] * 2)
+        d.cmd(0x2F, handle)                 # before the header is looked at, so that the values in the buffer stay
+        finish(d, handle)
+        d.ticks(4)
+    setup(d, 2)
+    for name, second, wanted in (("long", None, (half, half)), ("long", "long2", (full, 0)), ("vpk", None, (full, 0))):
+        handle = play(d, name, second)
+        d.ticks(40)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+        d.ticks(4)
+        check(f"after {name}, {second}", *wanted)
 
 
 @stream_scenario()
