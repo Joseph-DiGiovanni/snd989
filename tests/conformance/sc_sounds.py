@@ -793,5 +793,31 @@ def exported_functions(d):
     d.check("bend of a stale handle", call(37, h), 0)
 
 
+# ---- with the disc ----
+
+SECTORS = (123171, 126459, 186638)         # effects, music, a voice stream
+
+
 def stream(d, sector, volume=FULL, cued=0):
     return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, cued)
+
+
+@scenario(iso=True)
+def disc_effects(d):
+    """Every sound of a bank of the game, one after another, some changed, faded or stopped."""
+    d.start()
+    bank = d.load(3, SECTORS[0], 0)
+    d.cmd(8)
+    for index in range(0, 142):
+        h = start(d, bank, index, 900, 30)
+        d.check(f"sound {index}", [d.handle(h), d.cmd(0x1A, bank, index) if h else 0])
+        d.ticks(6)
+        if index % 4 == 0:
+            d.cmd(0x22, h, STOP, 40, 2)
+        elif index % 4 == 1:
+            d.cmd(0x21, h, 15, 400, 200, 300, 0)
+        elif index % 4 == 2:
+            d.cmd(0x15, h)
+        if index % 50 == 49:
+            d.cmd(0x18)
+            d.check("nothing left", d.cmd(0x19, h), 0)

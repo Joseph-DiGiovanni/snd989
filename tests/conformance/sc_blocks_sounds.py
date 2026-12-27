@@ -2,6 +2,8 @@
 """Block sounds: volume, pan and priority of tones, the ways to end, exported functions, whole programs at
 random, and the disc's own sounds (60-blocks.md, 2, 3, 6, 10 and 11)."""
 
+import random
+
 from grains import *  # noqa: F403
 from harness import scenario
 
@@ -455,3 +457,154 @@ def reverb_fades_cut_short(d):
         d.ticks(50)
     d.cmd(0x10, 1, 0, 10, 3)
     d.ticks(20)
+
+
+# ---- programs at random, and the disc ----
+
+
+def random_sound(rng, count):
+    """A program that cannot hang: jumps have a delay before them, and choices are complete and not nested."""
+    out = []
+
+    def simple():
+        n = rng.randrange(17)
+        delay = rng.choice((0, 0, 0, 1, 2, 5, 9))
+        register = rng.randrange(4)
+        if n < 5:
+            return tone(
+                rng.randrange(3),
+                rng.choice((127, 90, 40)),
+                rng.choice((0, 0, 90, 300)),
+                rng.randrange(40, 90),
+                down=rng.randrange(13),
+                up=rng.randrange(13),
+                flags=rng.randrange(8),
+                delay=delay,
+            )
+        if n == 5:
+            return lfo(
+                register,
+                rng.randrange(7),
+                rng.randrange(6),
+                rng.randrange(1500),
+                (1 << 27) // rng.randrange(20, 400),
+                rng.randrange(2049),
+                rng.randrange(4),
+                rng.randrange(4),
+                rng.randrange(2048),
+                delay=delay,
+            )
+        return rng.choice(
+            (
+                random_delay(rng.randrange(8), delay),
+                random_bend(rng.randrange(101), delay),
+                set_bend(rng.randrange(-127, 128), delay),
+                add_bend(rng.randrange(-40, 41), delay),
+                random_register(register, -40, 90, delay),
+                add_register(register, rng.randrange(-50, 51), delay),
+                set_register(register, rng.randrange(128), delay),
+                test(register, rng.randrange(3), rng.randrange(60), delay),
+                key_off(delay),
+                silence(delay),
+                wait_for_voices(delay + 1),
+                wait(delay),
+            )
+        )
+
+    for _ in range(count):
+        n = rng.randrange(8)
+        if n == 0:
+            choices, size = rng.randrange(1, 5), rng.randrange(1, 4)
+            plain = [random_register(0, 1, 100), tone(ONE_SHOT, 50), tone(SHORT, 80, delay=2), set_bend(50), random_delay(5)]
+            out += [rng.choice((random_play, play_in_turn))(choices, size), *(rng.choice(plain) for _ in range(choices * size))]
+        elif n == 1:
+            out += [loop_start(delay=3), simple(), random_register(3, 0, 9), test(3, 2, 7), loop_exit(), loop_end(delay=2)]
+        else:
+            out.append(simple())
+    return out[:120]
+
+
+def random_programs(seed):
+    @scenario(name=f"random_programs_{seed}")
+    def one(d):
+        rng = random.Random(seed)
+        d.start()
+        for channel in range(3):
+            d.cmd(0x4E, channel, 0, 23)
+        sounds = [sound([tone(SHORT, volume=60)]), sound([tone(ONE_SHOT, volume=30, pan=90), wait(20)])]
+        for i in range(10):
+            sounds.append(
+                sound(
+                    random_sound(rng, rng.randrange(3, 14)),
+                    rng.randrange(30, 128),
+                    rng.randrange(3),
+                    rng.randrange(360),
+                    rng.choice((0, 0, 0, 2, 4)),
+                )
+            )
+        b = d.bank(bank(*sounds))
+        hs = []
+        for _ in range(120):
+            n = rng.randrange(10)
+            if n < 5 or not hs:
+                h = d.cmd(
+                    0x11,
+                    b,
+                    rng.randrange(len(sounds)),
+                    rng.choice((0x400, 0x400, 0x250, 0x90)),
+                    rng.choice((-1, 0, 200)),
+                    rng.randrange(-200, 200),
+                    rng.randrange(-20000, 20000),
+                )
+                d.check("start", h != 0)
+                if h:
+                    hs.append(h)
+            else:
+                h = rng.choice(hs)
+                number, *words = rng.choice(
+                    (
+                        (0x15,),
+                        (0x1B, rng.randrange(0x500), rng.randrange(-2, 360)),
+                        (0x1F, rng.randrange(-32768, 32768)),
+                        (0x20, rng.randrange(-500, 500)),
+                        (0x13,),
+                        (0x14,),
+                        (0x1E, rng.randrange(40 * 128, 80 * 128)),
+                    )
+                )
+                d.cmd(number, h, *words)
+            d.ticks(rng.randrange(1, 12))
+        d.check("alive", [d.cmd(0x19, h) == h for h in hs])
+
+    one.__doc__ = "Ten sounds made of random grains, and 120 commands to them."
+    return one
+
+
+for _seed in range(12):
+    random_programs(_seed)
+
+
+# The sectors of the block banks on the game's disc, and how many sounds they have.
+BLOCK_BANKS = ((123171, 40), (123974, 49), (124213, 56))
+
+
+@scenario(iso=True)
+def the_games_own_sounds(d):
+    """Every sound of the first block banks of the disc, one started each 5 ticks, 8 at a time."""
+    d.start()
+    for sector, count in BLOCK_BANKS:
+        b = d.load(3, sector, 0)
+        d.check("loaded", b != 0, True)
+        d.cmd(8)
+        playing = []
+        for i in range(count):
+            h = d.cmd(0x11, b, i, 0x400, i * 37 % 360, 0, 0)
+            d.check(f"sound {i}", h != 0)
+            playing.append(h)
+            d.ticks(5)
+            if len(playing) > 8 and (old := playing.pop(0)):
+                d.cmd(0x15, old)
+        d.ticks(200)
+        d.cmd(0x18)
+        d.cmd(6, b)
+        d.ticks(2)

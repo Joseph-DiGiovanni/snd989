@@ -92,6 +92,18 @@ def priorities_do_not_follow_the_volume(d):
 
 
 @scenario()
+def an_oscillator_takes_from_the_absolute_volume(d):
+    """The oscillator's part is added to the sound's own volume, before the limit of 0 and 127."""
+    begin(d)
+    b = d.bank(bank(sound([lfo(0, 1, 2, 1024, 0, width=0), tone(), wait()], volume=60)))      # always at its lowest
+    h = play(d, b, 0)
+    d.ticks()
+    for volume in -127, -100, 1024, -30:
+        d.cmd(0x1B, h, volume, 0)
+        d.check(f"{volume}", levels(d), [max(0, (60 if volume > 0 else -volume) - 60)])
+
+
+@scenario()
 def pan_flags_together(d):
     """With both pan flags of 0x21 the pan is set at once."""
     d.start()
@@ -120,6 +132,28 @@ def one_grain_is_at_full_volume(d):
     d.check("volume", levels(d), [127])
     d.cmd(0x1B, h, 1024, 0)
     d.check("set", levels(d), [40])
+
+
+@scenario()
+def fade_without_time_ends_the_ramp(d):
+    """0x22 with -4 and 0 ticks ends a running ramp before it stops the sound: its release part keeps its volume. 0x15
+    leaves the ramp alone."""
+    begin(d)
+    b = d.bank(bank(sound([tone(), wait(), release_part(), tone()])))
+    for name, stop, wanted in (("-4", lambda h: d.cmd(0x22, h, -4, 0, 2), 0), ("0x15", lambda h: d.cmd(0x15, h), 20)):
+        h = play(d, b, 0)
+        d.ticks(2)
+        d.cmd(0x22, h, 200, 100, 2)
+        d.ticks(5)
+        stop(h)
+        d.ticks(2)
+        since = len(d.sim.trace("set_param"))
+        d.check(f"{name}: its release part plays", d.cmd(0x19, h) == h, True)
+        d.ticks(20)
+        values = [r.value for r in d.sim.trace("set_param")[since:] if r.register == "VOLL"]
+        d.check(f"{name}: volumes after", len(values), wanted)
+        d.cmd(0x18)
+        d.ticks(3)
 
 
 def pitches(d):

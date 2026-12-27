@@ -26,7 +26,8 @@ tables by which the kernel finds it.
 
 ## The steps
 
-1. `src/tables.py` writes the table for panning into `build/tables/`, from its formula.
+1. `src/tables.py` writes the tables for panning and for the oscillators into `build/tables/`, from their
+   formulas.
 2. clang compiles each file, for a MIPS I processor without floating point.
 3. `ld.lld -r` with `src/module.ld` joins the objects, imports first, and keeps the relocations.
 4. `src/addresses.py` works out the addresses in the joined object again. The linker can leave one 0x10000 too
@@ -43,3 +44,11 @@ tables by which the kernel finds it.
 A run takes a few seconds. `--only` runs one scenario, those of a file or those
 of a pattern, `--all` shows every difference, and `--exact` also compares the order of writes within a tick.
 The simulator needs a C compiler for Linux; it builds itself when it is first used.
+
+One more program looks where the scenarios do not. Run it after a change to the driver, too:
+
+- `tests/conformance/cost.py --reference ORIGINAL.IRX --module build/989snd.irx` counts the instructions that the
+  two drivers run for a command. A game can see whether an answer comes in the same frame, so a driver that is much
+  faster than the original is not the same.
+
+`--help` tells how to use it.

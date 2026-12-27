@@ -3,6 +3,7 @@
 #define BLOCK_SOUND_H
 
 #include "bank.h"
+#include "oscillator.h"
 
 enum { BLOCK_REGISTERS = 4, BLOCK_SOUNDS = 64 };
 enum { BLOCK_NOTE = 60 };           /* that of every block sound until the game sets another */
@@ -50,6 +51,7 @@ struct grain {
     u16 unused;
     union {
         struct tone tone;
+        struct oscillator_grain oscillator;
         struct choice_grain choice;
         s16 numbers[3];
         u8 room[32];
@@ -58,19 +60,21 @@ struct grain {
 _Static_assert(sizeof(struct grain) == 40, "as in the file");
 
 struct block_sound {
-    struct sound sound;             /* volume and pan are the last results, with the game's */
+    struct sound sound; /* volume and pan are the last results, with the game's and the LFOs' */
     struct block_bank *bank;
     s16 base_volume;                /* the record's */
     s16 own_volume;                 /* the base with the game's volume, 127 at most */
     s16 game_pan, game_bend, game_modifier;
-    s16 bend;
+    s16 bend;                       /* with the oscillators' */
     s8 note, fine;
     s8 registers[BLOCK_REGISTERS];
     s16 position;                   /* of the next grain, or NO_POSITION */
     s16 countdown;                  /* ticks until it */
     s16 choice_grains;              /* left in the choice that runs, 0 for none */
     s16 choice_skip;                /* grains to pass over after it */
+    struct lfo_values lfo;
     u32 voices[CORES];
+    struct oscillator oscillators[OSCILLATORS];
 };
 enum { NO_POSITION = -1 };
 
@@ -83,6 +87,9 @@ u32 block_play(struct block_bank *bank, s32 index, const struct block_start *sta
 static inline const struct block_record *block_record(const struct block_sound *b) { return b->sound.record; }
 static inline struct block_sound *block_of(struct sound *s) { return (struct block_sound *)s; }
 
+/* Computes volume and pan, and writes them if they are not what they were. The oscillators keep that to the
+ * sound. */
+void block_refresh_level(struct block_sound *b);
 /* Computes bend and modifier, and writes the pitch of the voices. */
 void block_refresh_pitch(struct block_sound *b);
 void block_set_bend(struct block_sound *b, s16 bend);

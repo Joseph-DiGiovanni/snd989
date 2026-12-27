@@ -107,6 +107,19 @@ def playing(d, expected=None, handle=None):
     d.check("playing", d.cmd(0x19, handle or d.h) != 0, expected)
 
 
+def key_ons(d):
+    """The tick, from the start of the sound, and the number of voices of each key-on."""
+    return [
+        (r.tick - d.since, r.value.bit_count())
+        for r in d.sim.trace("set_switch")
+        if r.register == "KON" and r.value and r.tick >= d.since
+    ]
+
+
+def ticks_of(d):
+    return [tick for tick, _ in key_ons(d)]
+
+
 def registers(d, count=6, expected=None):
     return d.check("registers", [d.cmd(0x28, d.h, i) for i in range(count)], expected)
 

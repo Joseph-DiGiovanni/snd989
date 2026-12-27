@@ -127,6 +127,9 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_TONE:
         block_play_tone(b, &g->tone);
         return 0;
+    case GRAIN_OSCILLATOR:
+        oscillator_set_up(b, &g->oscillator);
+        return 0;
     case GRAIN_LOOP_END:
         place = find_grain(b, GRAIN_LOOP_START, -1);
         if (place < 0)

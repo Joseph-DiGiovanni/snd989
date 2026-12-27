@@ -34,6 +34,7 @@ def random_play(choices, size=1, delay=0): return grain(0x19, choices, size, 0, 
 def random_delay(most, delay=0): return grain(0x1A, most, delay=delay)
 def random_bend(percent, delay=0): return grain(0x1B, percent, delay=delay)
 def set_bend(amount, delay=0): return grain(0x1C, amount, delay=delay)
+def add_bend(amount, delay=0): return grain(0x1D, amount, delay=delay)
 def set_register(register, value, delay=0): return grain(0x1E, register, value, delay=delay)
 def random_register(register, low, high, delay=0): return grain(0x1F, register, low, high, delay=delay)
 def increment(register, delay=0): return grain(0x20, register, delay=delay)

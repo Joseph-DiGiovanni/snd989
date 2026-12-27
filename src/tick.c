@@ -7,6 +7,7 @@
 #include "error.h"
 #include "interrupts.h"
 #include "module.h"
+#include "oscillator.h"
 #include "reverb.h"
 #include "sound.h"
 #include "thread.h"
@@ -39,6 +40,8 @@ static void tick_once(void)
     voices_send_key_offs();
     voices_send_key_ons();
     reverb_tick();
+    if (tick_count % 2 == 0)
+        oscillators_tick();
 }
 
 static void tick_thread(void *arg)

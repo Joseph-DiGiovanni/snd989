@@ -462,6 +462,9 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
 - **Sounds without voices** make the same passes with all 48 voices.
 - **0x18** stops each sound with one pass (with silence), and then examines all 48 voices once more to silence
   them, also when nothing plays. **Unloading a bank** makes a pass for each sound of it that still plays.
+- **In the tick** it is the same work: a pass for each step of a ramp and for each value an oscillator sets, but
+  none in a tick in which the value stays; a pass for a bend grain, for the grains that key off or silence the
+  sound's voices, and for a sound that ends or is stopped there.
 
 No pass is made for:
 

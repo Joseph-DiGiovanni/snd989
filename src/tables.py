@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Writes one of the driver's tables of numbers as a C header: tables.py pan OUTPUT
+"""Writes one of the driver's tables of numbers as a C header: tables.py pan|cosine OUTPUT
 
-The formulas are in docs/spec/20-voices.md."""
+The formulas are in docs/spec/20-voices.md and docs/spec/60-blocks.md."""
 import math
 import sys
 
@@ -23,5 +23,10 @@ def pan():
     return pan_table("static const struct pan_entry constant_power_pan[180]", power)
 
 
+def cosine():
+    quarter = [math.trunc(32767 * math.cos(math.pi * x / 1024)) for x in range(513)]
+    return table("static const s16 quarter_cosine[513]", [f"{v}," for v in quarter], 14)
+
+
 with open(sys.argv[2], "w") as f:
-    f.write("/* Made by src/tables.py. */\n" + {"pan": pan}[sys.argv[1]]())
+    f.write("/* Made by src/tables.py. */\n" + {"pan": pan, "cosine": cosine}[sys.argv[1]]())

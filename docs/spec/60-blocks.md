@@ -382,6 +382,19 @@ evaluation takes *x* (whole points) for the value and then moves the position on
 1/65536 point, subtracting one period (`0x8000000`) once if the position reached it. Evaluations come on even
 ticks, so the period is 2^27 / step ticks, and step = 559240.5 x Hz.
 
+**Great steps.** The step is not checked, and a step above 2^26 takes more than a period in one evaluation.
+The position is a signed 32-bit number: twice the step is added and the low 32 bits are kept, so a step from
+2^30 to below 2^31 counts as one below 0, and one from 2^31 on like the step less 2^31. If the sum is
+`0x8000000` or more, one period is taken off, once. So the position can stay above the period or below 0,
+and the point *x*, its upper 16 bits with their sign, can be anything from -32768 to 32767. The square wave,
+triangle and saw go on outside 0 to 2047 by the formulas below, each branch as it stands: below its first
+bound the first, from its last bound on the last. For the random shape every *x* below 1024 is in the first
+half, every other in the second. For the **sine** a replacement takes *x* modulo 2048, from 0 to 2047. The
+original keeps its sine in a table and reads other memory there, which has no meaning as a wave and is not
+fixed either: with the module at another address the pitch comes out differently at some of these points. So
+nobody can depend on it, and a replacement can not follow it. At a point from 0 to 2047 the values are the
+same again, as the position is not touched by this.
+
 At setup the position is the starting point, or `rand() & 2047` with flag 2, with fraction 0. The first
 evaluation is done **at setup** (if the oscillator got one of the 10 places); it stores the first value, but
 does not refresh the sound. So:

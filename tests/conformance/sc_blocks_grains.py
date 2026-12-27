@@ -61,6 +61,14 @@ def set_bends(d):
 
 
 @scenario()
+def add_bends(d):
+    """Steps that add up, reach both ends and turn back."""
+    d.start()
+    show_all(d, sound([tone(down=12, up=12)] + [add_bend(a, delay=1) for a in (10, 60, 70, 1, -1, -127, -127, -127, 5)]),
+             sound([lfo(0, 4, 3, 512, 2**27 // 30), tone(down=12, up=12)] + [add_bend(5, delay=3)] * 5), ticks=20)
+
+
+@scenario()
 def register_arithmetic(d):
     """Setting, counting and adding, up to and past both ends."""
     d.start()
@@ -316,3 +324,16 @@ def running_out_of_grains(d):
     h = play(d, b, 2)
     d.ticks(10)
     alive(d, "at the end of the grains", h, True)
+
+
+@scenario()
+def random_registers_with_high_below_low(d):
+    """The count of numbers is then below 0, and its sign has no effect. The same holds for grain 0x1A
+    with a number below -1."""
+    d.start()
+    ranges = ((12, 10), (12, 9), (100, 0), (3, -3))
+    show_all(d, sound([random_register(n, *r) for n, r in enumerate(ranges)]
+                      + [tone(volume=-n) for n in (1, 2, 3, 4)] + [wait()]), times=60, ticks=2)
+    show_all(d, sound([goto_random(12, 9), wait(), mark(12), tone(volume=30), wait(), mark(13), tone(volume=90), wait()]),
+             sound([goto_random(5, 3), wait(), mark(5), tone(volume=60), wait()]), times=12, ticks=2)
+    show_all(d, sound([grain(0x1A, -5), tone(), wait()]), times=12, ticks=6)

@@ -11,6 +11,7 @@ static struct block_sound block_sounds[BLOCK_SOUNDS];
 void blocks_reset(void)
 {
     sound_pool_set(SOUND_BLOCK, block_sounds, BLOCK_SOUNDS, sizeof block_sounds[0]);
+    oscillators_reset();
 }
 
 /* Volume and pan */
@@ -24,8 +25,8 @@ static void set_level(const struct block_sound *b, struct voice *v)
 /* Returns whether volume or pan are not what they were. */
 static bool compute_level(struct block_sound *b)
 {
-    s32 volume = clamp_s32(b->own_volume, 0, FULL_VOLUME);
-    s32 pan = wrap_angle(b->game_pan);
+    s32 volume = clamp_s32(b->own_volume + b->lfo.volume, 0, FULL_VOLUME);
+    s32 pan = wrap_angle(b->game_pan + b->lfo.pan);
     bool changed = volume != b->sound.volume || pan != b->sound.pan;
 
     b->sound.volume = volume;
@@ -41,6 +42,12 @@ static void write_level(struct block_sound *b)
         voice_write_volume(v);
     }
     voices_unlock();
+}
+
+void block_refresh_level(struct block_sound *b)
+{
+    if (compute_level(b))
+        write_level(b);
 }
 
 /* The new volume is cut to 16 bits before it is limited. */
@@ -61,8 +68,7 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
         b->game_pan = block_record(b)->pan;
     else if (pan != SND_PAN_KEEP)
         b->game_pan = pan;
-    if (compute_level(b))
-        write_level(b);
+    block_refresh_level(b);
 }
 
 /* Pitch */
@@ -81,8 +87,8 @@ static void write_pitch(struct block_sound *b)
 
 static void compute_pitch(struct block_sound *b)
 {
-    b->bend = b->game_bend;
-    b->sound.modifier = b->game_modifier;
+    b->bend = clamp_s32(b->game_bend + b->lfo.bend, -0x8000, 0x7FFF);
+    b->sound.modifier = b->game_modifier + b->lfo.modifier;
 }
 
 void block_refresh_pitch(struct block_sound *b)
@@ -154,6 +160,7 @@ void block_end_voices(struct block_sound *b, bool silence)
 
 static void end(struct block_sound *b)
 {
+    oscillators_stop(b);
     sound_end(&b->sound);
 }
 
