@@ -12,4 +12,14 @@ void transfers_reset(void);
 int transfer_take_channel_and_wait(void);
 void transfers_wait_until_free(void);
 
+/* Writes to the chip's memory and returns when it is done; false if the transfer did not start. */
+bool transfer_and_wait(void *from, u32 spu_address, u32 size);
+
+/* Copies to the main processor's memory and returns when it has arrived; false if it could not be sent. The
+ * size is a multiple of 16. */
+bool send_to_main(const void *from, void *to, int size);
+
+/* The status packet: where the main processor sees whether the driver reads the disc, and the last error. */
+void status_send(s32 reading, s32 error);
+
 #endif

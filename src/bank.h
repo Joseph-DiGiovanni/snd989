@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * The parts of a bank file as they lie in memory, and the banks that are loaded. */
+#ifndef BANK_H
+#define BANK_H
+
+#include "voice.h"
+
+/* The offsets of the file are made into pointers at loading. */
+enum { TAG_BLOCK_BANK = TAG('S', 'B', 'l', 'k'), TAG_MUSIC_BANK = TAG('S', 'B', 'v', '2') };
+
+enum bank_flags {
+    BANK_CHOOSES_ADDRESS = 4,   /* the driver decides where the samples go */
+};
+
+/* What both kinds of banks begin with */
+struct bank {
+    u32 tag, version;
+    u32 flags;
+    u32 id;
+    s8 number;
+    u8 unused[3];
+};
+
+struct block_record {
+    s8 volume;
+    s8 channel;
+    s16 pan;
+    s8 grain_count;
+    u8 unused;
+    u16 flags;
+    struct grain *grains;
+};
+
+struct block_bank {
+    struct bank head;
+    s16 unused_1;
+    s16 sound_count, grain_count, sample_count;
+    struct block_record *sounds;
+    struct grain *grains;
+    u32 spu_address;
+    u32 sample_size;
+    u32 spu_size;
+    struct block_bank *next;
+};
+_Static_assert(sizeof(struct block_bank) == 0x34, "as in the file");
+
+struct program {
+    s8 tone_count;
+    s8 volume;
+    s16 pan;
+    struct tone *tones;
+};
+
+enum record_kind {
+    RECORD_TONE_1 = 1, RECORD_TONE_EXCLUSIVE, RECORD_TONE_3, RECORD_SEQUENCE, RECORD_GROUP,
+    RECORD_LINK, RECORD_PROGRAM_LINK, RECORD_LINK_BY_NUMBER, RECORD_PROGRAM_LINK_BY_NUMBER,
+    RECORD_OTHER_PROGRAM, RECORD_OTHER_PROGRAM_2, RECORD_OTHER_PROGRAM_3
+};
+struct music_record {
+    u32 kind;
+    union {
+        u32 id;                         /* until the banks have been linked */
+        struct music_bank *bank;        /* 0: there is none */
+    } program_bank;
+    u32 link_id;
+    union {
+        u32 music_id;                   /* sequences and groups */
+        struct {
+            s8 link_kind, program, note, fine;
+        };
+    };
+    s16 volume;
+    u8 repeats;
+    s8 channel;
+    s16 pan;
+    s8 part;                            /* of a group, or the record of another bank */
+    u8 unused;
+    void *music;                        /* the block of the sequence or the group */
+};
+_Static_assert(sizeof(struct music_record) == 28, "as in the file");
+
+struct music_bank {
+    struct bank head;
+    s16 sound_count, program_count, tone_count, sample_count;
+    struct music_record *sounds;
+    struct program *programs;
+    struct tone *tones;
+    u32 spu_address;
+    u32 spu_size;
+    struct music_bank *next;
+};
+_Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
+
+void banks_unload_all(void);
+
+/* Entering what a load has brought into the lists, and taking it out */
+void block_bank_prepare(struct block_bank *bank);
+void music_bank_prepare(struct music_bank *bank);
+
+#endif

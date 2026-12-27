@@ -18,9 +18,9 @@ exports:
         .word   snd_has_started
         .word   snd_start_ticks
         .word   snd_stop_ticks
-        .word   nothing
-        .word   nothing                         /* 10 */
-        .word   nothing
+        .word   snd_load_bank_file
+        .word   snd_load_bank_disc              /* 10 */
+        .word   snd_unload_bank
         .word   nothing
         .word   nothing
         .word   nothing
@@ -71,11 +71,11 @@ exports:
         .word   nothing
         .word   nothing                         /* 60 */
         .word   nothing
+        .word   snd_read_to_iop
         .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 65 */
-        .word   nothing
+        .word   snd_read_sync
+        .word   snd_break_read                  /* 65 */
+        .word   snd_read_error
         .word   nothing
         .word   nothing
         .word   snd_voice_state
@@ -107,12 +107,12 @@ exports:
         .word   nothing                         /* 95 */
         .word   snd_set_voice_range
         .word   snd_set_memory_functions
-        .word   nothing
+        .word   snd_read_bytes
         .word   nothing
         .word   snd_set_error_handler           /* 100 */
         .word   snd_set_reverb
         .word   snd_reserve_reverb
-        .word   nothing
+        .word   snd_load_error
         .word   snd_print_spu_memory
         .word   0
 

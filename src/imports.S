@@ -29,6 +29,7 @@
         library "sysmem", 0x101
         function AllocSysMemory, 4
         function FreeSysMemory, 5
+        function QueryMaxFreeMemSize, 7
         end_library
 
         library "intrman", 0x102
@@ -38,12 +39,21 @@
         function CpuResumeIntr, 18
         end_library
 
+        library "ioman", 0x104
+        function open, 4
+        function close, 5
+        function read, 6
+        function lseek, 8
+        end_library
+
         library "loadcore", 0x103
         function RegisterLibraryEntries, 6
         end_library
 
         library "sifman", 0x101
         function sceSifInit, 5
+        function sceSifSetDma, 7
+        function sceSifDmaStat, 8
         function sceSifCheckInit, 29
         end_library
 
@@ -60,6 +70,7 @@
         end_library
 
         library "sysclib", 0x103
+        function memcpy, 12
         function memset, 14
         function strncmp, 29
         function strtol, 36
@@ -101,7 +112,15 @@
         function sceSdSetSwitch, 7
         function sceSdSetAddr, 9
         function sceSdSetCoreAttr, 11
+        function sceSdVoiceTrans, 17
         function sceSdSetEffectAttr, 23
         function sceSdClearEffectWorkArea, 25
         function sceSdSetTransIntrHandler, 26
+        end_library
+
+        library "cdvdman", 0x101
+        function sceCdRead, 6
+        function sceCdGetError, 8
+        function sceCdSync, 11
+        function sceCdBreak, 39
         end_library

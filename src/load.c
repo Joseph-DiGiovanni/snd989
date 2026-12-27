@@ -1,0 +1,308 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * Loading banks from the disc and from files. */
+#include "load.h"
+
+#include "error.h"
+#include "iop.h"
+#include "memory.h"
+#include "spu_memory.h"
+#include "thread.h"
+#include "transfer.h"
+
+enum { SECTOR = 2048 };
+
+/* The driver's own reasons for a failed load; smaller numbers are those of the disc library. */
+enum load_error {
+    LOAD_OK = 0, LOAD_NOT_STARTED = 0x30, LOAD_NOT_OPENED = 0x100, LOAD_TOO_SHORT, LOAD_NO_MEMORY,
+    LOAD_NO_SPU_MEMORY, LOAD_TRANSFER_BUSY, LOAD_TRANSFER_FAILED
+};
+static s32 load_error;
+
+/* Only one load at a time, whichever thread serves it. */
+static int load_lock;
+
+void load_init(void) { load_lock = sema_make(1); }
+s32 snd_load_error(void) { return load_error; }
+
+/* A place to read from. Offsets count from its beginning. */
+struct source {
+    bool (*read)(const struct source *from, u32 offset, u32 size, void *to);
+    u32 place;                          /* sector or file */
+    u32 offset;
+};
+
+/* Disc: parts of sectors go through a buffer that keeps the last one. Sector 0 stands for none. */
+
+static u8 sector_buffer[SECTOR] __attribute__((aligned(16)));
+static u32 buffered_sector;
+
+static s32 read_sectors(u32 sector, u32 count, void *to)
+{
+    s32 error;
+
+    if (!snd_read_to_iop(sector, count, to)) {
+        MESSAGE("989snd: the disc does not read sector %u\n", sector);
+        return LOAD_NOT_STARTED;
+    }
+    snd_read_sync(CD_SYNC_WAIT);
+    error = snd_read_error();
+    return error;
+}
+
+static s32 buffer_sector(u32 sector)
+{
+    s32 error;
+
+    if (sector == buffered_sector)
+        return LOAD_OK;
+    buffered_sector = 0;
+    error = read_sectors(sector, 1, sector_buffer);
+    if (!error)
+        buffered_sector = sector;
+    return error;
+}
+
+static s32 read_bytes(u32 sector, u32 offset, u32 size, u8 *to)
+{
+    s32 error = LOAD_OK;
+
+    sector += offset / SECTOR;
+    offset %= SECTOR;
+    while (size > 0 && !error) {
+        u32 count;
+        if (offset || size < SECTOR) {
+            count = min_u32(SECTOR - offset, size);
+            error = buffer_sector(sector);
+            if (!error)
+                memcpy(to, sector_buffer + offset, count);
+            sector++;
+            offset = 0;
+        } else {
+            count = size & ~(SECTOR - 1u);
+            error = read_sectors(sector, count / SECTOR, to);
+            sector += count / SECTOR;
+        }
+        to += count;
+        size -= count;
+    }
+    return error;
+}
+
+/* The main processor is told that the disc is in use, and then how it went. */
+static bool read_disc(u32 sector, u32 offset, u32 size, void *to)
+{
+    s32 error;
+
+    snd_read_sync(CD_SYNC_WAIT);
+    status_send(1, 0);
+    error = read_bytes(sector, offset, size, to);
+    if (error)
+        load_error = error;
+    status_send(0, error);
+    return !error;
+}
+
+s32 snd_read_bytes(u32 sector, u32 offset, u32 size, void *to)
+{
+    bool done;
+
+    WaitSema(load_lock);
+    done = read_disc(sector, offset, size, to);
+    SignalSema(load_lock);
+    return done;
+}
+
+static bool source_read_disc(const struct source *from, u32 offset, u32 size, void *to)
+{
+    if (from->place)
+        return read_disc(from->place, from->offset + offset, size, to);
+    load_error = LOAD_TOO_SHORT;        /* sector 0 can not be used, whatever the offset is */
+    return false;
+}
+
+static bool source_read_file(const struct source *from, u32 offset, u32 size, void *to)
+{
+    lseek(from->place, from->offset + offset, SEEK_SET);
+    if (read(from->place, to, size) == (int)size)
+        return true;
+    load_error = LOAD_TOO_SHORT;
+    return false;
+}
+
+/* Banks */
+
+struct file_part {
+    u32 offset, size;
+};
+
+enum { PART_BANK, PART_SAMPLES, PART_MUSIC, PARTS };
+struct container {
+    u32 kind, count;
+    struct file_part parts[PARTS];
+};
+_Static_assert(sizeof(struct container) == 0x20, "as in the file");
+
+/* Where a bank keeps the place of its samples */
+struct sample_place {
+    u32 *address, *size;
+    u32 needed;
+};
+
+static struct sample_place sample_place(struct bank *bank)
+{
+    if (bank->tag == TAG_BLOCK_BANK) {
+        struct block_bank *b = (struct block_bank *)bank;
+        return (struct sample_place){&b->spu_address, &b->spu_size, b->sample_size};
+    }
+    struct music_bank *m = (struct music_bank *)bank;
+    return (struct sample_place){&m->spu_address, &m->spu_size, m->spu_size};
+}
+
+static bool allocate_sample_memory(struct bank *bank)
+{
+    struct sample_place place = sample_place(bank);
+    u32 got;
+
+    if (bank->flags & BANK_CHOOSES_ADDRESS)
+        got = *place.address = snd_spu_alloc(*place.size);
+    else
+        got = snd_spu_alloc_at(*place.address, *place.size);
+    if (got)
+        return true;
+    load_error = LOAD_NO_SPU_MEMORY;
+    if (bank->flags & BANK_CHOOSES_ADDRESS)
+        report_error_with(ERR_NO_SAMPLE_MEMORY, *place.size, 0, 0, 0);
+    else
+        report_error_with(ERR_SAMPLE_PLACE_TAKEN, *place.size, *place.address, 0, 0);
+    return false;
+}
+
+static bool send_samples(void *from, u32 spu_address, u32 size)
+{
+    if (transfer_and_wait(from, spu_address, size))
+        return true;
+    load_error = LOAD_TRANSFER_FAILED;
+    return false;
+}
+
+/* Brings the samples into the chip's memory, piece by piece as the buffer allows. */
+static bool load_samples(const struct source *from, const struct file_part *samples, struct bank *bank,
+                         u8 *buffer, u32 buffer_size)
+{
+    struct sample_place place = sample_place(bank);
+    bool allocated = false;
+    u32 size;
+
+    for (u32 done = 0; done < samples->size; done += size) {
+        size = min_u32(samples->size - done, buffer_size);
+        if (!from->read(from, samples->offset + done, size, buffer)) {
+            report_error(ERR_BANK_NOT_READ);
+            break;
+        }
+        if (!allocated)
+            allocated = allocate_sample_memory(bank);
+        if (!allocated || !send_samples(buffer, *place.address + done, size)) {
+            report_error(ERR_SAMPLES_NOT_SENT);
+            break;
+        }
+        if (size == samples->size - done)
+            return true;
+    }
+    if (allocated)
+        snd_spu_free(*place.address, *place.size);
+    return false;
+}
+
+/* Fills the memory for the bank's body, and the chip's with its samples. */
+static struct bank *load_body(const struct source *from, const struct container *c, u8 *memory, u8 *buffer,
+                              u32 buffer_size)
+{
+    const struct file_part *body = &c->parts[PART_BANK], *samples = &c->parts[PART_SAMPLES];
+    struct bank *bank = (struct bank *)memory;
+
+    if (!from->read(from, body->offset, body->size, bank)) {
+        report_error(ERR_BANK_BODY_NOT_READ);
+        return NULL;
+    }
+    if (samples->size == 0) {
+        *sample_place(bank).size = 0;
+    } else if (!load_samples(from, samples, bank, buffer, buffer_size)) {
+        return NULL;
+    }
+    if (bank->tag == TAG_BLOCK_BANK)
+        block_bank_prepare((struct block_bank *)bank);
+    else
+        music_bank_prepare((struct music_bank *)bank);
+    return bank;
+}
+
+static struct bank *load_bank(const struct source *from)
+{
+    struct container c;
+    struct bank *bank;
+    u8 *memory, *buffer;
+    s32 buffer_size;
+
+    load_error = LOAD_OK;
+    if (!from->read(from, 0, sizeof c, &c)) {
+        report_error(ERR_BANK_NOT_READ);
+        return NULL;
+    }
+    if (c.kind != 1 && c.kind != 3) {
+        report_error(ERR_NOT_A_BANK);
+        return NULL;
+    }
+    memory = memory_alloc(c.parts[PART_BANK].size, MEMORY_BANK, NULL);
+    if (!memory) {
+        load_error = LOAD_NO_MEMORY;
+        report_error_with(ERR_NO_BANK_MEMORY, c.parts[PART_BANK].size, 0, 0, 0);
+        return NULL;
+    }
+    /* As much as there is; the samples then come in several pieces. */
+    buffer = memory_alloc(c.parts[PART_SAMPLES].size, MEMORY_TRANSFER, &buffer_size);
+    if (!buffer) {
+        load_error = LOAD_NO_MEMORY;
+        report_error(ERR_NO_TRANSFER_MEMORY);
+        memory_free(memory);
+        return NULL;
+    }
+    bank = load_body(from, &c, memory, buffer, buffer_size);
+    memory_free(buffer);
+    if (!bank)
+        memory_free(memory);
+    return bank;
+}
+
+static s32 load_bank_alone(const struct source *from)
+{
+    struct bank *bank;
+
+    WaitSema(load_lock);
+    bank = load_bank(from);
+    SignalSema(load_lock);
+    return (s32)bank;
+}
+
+/* Commands */
+
+s32 snd_load_bank_disc(u32 sector, s32 offset)
+{
+    const struct source from = {source_read_disc, sector, offset};
+    return load_bank_alone(&from);
+}
+
+s32 snd_load_bank_file(const char *name, s32 offset)
+{
+    int file = open(name, O_RDONLY);
+    const struct source from = {source_read_file, file, offset};
+    s32 bank;
+
+    if (file < 0) {
+        load_error = LOAD_NOT_OPENED;
+        return 0;
+    }
+    bank = load_bank_alone(&from);
+    close(file);
+    return bank;
+}

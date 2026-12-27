@@ -11,6 +11,8 @@ static void *kernel_alloc(s32 bytes, s32 kind, s32 *got)
     void *memory;
     int state = interrupts_off();
 
+    if (kind == MEMORY_TRANSFER)
+        bytes = min_s32(bytes, QueryMaxFreeMemSize() & ~15u);
     memory = bytes > 0 ? AllocSysMemory(place, bytes, NULL) : NULL;
     interrupts_back(state);
     if (got)

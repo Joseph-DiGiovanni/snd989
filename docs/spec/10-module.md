@@ -187,6 +187,12 @@ buffer only 38 results. *Defect:* the results of longer batches are written behi
 A replacement has room for 127. A `0x4D` in a batch with a count of 0 does nothing and takes no place among the
 results; what a replacement does with another count there is free.
 
+### Bank loads: service 0x123457
+
+The same arguments as the commands of the same numbers, but served by the bank load thread, so that the game
+can go on sending commands while a bank loads. At most 256 bytes may be sent. The reply is one word, the
+result, without marks. The functions are `0x02` to `0x05`; any other number does nothing and replies 0.
+
 ### The commands
 
 Arguments are one word each unless a type says otherwise. `s16` is the low half of its word, sign-extended
@@ -196,7 +202,11 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
+| `00` | [startup](#startup-command-0x00) | an address, which is not looked at | none | this |
 | `01` | [shutdown](#shutdown-command-0x01) **W** | | none | this |
+| `02` | load a bank from a file **W** | byte offset of the bank in the file; file name (zero-terminated, from word 1) | bank, or 0 | [40](40-banks.md) |
+| `03` | load a bank from disc sectors **W** | sector; byte offset from it | bank, or 0 | 40 |
+| `06` | unload a bank | bank | none | 40 |
 | `09` | set a volume channel | channel; volume | none | [20](20-voices.md) |
 | `0A` | get a volume channel | channel | volume | 20 |
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
@@ -222,6 +232,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
 | `50` | set reverb type, depth, delay and feedback **W** | mask of cores; type; depth (both sides); delay; feedback | none | 20 |
 | `51` | set memory aside for reverb | mask of cores; largest type | none | 20 |
+| `52` | the last load's error | | 0, `0x100` and up: 40 | 40 |
 
 A bank or sequence is identified by its IOP address. Commands `01`, `0E`, `3B` and `50` can also wait for
 one of the [transfer channels](#transfers-to-the-sound-chip) in a loop without sleeping.
@@ -267,6 +278,8 @@ others too. A replacement forgets it at shutdown.
 In this order:
 
 1. The tick is held until the end.
+2. All banks are unloaded, music banks first, then block banks, then the remaining sequences; their sounds
+   stop ([banks](40-banks.md)).
 3. The voice lock's semaphore is deleted.
 5. KOFF[0] and KOFF[1] are written with `0xFFFFFF`.
 6. The tick thread is ended, and the timer is stopped and given back. The driver waits for the timer's end in a
@@ -372,6 +385,30 @@ and reverb. In all these a failure is reported again with the error of that part
 Giving up a lock that was not taken with the streams' queue wakes that queue if something waits in it.
 Exports 88 and 89 take (0, 1, or -1 if none is free) and give up a channel for other modules.
 
+## Data to the main processor
+
+The data goes by sceSifSetDma, one transfer at a time per thread: it is queued with interrupts suspended, and
+the thread waits in a loop that asks sceSifDmaStat, without sleeping, until it is over. Sizes are multiples of
+16 and addresses on the main processor must be too.
+
+### The status of disc reads
+
+The driver tells whether it reads the disc, and with what error, in two registers of the main processor's own:
+the software registers of its interface to the IOP. **Register 8 is the state**: 1 while the driver reads the
+disc for data or a bank, 0 when it is done. **Register 9 is the read's error**: 0, a sceCdGetError code, -1, or
+one of the driver's own (`0x13` busy, `0x30` a bank's read could not be started). Each is set by a command of
+sceSifSendCmd:
+
+| Argument | Value |
+|---|---|
+| command | `0x80000001`, the system's own for setting such a register |
+| packet | 24 bytes; behind the 16 bytes of the header come the number of the register, 8 or 9, and its value, each a word |
+| more data | none: 0, 0 and 0 |
+
+When the state is not 0 it goes first and the error second; when it is 0 the error goes first. So whoever sees
+the state become 0 finds the error in place. Each command is sent with interrupts suspended, and then waited
+for in a loop that asks sceSifDmaStat, before the next one. One that is refused is not sent again *(read, not
+run)*. When they are sent, and with which errors, is on the page of [banks](40-banks.md).
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -386,6 +423,9 @@ as there unless shown; a function without a result returns nothing useful.
 | 6 | has it started? 1 or 0 | this |
 | 7 | start the tick timer and thread; 0 (part of 4) | this |
 | 8 | stop them (part of 5) | this |
+| 9 | `02`: (const char *file, int offset) | 40 |
+| 10 | `03`: (sector, offset) | 40 |
+| 11 | `06` | 40 |
 | 16 | `09` | 20 |
 | 17 | `0A` | 20 |
 | 18 | `0B` | 20 |
@@ -394,6 +434,10 @@ as there unless shown; a function without a result returns nothing useful.
 | 21 | `0E` | 20 |
 | 22 | `0F` | 20 |
 | 23 | `10` | 20 |
+| 62 | read disc sectors to IOP memory: (sector, count, void *to); 1 if begun, else 0 | 70 |
+| 64 | wait or ask for the end of such a read: (mode as sceCdSync's) | 70 |
+| 65 | `37` | 70 |
+| 66 | the last read's error | 70 |
 | 69 | a voice's state: (voice), 0 for free | 20 |
 | 70 | `41` | this |
 | 71 | take the voice lock: (nonzero to wait for it); 1 or 0 | 20 |
@@ -409,9 +453,11 @@ as there unless shown; a function without a result returns nothing useful.
 | 89 | give a transfer channel up: (channel) | this |
 | 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
+| 98 | read bytes from the disc and wait: (sector, offset, bytes, void *to); 1 or 0 | 40 |
 | 100 | set the [error handler](#errors): (handler, or 0) | this |
 | 101 | `50` | 20 |
 | 102 | `51` | 20 |
+| 103 | `52` | 40 |
 | 104 | print each free piece of sound chip memory: address in both bases and size | this |
 
 ## Errors
@@ -425,6 +471,17 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 |---|---|---|---|
 | `05`, `06` | no memory for the command buffer; for the reply buffer | | this |
 | `07` | unknown argument at load | address of the string | this |
+| `0E` | bank could not be read, its head or its samples | | 40 |
+| `0F` | no memory for a bank | bytes | 40 |
+| `10` | no memory to pass the samples through | | 40 |
+| `11` | bank's body could not be read | | 40 |
+| `12` | samples could not be sent to the sound chip | | 40 |
+| `14` | unload: bank is 0 | | 40 |
+| `15` | unload: no such music bank | | 40 |
+| `16` | unload: no such block bank | | 40 |
+| `19` | samples of another bank are still being sent | | 40 |
+| `1A` | no sound chip memory for a bank | bytes | 40 |
+| `1B` | the place a bank wants in sound chip memory is not free | bytes, address | 40 |
 | `20` | no sound chip memory | bytes | this |
 | `21` | list of free sound chip memory is full; the address is not told | | this |
 | `22` | allocation at an address goes past the free piece | | this |
@@ -434,6 +491,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `50` | wait for the voice lock failed | kernel's code | 20 |
 | `51` | voice lock released in an unknown interrupt state | | 20 |
 | `53` | volume channel 7 can not be set | | 20 |
+| `54` | not a bank file | | 40 |
 | `55` | no sound chip memory to set aside for reverb | | 20 |
 | `56` | no sound chip memory for reverb | | 20 |
 | `57` | reverb type larger than what was set aside | | 20 |

@@ -9,6 +9,8 @@ import harness
 COMMANDS, LOADS = 0x123456, 0x123457
 ERROR = 100                                     # the number of the callback that stands for the error handler
 SOUND_MEMORY = 0x200000 - 0x5040
+# Sectors of a bank of effects and of a stream on the game's disc
+EFFECTS = 123171
 
 
 # ---- helpers ----
@@ -83,6 +85,13 @@ def memory(d, name):
 def loading_leaves_the_sound_chip_alone(d):
     d.check("records", [r.kind for r in d.sim.trace("sd_init", "set_param", "set_switch", "core_attr", "timer")])
     d.check("started", export(d, 6))
+
+
+@scenario(args=("tick_priority=11", "rpc_priority 70"))
+def arguments_with_and_without_equals_sign(d):
+    d.start()
+    priorities = {t.priority for t in d.sim.threads()}
+    d.check("priorities", [p in priorities for p in (11, 70, 71)])
 
 
 @scenario(args=("tick_priority12", "rpc_priority=x=-3,71", "Do_rpc=0", "nonsense"))
@@ -191,6 +200,12 @@ def batch_runs_within_a_tick(d):
     d.ticks(2)
     batch(d, [(9, 8, v) for v in (0x400, 0x300, 0x200, -5, 0x500)])
     d.ticks(1)
+
+
+@scenario()
+def unknown_function_of_the_load_service(d):
+    d.start()
+    d.check("results", [d.load(n, 0, 0) for n in (0, 1, 6, 0x11, 0x56, 0x58, 0x5A)])
 
 
 # ---- sound chip memory ----
@@ -400,3 +415,18 @@ def startup_puts_the_memory_functions_back(d):
     reply(d, 1)
     d.start()
     d.check("address", d.cmd(0x39, 99) != 0x1234)
+
+
+@scenario(iso=True)
+def status_of_a_bank_load(d):
+    d.start()
+    d.check("loaded", d.load(3, EFFECTS, 0) != 0)
+    d.check("status", (d.status(), len(d.sim.trace("sif_command"))))
+
+
+@scenario(iso=True)
+def status_without_an_address(d):
+    """The status is sent, whatever address the start is given."""
+    d.sim.rpc(COMMANDS, 0, [0, 0], 12)
+    d.check("loaded", d.load(3, EFFECTS, 0) != 0)
+    d.check("status", (d.status(), len(d.sim.trace("sif_command"))))

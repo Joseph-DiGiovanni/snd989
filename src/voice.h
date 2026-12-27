@@ -12,6 +12,22 @@ enum { PRIORITY_SAFE = 126 };
 
 enum voice_state { VOICE_FREE, VOICE_PLAYING, VOICE_ALLOCATED, VOICE_RESERVED, VOICE_STREAM };
 
+/* A sample and how it is to sound, as banks have it */
+struct tone {
+    s8 priority;
+    s8 volume;
+    s8 center_note;         /* negative: the sample was made for 48000 Hz, else for 44100 */
+    s8 center_fine;
+    s16 pan;
+    s8 low_note, high_note;
+    s8 bend_down, bend_up;  /* semitones */
+    u16 adsr1, adsr2;
+    u16 flags;
+    u32 sample;             /* address in the chip's memory */
+    u32 number;
+};
+_Static_assert(sizeof(struct tone) == 24, "as in the file");
+
 struct voice {
     u32 start_tick;
     u8 state;

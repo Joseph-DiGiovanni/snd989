@@ -5,6 +5,7 @@ driver a second time (docs/spec/10-module.md, 20-voices.md, 50-midi.md)."""
 import re
 
 import harness
+import makebank
 
 ERROR = 100                             # the number of the callback that stands for the error handler
 LOCK, UNLOCK, KEY_ON, KEY_OFF = 71, 74, 90, 91
@@ -179,6 +180,17 @@ def waiting_with_interrupts_off(d):
     d.check("nobody else", d.cmd(0x43), 0)
     d.cmd(0x46)
     d.ticks(2)
+
+
+def block(**options):
+    tone = makebank.tone(prio=50, **options)
+    return makebank.block_bank([makebank.sound([makebank.play(tone)])])
+
+
+# ---- music by hand: exports 81 to 86 ----
+
+def events(*bytes_):
+    return bytes(bytes_)
 
 
 # ---- other ----

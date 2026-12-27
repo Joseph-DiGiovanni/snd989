@@ -131,7 +131,96 @@ def block_bank(sounds, samples=None, id=0, number=0, flags=4, spu=0x5040, spu_si
         out += struct.pack("<II", end if names else 0, end + len(name_block) if user else 0)
     out += records + grains + name_block + b"".join(u.ljust(16, b"\0") for u in user or [])
     return _container(kind, [out + bytes(-len(out) % 4), data])
+
+
+# ---- music: events are bytes, a track is a list of (pulses before, event) ----
+
+def note_on(channel, key, velocity=127): return bytes([0x90 | channel, key, velocity])
+def note_off(channel, key): return bytes([0xD0 | channel, key])          # the short form the games use
 def midi_note_off(channel, key, velocity=0): return bytes([0x80 | channel, key, velocity])
+def program_change(channel, number): return bytes([0xC0 | channel, number])
 def bend(channel, value): return bytes([0xE0 | channel, value & 127,
                                         value >> 7])       # 0 to 16383, 8192 the center
+def tempo(microseconds): return b"\xff\x51\x03" + microseconds.to_bytes(3, "big")
 def end(): return b"\xff\x2f\x00"
+
+
+def pulses(n):
+    out = [n & 127]
+    while n := n >> 7:
+        out.insert(0, n & 127 | 128)
+    return bytes(out)
+
+
+def track(*events):
+    """An event stream of (pulses, event) pairs. Nothing is added: the last one is normally end()."""
+    return b"".join(pulses(n) + e for n, e in events)
+
+
+def sequence(events, bank="TEST", id=0, tempo=500000, ppq=480, handle=0x03000000, begin=None):
+    """A sequence block. `handle` has the part's kind in bits 24 to 28, 0 for a silent part, and its number
+    from bit 16 on. begin: where the events begin; without a group that may be 0x28, in place of the handle word."""
+    events_at = begin or 0xDC
+    out = struct.pack("<4s4b7IhHI", b"MID ", 1, 0, 8 if handle >> 24 & 31 else 0, 0, _id(id), 0, _id(bank),
+                      0, events_at, 0, tempo, ppq, 0, handle)
+    out = out.ljust(events_at, b"\0")[:events_at] + events
+    return out + bytes(-len(out) % 4)
+
+
+def group(parts, id="TEST"):
+    """A group block of sequence blocks, whose handle words get their numbers."""
+    at, places, blocks = 16 + 4 * len(parts), [], []
+    for i, p in enumerate(parts):
+        handle = struct.unpack_from("<I", p, 0x28)[0] & ~0xFF0000 | i << 16
+        blocks.append(p[:0x28] + struct.pack("<I", handle) + p[0x2C:])
+        places.append(at)
+        at += len(p)
+    head = struct.pack("<4s4bII", b"MMID", 1, 0, 0, len(parts), _id(id), 0)
+    return head + struct.pack(f"<{len(parts)}I", *places) + b"".join(blocks)
+
+
+def sequence_file(block):
+    """The file commands 4 and 5 load, and the third part of a bank."""
+    return struct.pack("<4I", 2, 1, 16, len(block)) + block
+
+
+def program(tones, vol=127, pan=0):
+    return dict(tones=tones, vol=vol, pan=pan)
+
+
+def music_record(kind=5, sequence="TEST", vol=127, channel=1, pan=0, repeat=0, index=0, bank=None):
+    """The record of music: kind 5 a group, kind 4 one sequence, or part `index` of a group, `repeat`
+    times."""
+    return dict(kind=kind, tail=struct.pack("<I", _id(sequence)), vol=vol, repeat=repeat, channel=channel,
+                pan=pan, index=index, bank=bank)
+
+
+def music_bank(programs, tracks=None, records=None, samples=None, id="TEST", number=0, flags=4, spu=0x5040,
+               spu_size=None,
+               kind=1, music=None):
+    """A music bank. `tracks` are event streams that become the parts of a group with the bank's id, started
+    by its record 0; or give `music`, a sequence or group block, and `records`. Without either the bank has no
+    sequences."""
+    data, places = _samples(samples)
+    if music is None and tracks is not None:
+        music = group([t if t[:4] == b"MID " else sequence(t, id) for t in tracks], id)
+    if records is None:
+        records = [music_record(sequence=id)] if music is not None else []
+    record_bytes = b""
+    for r in records:
+        bank = _id(id if r["bank"] is None else r["bank"])
+        record_bytes += struct.pack("<III4shBbhBBI", r["kind"], bank, bank, r["tail"], r["vol"], r["repeat"],
+                                    r["channel"], r["pan"], r["index"], 2, 0)
+    programs_at = 0x34 + len(record_bytes)
+    tones_at = programs_at + 8 * len(programs)
+    program_bytes, tones = b"", b""
+    for p in programs:
+        program_bytes += struct.pack("<bbhI", len(p["tones"]), p["vol"], p["pan"], tones_at + len(tones))
+        for t in p["tones"]:
+            index = struct.unpack_from("<I", t, 16)[0]
+            tones += t[:16] + struct.pack("<II", places[index], index)
+    out = struct.pack("<4s3Ib3x4h6I", b"SBv2", 2, flags, _id(id), number, len(records), len(programs),
+                      len(tones) // 24, len(places), 0x34,
+                      programs_at, tones_at, spu, len(data) if spu_size is None else spu_size, 0)
+    parts = [out + record_bytes + program_bytes + tones, data]
+    return _container(kind, parts + ([sequence_file(music)] if music is not None else []))

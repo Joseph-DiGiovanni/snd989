@@ -15,7 +15,7 @@ extern struct module_options module_options;
  * 0. */
 int module_start(int count, char **arguments);
 
-/* Starts the thread that serves the main processor's calls. */
+/* Starts the threads that serve the main processor's calls. */
 bool commands_start(void);
 
 #endif

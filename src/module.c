@@ -3,8 +3,10 @@
  * Loading the module, and starting and stopping the driver in it. */
 #include "module.h"
 
+#include "bank.h"
 #include "error.h"
 #include "iop.h"
+#include "load.h"
 #include "memory.h"
 #include "reverb.h"
 #include "spu_memory.h"
@@ -61,13 +63,15 @@ static void print_banner(void)
     const struct module_options *o = &module_options;
 
     printf("snd989 sound driver, in the place of 989snd %s\n", VERSION);
-    printf("  priorities: tick %d, commands %d\n", o->tick_priority, o->command_priority);
+    printf("  priorities: tick %d, commands %d, bank loads %d\n", o->tick_priority,
+           o->command_priority, o->command_priority + 1);
 }
 
 int module_start(int count, char **arguments)
 {
     for (int i = 1; i < count; i++)
         read_argument(arguments[i]);
+    load_init();
     snd_register_library();
     print_banner();
     if (!sceSifCheckInit())
@@ -114,6 +118,7 @@ s32 snd_stop(void)
     if (!voices_lock_ends(false) || !started)       /* another thread has done it meanwhile */
         return 0;
     tick_hold();
+    banks_unload_all();
     sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);
     sceSdSetSwitch(SD_KOFF | 1, 0xFFFFFF);
     snd_stop_ticks();

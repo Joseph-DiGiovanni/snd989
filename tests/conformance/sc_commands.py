@@ -3,8 +3,10 @@
 and 50-midi.md."""
 import re
 import harness
+import makebank as mb
 from harness import scenario
 from sc_banks import name
+from sc_midi import bank
 from sc_reverb import mark, on as switched_on, what
 
 
@@ -23,6 +25,15 @@ def errors(d, name, *expected):
 
 def export(d, ordinal, *arguments):
     return harness.signed(d.sim.call("snd989", ordinal, *arguments))
+
+
+@scenario()
+def what_there_is(d):
+    """The library has 105 functions, the module version 2.6 and three threads."""
+    d.start()
+    d.check("exports", len(d.sim.exports("snd989")), 105)
+    d.check("version", d.sim.modules[0].version, 0x206)
+    d.check("threads", [t.priority for t in d.sim.threads()], [9, 58, 59])
 
 
 @scenario(args=("nonsense",))
@@ -44,6 +55,17 @@ def batches_of_commands(d):
             d.cmd(9, i % 7, 5 * i)
         d.check(f"{count}", d.batch(*((0x0A, i % 7) for i in range(count))), [d.cmd(0x0A, i % 7) for i in range(count)])
     d.check("marks", (d.batch((0x0A, 0)) and d.reply), [-1, 5 * 35, -1])
+
+
+@scenario()
+def unloading_leaves_the_result_of_the_last_command(d):
+    """0x06 has no result."""
+    d.start()
+    data = mb.block_bank([mb.sound([mb.play(mb.tone(0))])])
+    at = d.bank(data)
+    d.cmd(9, 3, 0x155)
+    d.cmd(0x0A, 3)
+    d.check("unloaded", d.cmd(6, at), 0x155)
 
 
 @scenario()

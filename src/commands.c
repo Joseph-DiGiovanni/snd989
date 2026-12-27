@@ -1,27 +1,45 @@
 /* SPDX-License-Identifier: MIT
  *
- * The remote calls: a service for the main processor, with a thread of its own. */
+ * The remote calls: two services for the main processor, each with a thread of its own, so that a bank can
+ * load while other commands are served. */
 #include "error.h"
 #include "iop.h"
 #include "memory.h"
 #include "module.h"
 #include "thread.h"
 #include "tick.h"
+#include "transfer.h"
 #include "voice.h"
 
 /* The arguments have room for 127 commands in one call, and so has the reply for their results, which are
  * between two marks. */
 enum { ARGUMENT_BYTES = 4096, MOST_IN_A_BATCH = 127, REPLY_WORDS = MOST_IN_A_BATCH + 2 };
+enum { LOAD_ARGUMENT_WORDS = 64 };
 
 static u32 *command_arguments;
 static u32 *reply;
 
+/* Loads, which both services take. Returns false for other commands. */
+static bool run_load(u32 command, const u32 *a, u32 *result)
+{
+    switch (command) {
+    case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0]); return true;
+    case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1]); return true;
+    default: return false;
+    }
+}
+
 /* Runs one command. A command without a result leaves *result as it is. */
 static void run_command(u32 command, const u32 *a, u32 *result)
 {
+    if (run_load(command, a, result))
+        return;
     switch (command) {
     case CMD_START: snd_start(); break;
     case CMD_STOP: snd_stop(); break;
+
+    case CMD_UNLOAD_BANK: snd_unload_bank(a[0]); break;
+    case CMD_LOAD_ERROR: *result = snd_load_error(); break;
 
     case CMD_SET_CHANNEL_VOLUME: snd_set_channel_volume(a[0], a[1]); break;
     case CMD_GET_CHANNEL_VOLUME: *result = snd_get_channel_volume(a[0]); break;
@@ -80,6 +98,16 @@ static void *serve_command(int command, void *arguments, int size)
     return reply;
 }
 
+static void *serve_load(int command, void *arguments, int size)
+{
+    static u32 load_reply[4];
+
+    (void)size;
+    load_reply[0] = 0;
+    run_load(command, arguments, load_reply);
+    return load_reply;
+}
+
 static void serve(struct rpc_server *server, struct rpc_queue *queue, int service, rpc_function function,
                   void *buffer)
 {
@@ -98,6 +126,16 @@ static void command_thread(void *arg)
     serve(&server, &queue, SND_SERVICE_COMMANDS, serve_command, command_arguments);
 }
 
+static void load_thread(void *arg)
+{
+    static struct rpc_server server;
+    static struct rpc_queue queue;
+    static u32 arguments[LOAD_ARGUMENT_WORDS] __attribute__((aligned(16)));
+
+    (void)arg;
+    serve(&server, &queue, SND_SERVICE_LOADS, serve_load, arguments);
+}
+
 static void *alloc_buffer(u32 bytes, enum snd_error error)
 {
     void *buffer = AllocSysMemory(ALLOC_FIRST, bytes, NULL);
@@ -109,6 +147,8 @@ static void *alloc_buffer(u32 bytes, enum snd_error error)
 
 bool commands_start(void)
 {
+    s32 priority = module_options.command_priority;
+
     command_arguments = alloc_buffer(ARGUMENT_BYTES, ERR_NO_COMMAND_BUFFER);
     if (!command_arguments)
         return false;
@@ -118,5 +158,6 @@ bool commands_start(void)
         return false;
     }
     memset(reply, 0, REPLY_WORDS * sizeof *reply);
-    return thread_start(command_thread, module_options.command_priority, STACK_SIZE) > 0;
+    return thread_start(command_thread, priority, STACK_SIZE) > 0
+        && thread_start(load_thread, priority + 1, STACK_SIZE) > 0;
 }

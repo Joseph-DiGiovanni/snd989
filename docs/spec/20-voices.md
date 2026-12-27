@@ -12,6 +12,9 @@ because it is nothing but voices.
 - *Voice*: 0 to 47. Voice *v* belongs to core `v / 24` and is bit `v % 24` in that core's 24-bit masks.
 - *Volume channel*: what the game calls a channel in command 0x09. 0 to 6 hold sounds, 7 is "no channel", 8 is
   the master.
+- *Tone*: the 24-byte record of the bank file ([40-banks.md](40-banks.md)) that describes one sample:
+  priority, volume, center note, center fine, pan, key range, bend range down and up, ADSR1, ADSR2, flags,
+  address. Flag bit 0 is *send to reverb*.
 - *Program*: the group of tones a sound names, with its own volume (0 to 127) and pan (degrees).
 - *trunc(x)*: drop the fraction toward zero. All arithmetic is on 32-bit signed integers, and every division
   below truncates on its own, in the order written.

@@ -9,6 +9,7 @@ import makebank
 from harness import scenario
 
 FREE = 0x1FC0           # ADSR2: sustain for ever, release at once
+SLOW = 0x1FCD           # the same with a release of some tenths of a second
 FAST = 0x000F           # ADSR1: attack at once, sustain at full
 
 

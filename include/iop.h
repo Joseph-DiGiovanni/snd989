@@ -11,6 +11,7 @@
 enum { ALLOC_FIRST = 0, ALLOC_LAST = 1 };
 void *AllocSysMemory(int mode, int size, void *at);
 int FreeSysMemory(void *memory);
+u32 QueryMaxFreeMemSize(void);
 
 /* intrman; CpuSuspendIntr returns an error, and does its work, when interrupts are off already */
 enum { KE_CPUDI = -102 };
@@ -19,13 +20,26 @@ int CpuEnableIntr(void);
 int CpuSuspendIntr(int *state);
 int CpuResumeIntr(int state);
 
+/* ioman */
+enum { O_RDONLY = 1, SEEK_SET = 0 };
+int open(const char *name, int flags);
+int close(int file);
+int read(int file, void *to, int size);
+int lseek(int file, int offset, int whence);
+
 /* loadcore */
 struct export_table;
 int RegisterLibraryEntries(struct export_table *table);
 
 /* sifman */
+struct sif_dma {
+    void *from, *to;
+    int size, attr;
+};
 int sceSifInit(void);
 int sceSifCheckInit(void);
+int sceSifDmaStat(int id);          /* negative when it is over */
+int sceSifSetDma(struct sif_dma *list, int count);
 
 /* sifcmd */
 int sceSifSendCmd(u32 command, void *packet, int size, void *from, void *to, int more);
@@ -54,6 +68,7 @@ void sceSifRpcLoop(struct rpc_queue *queue);
 int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 /* sysclib */
+void *memcpy(void *to, const void *from, size_t size);
 void *memset(void *to, int value, size_t size);
 int strncmp(const char *a, const char *b, size_t size);
 long strtol(const char *text, char **end, int base);
@@ -100,6 +115,16 @@ int SetupHardTimer(int timer, int source, int mode, int prescale);
 int StartHardTimer(int timer);
 int StopHardTimer(int timer);
 
+/* cdvdman */
+struct cd_mode {
+    u8 tries, spin, pattern, unused;
+};
+enum { CD_SYNC_WAIT = 0, CD_SYNC_POLL = 1, CD_SYNC_WAIT_COMMAND = 0x10, CD_SYNC_POLL_COMMAND = 0x11 };
+int sceCdRead(u32 sector, u32 count, void *to, struct cd_mode *mode);
+int sceCdGetError(void);
+int sceCdSync(int mode);
+int sceCdBreak(void);
+
 /* libsd. An entry is a register's number, plus the core and twice the voice of the core for those of
  * voices. */
 enum {
@@ -110,6 +135,7 @@ enum {
     SD_VMIXER = 0x1B00, SD_EEA = 0x1D00, SD_SSA = 0x2040, SD_LSAX = 0x2140, SD_NAX = 0x2240
 };
 enum { SD_CORE_EFFECT_ENABLE = 2, SD_CORE_SPDIF_MODE = 10 };
+enum { SD_TRANS_WRITE = 0, SD_TRANS_STOP = 2, SD_TRANS_WRITE_FROM = 3, SD_TRANS_LOOP = 0x10 };
 struct sd_effect {
     int core, mode;
     s16 depth_left, depth_right;
@@ -122,6 +148,7 @@ u16 sceSdGetParam(u16 entry);
 void sceSdSetSwitch(u16 entry, u32 value);
 void sceSdSetAddr(u16 entry, u32 value);
 void sceSdSetCoreAttr(u16 entry, u16 value);
+int sceSdVoiceTrans(s16 channel, u16 mode, void *iop, u32 spu, u32 size);
 int sceSdSetEffectAttr(int core, const struct sd_effect *effect);
 int sceSdClearEffectWorkArea(int core, int channel, int mode);
 sd_transfer_handler sceSdSetTransIntrHandler(int channel, sd_transfer_handler handler, void *arg);

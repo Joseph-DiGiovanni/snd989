@@ -1,0 +1,427 @@
+# Banks
+
+This page was confirmed by running the original in the simulator, except where a statement is marked *(read, not
+run)*. The file format was also checked by parsing all banks of the disc: 23 different block banks with 1047
+sounds, and 21 music banks; "on the disc" below means that check.
+
+A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
+kinds, told apart by a tag:
+
+Music data proper, the *sequences*, comes with a music bank as a third part of its file, or in a file of its
+own.
+
+All offsets are in bytes, all numbers little-endian. "Not read" means that this driver never looks at the
+field; a converter writes there what the disc has.
+
+## 1. Container
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | u32 | kind: 1 or 3. Any other value is refused. On the disc 1 for a music bank, 3 for a block bank; the driver goes by the tag and treats both the same |
+| +4 | u32 | number of parts, *n*: 2, or 3 with sequences |
+| +8 | u32, u32 | part 1: offset from the start of the file, size. The bank's header and tables |
+| +0x10 | u32, u32 | part 2: the samples |
+| +0x18 | u32, u32 | part 3, when *n* is 3: a sequence file (section 5) |
+
+On the disc the parts follow each other without gaps, the first right after this table (at 0x18 or 0x20). The
+driver uses the offsets as they are and does not check any of this. It always reads 0x20 bytes for the table.
+A part count above 3 is taken as if there were no part 3.
+
+Part 1 is copied to IOP memory as one block, and part 2 to SPU memory. Offsets inside part 1 count from the
+start of part 1.
+
+## 2. Header of part 1
+
+0x34 bytes.
+
+| Offset | Type | Block bank | Music bank |
+|---|---|---|---|
+| +0 | char[4] | `SBlk` | `SBv2` |
+| +4 | u32 | version, 1; not read | version, 2; not read |
+| +8 | u32 | flags | flags |
+| +0xC | u32 | bank id: any 32 bits, 0 on the disc | bank id; on the disc four letters that name the level, such as `VIL3` |
+| +0x10 | s8 | bank number, 0 on the disc | bank number, 10 on the disc |
+| +0x11 | u8[3] | 0, not read | 0, not read |
+| +0x14 | s16 | 0, not read | number of sound records |
+| +0x16 | s16 | number of sound records | number of programs |
+| +0x18 | s16 | number of grains | number of tones |
+| +0x1A | s16 | number of samples, not read | number of samples, not read |
+| +0x1C | u32 | offset of the sound records | offset of the sound records |
+| +0x20 | u32 | offset of the grains | offset of the programs |
+| +0x24 | u32 | SPU address of the samples | offset of the tones |
+| +0x28 | u32 | size of the samples, not read | SPU address of the samples |
+| +0x2C | u32 | SPU memory to allocate, in bytes | the same |
+| +0x30 | u32 | 0; the driver's own when loaded | the same |
+
+The bank id is what sequences and links between banks use to find a bank. The bank number does the same for
+MIDI bank select and for some links. When several loaded banks have the same id or number, the first in this
+order is taken: music banks in the order they were loaded, then block banks in the order they were loaded.
+
+Flags:
+
+| Bit | In the file | Meaning |
+|---|---|---|
+| 0x1 | 0 | the driver's own: offsets are already addresses |
+| 0x2 | 0 | the driver's own: set in every bank by command 0x08; read by nothing |
+| 0x4 | 1 on the disc | 1: the driver chooses the SPU address. 0: the samples go to the SPU address of the header |
+| 0x8 | 0 | the driver's own: part 3 was loaded with the bank |
+
+The SPU address is 0x5040 in every bank on the disc, the first address after the SPU memory the chip reserves.
+
+On the disc the tables follow the header without gaps: sound records, then grains; or sound records,
+programs, tones.
+
+## 3. Block bank
+
+**Sound record**, 12 bytes: s8 volume, s8 volume channel, s16 pan, s8 grain count, u8 (0, not read), u16
+flags, u32 offset of the first grain *from the start of the grain table*. A record with grain count 0 is a
+sound that cannot be started; its offset is -40 (0xFFFFFFD8) on the disc. Every grain belongs to exactly one
+record there. Command 0x1A answers flag 1.
+
+**Grain**, 40 bytes:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | u32 | type, 0 to 0x2B |
+| +4 | s16 | delay before the grain, in ticks |
+| +6 | u16 | 0, not read |
+| +8 | 32 bytes | by type; bytes not named here are 0 and not read |
+
+| Type | Fields (offsets from the start of the grain) |
+|---|---|
+| 0x01, play a tone | +8: a tone record (section 4), its sample offset at +0x18 |
+| 0x04, set up an oscillator | +8 u8, +9 u8, +0xA u8, +0xB u8, +0xC u16, +0xE u16, +0x10 u8, +0x12 u16, +0x14 s32 |
+| 0x19, 0x27, choose among grains | +8 s16, +0xA s16, +0xC s16 which the driver rewrites (0 on the disc) |
+| 0x1A to 0x25, 0x28 | up to three s16 at +8, +0xA, +0xC |
+| others | none |
+
+## 4. Music bank
+
+**Sound record**, 28 bytes:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | u32 | kind: 1 to 3 tone sound, 4 sequence, 5 group of sequences, 6 to 12 link to another bank (section 8) |
+| +4 | u32 | the bank that has the program or the record: a bank id, or for kinds 8 to 12 a bank number in the low byte (s8). For kinds 1 to 5 the bank's own id |
+| +8 | u32 | the same again |
+| +0xC | s8 or u32 | kinds 1 to 3 and 6 to 12: s8, the kind again. Kinds 4 and 5: u32, the id of the sequence data |
+| +0xD | s8 | program. This and the next two only in tone sounds and links |
+| +0xE | s8 | note |
+| +0xF | s8 | fine note, 1/128 of a semitone |
+| +0x10 | s16 | volume, 0 to 127 |
+| +0x12 | s8 | kind 4: how often the sequence plays, 0 = without end |
+| +0x13 | s8 | volume channel |
+| +0x14 | s16 | pan, degrees |
+| +0x16 | s8 | kind 4: which part of the group; kinds 6 to 9: index of the record in the other bank |
+| +0x17 | u8 | 2 on the disc in groups, 0 in sequences; not read |
+| +0x18 | u32 | 0; the driver's own when loaded |
+
+Every music bank on the disc has one record, of kind 5 in 17 of them and of kind 4 in four, volume 127, volume
+channel 1, pan 0 or 64, and its bank id as the sequence id.
+
+**Program**, 8 bytes: s8 number of tones, s8 volume, s16 pan, u32 offset of its first tone (from the start of
+part 1). A program without tones is allowed. Every tone belongs to exactly one program on the disc.
+
+**Tone**, 24 bytes, the same in both kinds of bank:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | s8 | priority, 0 to 127 |
+| +1 | s8 | volume, 0 to 127; a negative one turns the phase round |
+| +2 | s8 | center note; always negative on the disc |
+| +3 | s8 | center fine, 1/128 of a semitone |
+| +4 | s16 | pan, degrees |
+| +6 | s8 | lowest note |
+| +7 | s8 | highest note |
+| +8 | s8 | bend range down, semitones |
+| +9 | s8 | bend range up, semitones |
+| +0xA | u16 | the SPU's ADSR1 register |
+| +0xC | u16 | the SPU's ADSR2 register |
+| +0xE | u16 | flags: 1 to the reverb; 2 and 4 are not looked at |
+| +0x10 | u32 | offset of its sample from the start of part 2 |
+| +0x14 | u32 | number of its sample in the bank, 0 in block banks; not read |
+
+**Samples** (part 2 of both kinds): the SPU2's ADPCM, 16-byte frames of shift and filter, flags and 28 4-bit
+samples. The driver never looks at them; how a sample ends or loops is decided by the chip from the flags in its
+frames. Samples start at multiples of 16. On the disc nearly all one-shot samples end with a frame of flags 1
+and a filler frame of flags 7, a few without the filler, and a loop ends with a frame of flags 3.
+
+## 5. Sequences
+
+A sequence file, or part 3 of a bank:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | u32 | kind, 2 on the disc; not read |
+| +4 | u32 | number of parts, 1; not read |
+| +8 | u32 | offset of the data, from the start of this file; 0x10 |
+| +0xC | u32 | size of the data |
+
+The data is one *sequence block* or one *group block* that contains sequence blocks.
+
+**Group block**:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | char[4] | `MMID` |
+| +4, +5 | s8, s8 | 1 and 0; not read |
+| +6 | s8 | 0; bit 1 is the driver's own (the group plays) |
+| +7 | s8 | number of parts |
+| +8 | u32 | id of the group; sound records name it |
+| +0xC | u32 | 0; the driver's own |
+| +0x10 | u32 each | offset of each part from the start of the group block |
+
+**Sequence block**:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | char[4] | `MID ` (with a space) |
+| +4, +5 | s8, s8 | 1 and 0; not read |
+| +6 | s8 | 8, or 0 in the silent parts below; not read |
+| +7 | s8 | leftover of the converter; not read |
+| +8 | u32 | id of the sequence; sound records can name it. 0 in the parts of a group on the disc |
+| +0xC | u32 | 0; the driver's own |
+| +0x10 | u32 | id of the bank with its programs |
+| +0x14 | u32 | 0; the driver's own |
+| +0x18 | u32 | offset of the event stream from the start of the block: 0xDC in all parts of groups on the disc, 0x28 in its four sequences without a group |
+| +0x1C | u32 | 0; the driver's own |
+| +0x20 | u32 | tempo at the start, microseconds per quarter note |
+| +0x24 | s16 | pulses per quarter note; 480 on the disc |
+| +0x26 | u16 | not read |
+| +0x28 | u32 | handle word, in a part of a group only: bits 24 to 28 its kind, bits 16 to 23 its index in the group |
+| +0x2C | 176 bytes | room for the playing part's state; what the file has there means nothing |
+
+- When a part of a group starts, the byte at +0xDC of its block is set to 0. With the event stream at 0xDC
+  this is its first delta time; it is 0 in every part on the disc, so nothing changes.
+- **A sequence without a group has no such room.** From +0x28 on there may be events already, which nobody may
+  write to, at loading neither.
+
+## 6. Loading
+
+### Commands
+
+These four work on both remote services ([10-module.md](10-module.md)) with the same arguments. On the loading
+service (0x123457) the function number is the command number, a load does not hold up other commands, and an
+unknown number returns 0. The result is one word.
+
+| Command | Export | Words | Loads |
+|---|---|---|---|
+| 0x02 | 9 | 0: byte offset in the file; from word 1: file name, ended by a 0 byte | a bank from a file |
+| 0x03 | 10 | 0: sector; 1: byte offset | a bank from the disc by position |
+| 0x04 | 12 | as 0x02 | a sequence file from a file |
+| 0x05 | 13 | as 0x03 | a sequence file from the disc |
+
+(Exports 9 and 12 take the name first, then the offset.) The byte offset may be any size: 3 sectors less and
+6144 bytes more is the same place. Sector 0 cannot be used. Exports 9 and 10 are the functions the commands
+call.
+
+The result is a *handle*, never 0: the address in IOP memory of part 1's copy, or of the sequence data. It
+stays the same until the bank is unloaded. The result 0 means failure; command 0x52 (export 103) then returns
+a reason:
+
+| 0x52 returns | Reason |
+|---|---|
+| 0 | no failure since the last bank load began |
+| 0x30 | the disc library refused to start a read |
+| other values below 0x100 | the disc library's error code after a read |
+| 0x100 | the file did not open |
+| 0x101 | a file gave fewer bytes than asked |
+| 0x102 | no IOP memory |
+| 0x103 | no SPU memory |
+| 0x104 | an SPU transfer of another load is running |
+| 0x105 | the SPU transfer did not start |
+
+The value is set to 0 when a bank load begins (for 0x02 only after the file opened, but 0x100 is stored if it
+did not). Commands 0x04 and 0x05 do not reset it, and do not set 0x100. Failures that are only about the
+contents leave it 0: a wrong container kind for example.
+
+Failures also call the error report with a code and up to four values ([10-module.md](10-module.md)):
+
+| Code | Values | When |
+|---|---|---|
+| 0x0E | | the container table, or a piece of the samples, was not read |
+| 0x54 | | container kind neither 1 nor 3 |
+| 0x0F | size | no IOP memory for part 1 |
+| 0x10 | | no IOP memory for the samples' buffer |
+| 0x11 | | part 1 was not read |
+| 0x12 | | the samples were not sent; follows one of the next four |
+| 0x19 | | an SPU transfer of another load is running |
+| 0x1A | size | no free SPU block of this size |
+| 0x1B | size, address | the SPU memory at the header's address is not free |
+| 0x13 | | part 3 of the bank failed |
+| 0x17 | size | no IOP memory for the sequences |
+| 0x5B | bank id | a sequence block names a bank that is not loaded (the load goes on) |
+
+### Order of a bank load (0x02, 0x03)
+
+1. Read the 0x20 bytes of the container; check the kind.
+2. Allocate IOP memory for part 1, purpose 1, plus 4 bytes if the part count is 3 or more. With a count of
+   exactly 3 the bank begins 4 bytes into the block.
+3. Allocate the samples' buffer: the size of part 2, purpose 8, which means "or as much as there is". If the
+   allocator gives more than asked, only the size asked is used.
+4. Read part 1.
+5. Until all of part 2 is done, read the next piece, as long as the buffer (the last one shorter), and send it
+   to SPU memory right after the piece before. Each transfer has ended before the next read starts. The first
+   piece also allocates the SPU memory (below).
+6. Make the bank ready: every sample offset (all tones of a music bank, the grains of type 1 of a block bank)
+   becomes `offset + SPU address of the samples`, and the bank goes to the end of the list of its kind.
+7. Free the samples' buffer.
+8. With 3 parts, load the sequence file at part 3 as command 0x05 does. If this fails, the bank is unloaded
+   again and the result is 0.
+
+A failure frees what was allocated, with one exception: **SPU memory is lost** when it was allocated and then
+a piece cannot be sent, or a piece after the first cannot be read, because nobody frees it.
+
+A bank whose part 2 is empty cannot be loaded: step 3 asks for 0 bytes, gets no buffer and fails with
+code 0x10.
+
+### SPU memory
+
+With flag 0x4 the driver allocates the number of bytes at +0x2C of the header, by its usual choice
+([10-module.md](10-module.md)): blocks are multiples of 64 bytes. Without it the driver takes that many bytes
+at the header's address, which must be free. The samples begin at the start of the block. The size is not
+compared with the size of part 2.
+
+Sending a piece takes a free SPU DMA channel (channel 0, else 1, else it waits, looping, until one is free),
+sets the channel's interrupt handler and calls `sceSdVoiceTrans(channel, 0, buffer, SPU address, size)`: mode
+0 is a write by DMA. The size is that of the piece, not rounded. A result below the size is error 0x105.
+
+The end of the transfer is waited for in a loop, without sleeping. Threads with a lower priority stand still as
+long: in the simulator 8 ms for 144 KB and 58 ms for 1 MB. While a piece is read they run. A replacement has to
+do the same, because a game can notice it: what other modules answer comes later during a load.
+
+### Reading from the disc
+
+A read of *N* bytes at a byte position, whatever it is for, goes through one 2048-byte buffer in the driver
+that remembers which sector it holds:
+
+1. If *N* is below 2048 or the position is not the start of a sector: the sector is read into the buffer,
+   unless the buffer holds it already; the bytes wanted are copied from there.
+2. The whole sectors that follow are read straight to their destination in one read.
+3. A rest of less than a sector goes through the buffer like the first.
+
+So the position of the reads on the disc and their number are fixed. For the music bank at sector *s* with parts
+at 0x20 (0x300 bytes), 0x320 (0x860A0) and 0x863C0 (0x3070), and enough IOP memory:
+
+| Read | Sectors | For |
+|---|---|---|
+| 1 | *s*, 1 | container, part 1, first 1248 bytes of the samples |
+| 2 | *s* + 1, 267 | samples |
+| 3 | *s* + 268, 1 | end of the samples, sequence file header, first 1072 bytes of the sequences |
+| 4 | *s* + 269, 5 | sequences |
+| 5 | *s* + 274, 1 | end of the sequences |
+
+If the samples' buffer is smaller than part 2, each piece is a read of its own by these rules.
+
+Export 98 is this reading function: sector, byte offset, size, destination; result 1 or 0. It has no guard: a call
+while a load is under way, or two loads at the same time, one on each service, use the same buffer and spoil each other
+*(read, not run)*. The game must not do that; a new driver should let the second one wait.
+
+Two faults in step 1 come from the sequence file's 16-byte header, which is read into the same buffer. A new
+driver should read it to a place of its own.
+
+- If the header crosses the end of a sector (it begins in its last 15 bytes), it is read wrong and the load as
+  a rule fails. No bank on the disc has it there.
+- The first 16 bytes of the sector in the buffer are overwritten by the header. If the next load starts with
+  the same sector at a position below 16, it sees these bytes. This needs a bank smaller than a sector.
+
+### Reading from a file
+
+The file is opened for reading only with the IOP's `open`, moved to the offset, read with one `read` per read
+of the list above (no sectors, no buffer), and closed.
+
+### Sequence files (0x04, 0x05)
+
+1. Read the 16 bytes of the header. Nothing in it is checked.
+2. Allocate IOP memory for the data, purpose 3, and read the data.
+3. Link it: a sequence block looks up its bank by id, once, now. If the bank is not loaded, error 0x5B is
+   reported and the block can never be played; loading the bank later does not help. The block, or the group
+   and then each of its blocks, goes to the end of the list of sequences.
+
+The result is the address of the data.
+
+### IOP memory
+
+All these allocations go through a pair of functions that export 97 can replace: allocate (size, purpose,
+pointer for the size really given) and free (address). A 0 for either puts the driver's own back. The third
+argument is 0 except for purpose 8, where the function must fill it with a size that is not 0; the driver does
+not set it before, and with 0 there a load never ends. Purposes: 1 a bank, 3 sequences, 6 the ring, 7 command
+0x39, 8 the samples' buffer; the others are on the pages that use them. The driver's own functions are
+described in [10-module.md](10-module.md).
+
+## 7. Unloading
+
+**Command 0x06** (export 11): word 0 the bank's handle. It has no result: the reply word keeps what it had.
+
+| Case | Report |
+|---|---|
+| handle 0 | error 0x14, nothing happens |
+| handle -1 | the original reads from the address and crashes. A new driver reports error 0x14 |
+| not a loaded bank | error 0x16 if the word at the address is `SBlk`, else 0x15; nothing happens. The address is read before it is checked |
+
+Otherwise, in this order:
+
+1. All playing sounds made from the bank's records are stopped, with their voices cut instead of released:
+   their `VOLL` and `VOLR` become 0 at once, and the key-offs follow in the next tick
+   ([20-voices.md](20-voices.md)).
+2. The bank leaves the list, and its SPU memory is freed (a size of 0 reports error 0x5D).
+3. A music bank that came with sequences: these are unloaded as by command 0x07. Then its IOP memory is freed.
+
+Consequences to know:
+
+- Music that came with the bank is stopped in step 1 as well, so it is silent at once.
+- A block sound with grains to run on a stop (type 0x2B) runs them all in step 1, and if they start a voice
+  the sound stays active and plays on, from SPU memory and with a record that are both freed. A new driver
+  should cut it.
+- Sounds of other banks that use this bank's programs through a link (section 8), and sequences loaded
+  separately that name this bank, are not stopped and keep pointing at the freed memory. The game must stop
+  them first, and send command 0x08 after the unload to remove the links. Sequences cannot be linked anew;
+  they must be unloaded too.
+
+**Command 0x07** (export 14): word 0 the handle of a sequence file; no result. All sounds of all music banks
+whose record points at this data are stopped, with release, and the records lose the link, so that they cannot
+be started until command 0x08 finds new data with their id. A record of kind 4 that names a part of a group by
+the part's own id is overlooked when the group goes: its sound is not stopped and its link points at freed
+memory *(read, not run)*; a new driver should treat it like the others. Then the data and all parts of a group
+leave the list, and the memory is freed. A handle that is not a loaded sequence file is not detected and
+crashes the driver *(read, not run)*; a new driver should ignore it. The handle of a bank's own part 3 is not
+known to the game.
+
+At shutdown ([10-module.md](10-module.md)) all music banks, then all block banks, then all sequences are
+unloaded in this way, in load order.
+
+## 8. Links: command 0x08
+
+Command 0x08 (export 15; no words, no result) connects the records of all loaded music banks. A game sends it
+after loads and after unloads. Until then a record of kind 4 or 5 has no music (error 0x1C or 0x59 when
+started), and **a tone sound must not be started from a bank loaded since the last command 0x08**: its bank
+reference is still an id, which the driver takes for an address *(read, not run)*. A new driver should start
+nothing.
+
+It goes through the music banks in load order and through each bank's records in index order:
+
+| Kind in the file | Afterwards |
+|---|---|
+| 1 to 3 | the record uses the programs of its own bank; the id at +4 is ignored |
+| 4, 5 | as above, and the record is connected to the first loaded group or sequence block with the id at +0xC. If there is none, error 0x5A with the id is reported and the record cannot be started |
+| 6 | becomes a copy of record +0x16 of the bank with id +4 |
+| 7 | the same, but takes only the kind and the program from there |
+| 8, 9 | like 6 and 7, the bank found by its number |
+| 10, 11, 12 | becomes kind 0, 1 or 2 with its own program, note and so on, but the program is one of the bank with number +4. Kind 0 cannot be started |
+| others | nothing; cannot be started |
+
+For kinds 6 and 8 the fields taken are: kind, program, note, fine, volume, volume channel, pan. The other
+record is taken as it is at that moment: if it is itself a link that has not been resolved yet, the copy is of
+kind 6 to 12 and cannot be started. Links to a record of kind 4 or 5 do not work: starting one reads a wild
+address *(read, not run)*. A new driver should start nothing.
+
+A link that found its bank is resolved anew from the file's values (+8 and +0xC) by each later command 0x08.
+If the index at +0x16 is not below the other bank's number of records, the record cannot be started, and is
+tried again later. **If the bank itself was not found, the record cannot be started and the id is lost**:
+later commands 0x08 look for id 0, or number 0, instead. Banks must therefore be loaded in full before the
+first command 0x08.
+
+Music that plays goes on through this command: it changes nothing in playing sounds.
+
+The disc uses none of the links; there the command only connects each bank's one record to its group or
+sequence.
