@@ -14,6 +14,7 @@ The build described is the one of *Jak and Daxter: The Precursor Legacy*, versio
 | [50-midi.md](50-midi.md) | music: sequences and instruments |
 | [60-blocks.md](60-blocks.md) | sound effects: the grains of a block sound |
 | [70-streams.md](70-streams.md) | streams from the disc |
+| [80-ring.md](80-ring.md) | the ring of sound data the main processor feeds, for movies |
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
 integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0

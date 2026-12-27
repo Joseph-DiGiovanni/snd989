@@ -340,6 +340,10 @@ stream       A = trunc(trunc(256 * sound * channel / 127) * part / 127)
 ring         A = 256 * v,   v = trunc(volume * 127 / 1024) (arithmetic shift by 10)
 ```
 
+*sound* is the sound's present volume, 0 to 127, whose making from the 1024ths of a command is on the sound's
+own page; for tone sounds, see below. A stream's *channel* and *part* volume are explained in
+[70-streams.md](70-streams.md), the ring in [80-ring.md](80-ring.md).
+
 If A is 0, the pair is (0, 0). In mode 1 (mono), the pair is (A, A).
 
 Otherwise the pan angles are added, in degrees: 0 is in front, 90 right, 180 behind, 270 left.
@@ -407,6 +411,11 @@ register = (r & 0xFFFF) >> 1
 ```
 
 A sound on channel 7 or above is not scaled and not squared: r = value.
+
+The register value is a 15-bit two's complement number, floor(r / 2). Bit 15 stays 0, which is the chip's
+fixed volume mode. The square is what makes 1024ths and 127ths sound even; note that it applies to the product
+of all volumes and the pan. The ring writes 2 * r, because its registers have 16 bits
+([80-ring.md](80-ring.md)).
 
 The channel is the one in the sound's record in the bank for tone sounds, music and effects, and the one in
 the start command for streams.

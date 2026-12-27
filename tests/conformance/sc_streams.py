@@ -1449,6 +1449,26 @@ def stream_stopped_while_it_waits_for_a_transfer(d):
 
 
 @stream_scenario()
+def stream_beside_ring_and_reverb(d):
+    """The ring has one channel, setting a reverb type takes the other for 10 ticks."""
+    setup(d, 2)
+    errors(d)
+    format_words = (0x6000, 1024, 0, 2, 2)
+    d.handle(d.cmd(0x3B, *format_words))
+    handle = play(d, "middle")
+    d.ticks(20)
+    d.cmd(0x0E, 2, 3)
+    d.ticks(30)
+    state(d, handle)
+    other = play(d, "two")
+    d.ticks(100)
+    d.cmd(0x0E, 2, 5)
+    finish(d, other)
+    d.cmd(0x3C)
+    finish(d, handle)
+
+
+@stream_scenario()
 def stream_beside_a_bank_load(d):
     """The transfer of a large bank holds the only channel when a half is due to be sent."""
     setup(d, 2)

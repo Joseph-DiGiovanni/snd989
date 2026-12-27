@@ -6,6 +6,7 @@ import struct
 import tempfile
 
 from harness import scenario
+from sc_ring import CHANNEL, open_ring, start_pcm
 from sc_streams import CUED, REVERB, FILES, H, HEADER, SECTOR, base_of, begun, call, errors, finish, setup, vag, vpk
 
 
@@ -492,3 +493,83 @@ def refused_reads_have_no_answer(d):
     d.check("no sectors", [sent(0, 60), call(d, 64, 1)], [[], 0])
     d.cmd(0x38, FILES["data"][0] + 2000, 4, 0x400000)
     d.check("under way", sent(2, 60), [0x3B, (9, 0x13), (8, 0), (9, 0), (8, 0)])
+
+
+# ---- the ring ----
+
+@scenario()
+def ring_volumes(d):
+    """The registers after the start, by output mode. A side that is turned over is at its loudest instead."""
+    d.start()
+    for mode, volume, pan, left, right in (
+            (0, 1024, 0, 0x7EFA, 0x7EFA), (0, 1024, 90, 0, 0x7FFF), (0, 1024, 180, 0x7FFF, 0x7EFA), (0, 1024, 200, 0x7FFF, 0x7FFF),
+            (0, 1024, -90, 0x7FFF, 0), (0, 341, 45, 0x410, 0x17B4), (0, 8, 0, 0, 0), (0, 512, 90, 0, 0x3E80), (0, 1100, 0, 0x7FFF, 0x7FFF),
+            (0, 1024, 500, 0x7FFF, 0x7FFF), (1, 1024, 0, 0x7FFF, 0x7FFF), (1, 341, 45, 0x1BC6, 0x1BC6), (1, 512, 90, 0x3E80, 0x3E80),
+            (0, 1100, 180, 0x7FFF, 0x7FFF)):
+        d.cmd(0x0B, mode)
+        ring = open_ring(d, 0x1000, volume, pan)
+        before = len(d.sim.trace())
+        start_pcm(d, ring, size=0x1000)
+        d.check(f"{mode}: {volume}, {pan}", [r.value for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")], [left, right])
+        d.cmd(0x3C)
+    d.cmd(0x0B, 0)
+    for channel_volume, right in ((0x200, 0x0FA0), (0x155, 0x06EC)):
+        d.cmd(0x09, CHANNEL, channel_volume)
+        ring = open_ring(d, 0x1000, 512, 90)
+        start_pcm(d, ring, size=0x1000)
+        d.check(f"channel {channel_volume}", [r.value for r in d.sim.trace("set_param") if r.register == "BVOLR"][-1], right)
+        d.cmd(0x3C)
+
+
+@scenario()
+def ring_pan_tables(d):
+    """It goes by the table in use, which export 92 sets. A ring on channel 7 is neither scaled nor squared. There are no
+    limits but one for the side."""
+    d.start()
+
+    def sides(what, *expected, channel=CHANNEL, volume=341, pan=45):
+        ring = open_ring(d, 0x1000, volume, pan, channel=channel)
+        before = len(d.sim.trace())
+        start_pcm(d, ring, size=0x1000)
+        d.check(what, [r.value for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")], list(expected))
+        d.cmd(0x3C)
+    sides("constant power", 0x0410, 0x17B4)
+    sides("channel 7", 0x2024, 0x4D98, channel=7)
+    sides("2048", 0x7FFF, 0x7FFF, volume=2048, pan=0)
+    sides("-1024", 0x7FFF, 0x7FFF, volume=-1024, pan=0)
+    table = d.sim.alloc(720)
+    d.sim.write(table, struct.pack("<360h", *[0x1000, 0x2000] * 180))
+    d.sim.call("snd989", 92, table)
+    sides("own table", 0x01BC, 0x06F0)
+
+
+@scenario()
+def ring_keeps_its_volume(d):
+    """A change of its volume channel is heard from the next start on."""
+    d.start()
+    ring = open_ring(d, 0x1000, 512, 90)
+    start_pcm(d, ring, size=0x1000)
+
+    def written(command, *words):
+        before = len(d.sim.trace())
+        d.cmd(command, *words)
+        return [(r.register, r.value) for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")]
+    d.check("0x09", written(0x09, CHANNEL, 0x200), [])
+    d.check("0x3E", written(0x3E, ring, 0x1000, ring), [("BVOLL", 0), ("BVOLR", 0x0FA0)])
+    d.cmd(0x3C)
+
+
+@scenario()
+def ring_beside_streams(d):
+    """0x3C without a ring does nothing, to streams either."""
+    d.start()
+    d.cmd(0x3C)
+    d.cmd(0x3D)
+    d.cmd(0x2A, 1, 0x2000, 1, 0)
+    d.cmd(0x3C)
+    errors(d)
+    d.check("refused", [d.cmd(0x3B, 6, 1024, 0, 2), d.cmd(0x3B, 0x400000, 1024, 0, 2)], [0, 0])
+    d.check("causes", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x1E, 0), (0x1E, 0x400000)])
+    ring = open_ring(d, 0x1000)
+    d.check("four words", ring != 0, True)
+    d.cmd(0x3C)

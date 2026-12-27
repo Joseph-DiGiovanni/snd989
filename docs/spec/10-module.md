@@ -275,6 +275,12 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `38` | read disc sectors to the main processor | sector; count; address there | none | 70 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
+| `3B` | open the ring **W** | bytes; volume; pan; volume channel | address, or 0 | [80](80-ring.md) |
+| `3C` | close the ring | | none | 80 |
+| `3D` | stop the ring's sound | | none | 80 |
+| `3E` | start the ring's sound | three words | none | 80 |
+| `3F` | stop the ring's sound and keep the place | | the place | 80 |
+| `40` | the ring's play position | | IOP address or status bits | 80 |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
 | `42` | voices in use on a core | core, 0 or 1 | bit *n* set: voice *n* of the core is not free | 20 |
 | `43` | take the voice lock, without waiting | | 1 if taken, 0 if it was not free | 20 |
@@ -652,6 +658,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `1B` | the place a bank wants in sound chip memory is not free | bytes, address | 40 |
 | `1C` | music without a sequence | | 50 |
 | `1D` | no such song in the sequence | | 50 |
+| `1E` | ring: no memory, or a size that is not a multiple of 4 | bytes, 0 for such a size | 80 |
 | `20` | no sound chip memory | bytes | this |
 | `21` | list of free sound chip memory is full; the address is not told | | this |
 | `22` | allocation at an address goes past the free piece | | this |

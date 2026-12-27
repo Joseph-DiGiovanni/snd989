@@ -227,6 +227,22 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
+@scenario(skip=("callback",))
+def allocator_that_refuses(d):
+    """Export 97: another pair of functions is asked for memory, with the purpose; 0 brings the driver's own back."""
+    d.start()
+    d.sim.call("snd989", 97, d.sim.callback(1, args=2), d.sim.callback(2, args=1))
+    d.check("bank", d.bank(effects()), 0)
+    d.check("bank: last error", d.cmd(0x52), 0x102)
+    d.check("0x39", d.cmd(0x39, 100), 0)
+    d.check("ring", d.cmd(0x3B, 0x400, 0x400, 0, 2, 2), 0)
+    calls = d.sim.trace("callback")
+    d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7), (1, 6)])
+    d.check("sizes", [r.a0 for r in calls][1:], [100, 0x400])
+    d.sim.call("snd989", 97, 0, 0)
+    load(d, effects())
+
+
 # ---- unloading ----
 
 @scenario()

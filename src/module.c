@@ -10,6 +10,7 @@
 #include "memory.h"
 #include "random.h"
 #include "reverb.h"
+#include "ring.h"
 #include "sound.h"
 #include "spu_memory.h"
 #include "stream.h"
@@ -127,6 +128,7 @@ s32 snd_stop(void)
     snd_stop_streams();     /* which only the tick can end */
     tick_hold();
     banks_unload_all();
+    ring_close();
     snd_end_streaming();
     sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);
     sceSdSetSwitch(SD_KOFF | 1, 0xFFFFFF);

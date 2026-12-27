@@ -7,6 +7,7 @@
 #include "iop.h"
 #include "memory.h"
 #include "module.h"
+#include "ring.h"
 #include "sound.h"
 #include "thread.h"
 #include "tick.h"
@@ -122,6 +123,13 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SPU_FREE: snd_spu_free(a[0], a[1]); break;
     case CMD_SPU_TOTAL_FREE: *result = snd_spu_total_free(); break;
     case CMD_SPU_LARGEST_FREE: *result = snd_spu_largest_free(); break;
+
+    case CMD_OPEN_RING: *result = ring_open(a[0], a[1], a[2], a[3]); break;
+    case CMD_CLOSE_RING: ring_close(); break;
+    case CMD_STOP_RING: ring_stop(); break;
+    case CMD_START_RING: ring_start((void *)a[0], a[1], (void *)a[2]); break;
+    case CMD_PAUSE_RING: *result = ring_pause(); break;
+    case CMD_RING_POSITION: *result = ring_position(); break;
 
     case CMD_GET_TICKS: *result = snd_get_ticks(); break;
     case CMD_VOICES_IN_USE: *result = voices_in_use(a[0] & 1); break;

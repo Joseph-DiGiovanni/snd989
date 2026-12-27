@@ -19,6 +19,9 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | 4 | stream from the disc | 0x2C | set by 0x2A | [70-streams.md](70-streams.md) |
 | 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
 
+The ring for movies ([80-ring.md](80-ring.md)) is not a sound: it has no handle, and no command on this page
+reaches it.
+
 ## Handles
 
 A handle is 32 bits:
