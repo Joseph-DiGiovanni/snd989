@@ -130,6 +130,7 @@ void voice_write_volume_pair(const struct voice *v, u16 left, u16 right);
 /* For all voices of a sound, the ones in their release included */
 void voices_pause(const struct sound *owner);
 void voices_continue(const struct sound *owner);
+void voices_disown(const struct sound *owner);
 
 /* Writes the volumes of the voices of channels again, a bit for each. */
 void voices_write_channel_volumes(u32 channels);

@@ -3,6 +3,7 @@
 interrupt handler or with interrupts off, press keys, do the next event of a piece of music by hand, and load the
 driver a second time (docs/spec/10-module.md, 20-voices.md, 50-midi.md)."""
 import re
+import struct
 
 import grains
 import harness
@@ -311,6 +312,89 @@ def block(**options):
 
 def events(*bytes_):
     return bytes(bytes_)
+
+
+def part_of(d, parts, programs=None):
+    """Plays a group of these event streams; the place in the IOP's memory of the first part's state, which begins
+    with the word at +0x28 of its sequence block. The block is found by its id."""
+    name = "HAND"
+    blocks = [makebank.sequence(p, name, 0x5EED0 + i, 342857, 480) for i, p in enumerate(parts)]
+    programs = programs or [makebank.program([makebank.tone(prio=50, bend_up=12, adsr2=0x1FCD)])]
+    d.h = d.cmd(0x11, d.bank(makebank.music_bank(programs, id=name, music=makebank.group(blocks, name))), 0,
+                0x400, 0, 0, 0)
+    ram, at = bytes(d.sim.ram), -1
+    while (at := ram.find(struct.pack("<I", 0x5EED0), at + 1)) >= 0:
+        if at % 4 == 0 and ram[at - 8:at - 4] in (b"MID ", b" DIM"):
+            return at - 8 + 0x28
+        if at % 4 == 0 and ram[at - 12:at - 8] in (b"MID ", b" DIM"):
+            return at - 12 + 0x28
+    raise LookupError("the part is not in the memory")
+
+
+# Events without a status of their own have that of the one before. While the first waits, the status is known and
+# the place in the events is at the data of the next: that is what the functions work on.
+LATER = makebank.pulses(2000)
+
+
+@scenario()
+def music_note_on_by_hand(d):
+    d.start()
+    q = part_of(d, [events(0, 0x90, 60, 100, *LATER, 64, 90, 0, 0xFF, 0x2F, 0)])
+    d.ticks(3)
+    export(d, 81, q)
+    d.check("second voice", d.cmd(0x42, 0), 3)
+    export(d, 81, q)
+    d.check("third voice", d.cmd(0x42, 0), 7)
+    d.ticks(3)
+
+
+@scenario()
+def music_note_off_by_hand(d):
+    d.start()
+    q = part_of(d, [events(0, 0x90, 60, 100, 0, 64, 100, 0, 0x91, 60, 100, 0, 0xD0, 50,
+                           *LATER, 60, 0, 0xFF, 0x2F, 0)])
+    d.ticks(3)
+    export(d, 82, q)
+    d.ticks(3)
+    d.check("one key only, of one channel", [v.number for v in d.sim.voices() if v.phase != "release"], [1, 2])
+
+
+@scenario()
+def music_bend_by_hand(d):
+    d.start()
+    q = part_of(d, [events(0, 0x90, 60, 100, 0, 0x91, 60, 100, 0, 0xE0, 0, 64, *LATER, 5, 100, 0, 0xFF, 0x2F, 0)])
+    d.ticks(3)
+    export(d, 83, q)
+    d.ticks(1)
+    d.check("pitches", [d.voice(v)["pitch"] for v in (0, 1)])
+
+
+@scenario()
+def music_pedal_by_hand(d):
+    """Export 85 lets go of the notes held on the channel of the last event, and ends the holding there."""
+    d.start()
+    q = part_of(d, [events(0, 0x90, 60, 100, 0, 62, 100, 0, 0x91, 60, 100, 0, 0xB1, 64, 127, 0, 0xB0, 64, 127,
+                           0, 0xD1, 60, 0, 0xD0, 60, *LATER, 62, 0, 0xFF, 0x2F, 0)])
+    d.ticks(3)
+    export(d, 85, q)
+    d.ticks(3)
+    d.check("held", [v.number for v in d.sim.voices() if v.phase != "release"], [1, 2])
+    export(d, 82, q)            # the pedal is up now
+    d.ticks(3)
+    d.check("then", [v.number for v in d.sim.voices() if v.phase != "release"], [2])
+
+
+@scenario()
+def music_channels_reset_by_hand(d):
+    d.start()
+    programs = [makebank.program([makebank.tone(prio=50, vol=v, bend_up=12)]) for v in (127, 40)]
+    q = part_of(d, [events(0, 0xC0, 1, 0, 0xB0, 7, 50, 0, 10, 0, 0, 0xE0, 0, 100, 0, 0x90, 60, 100,
+                           *makebank.pulses(200), 60, 100, 0, 0xFF, 0x2F, 0)], programs)
+    d.ticks(3)
+    export(d, 86, q)
+    d.check("the voice stays as it is", d.voice(0))
+    d.ticks(50)
+    d.check("the next one", {k: v for k, v in d.voice(1).items() if k in ("volume_left", "volume_right", "pitch")})
 
 
 @scenario()

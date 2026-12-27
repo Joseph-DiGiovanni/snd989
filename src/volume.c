@@ -67,6 +67,7 @@ void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
 void snd_set_pan_table(const void *table) { pan_table = table; }
 
 s32 midi_pan_angle(s32 value) { return value < 64 ? 270 + value * 90 / 64 : (value - 64) * 90 / 63; }
+s32 snd_midi_pan(s32 pan) { return midi_pan_angle((s8)pan); }
 
 /* Channels */
 

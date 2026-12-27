@@ -45,3 +45,26 @@ def block_sound(d):
     d.cmd(6, bank)
     d.ticks(10)
     d.check("playing", d.playing(), [])
+
+
+@scenario()
+def music(d):
+    """A group of two parts: the first starts the second, which plays three notes and repeats."""
+    d.start()
+    tracks = [mb.track((0, mb.script(0x13, 0, 5, 0x11, 1)), (0, mb.end())),
+              mb.track((0, mb.program_change(0, 0)), (0, mb.note_on(0, 60, 100)), (240, mb.note_off(0, 60)),
+                       (0, mb.note_on(0, 64, 100)),
+                       (240, mb.note_off(0, 64)), (0, mb.note_on(0, 67, 100)), (240, mb.note_off(0, 67)),
+                       (240, mb.end()))]
+    bank = d.bank(mb.music_bank([mb.program([mb.tone(0), mb.tone(1, vol=80)])], tracks))
+    d.check("loaded", bank != 0, True)
+    h = d.cmd(0x11, bank, 0, 0x400, -1, 0, 0)
+    d.check("music", d.handle(h), "#1")
+    d.ticks(30)
+    d.check("register 0", d.cmd(0x28, h, 0), 5)
+    d.check("voices", [d.voice(n) for n in d.playing()])
+    d.ticks(480)
+    d.check("still there", d.cmd(0x19, h) != 0, True)
+    d.cmd(0x15, h)
+    d.ticks(20)
+    d.check("playing", d.playing(), [])

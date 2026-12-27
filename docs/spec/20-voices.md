@@ -55,6 +55,7 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x4E | 96 | channel, first, last | voice range of a channel |
 | 0x50 | 101 | cores, type, depth, delay, feedback | reverb type and depth together |
 | 0x51 | 102 | cores, type | reserves reverb memory |
+| | 84 | s8 MIDI pan | returns the pan angle (below) |
 | | 90, 91 | core, bit | requests key on, key off for one voice |
 | | 92 | pointer | sets a pan table of the caller's |
 

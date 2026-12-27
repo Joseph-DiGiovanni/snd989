@@ -94,6 +94,11 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_RAMP_NOTE: snd_ramp_note(a[0], a[1], a[2], a[3]); break;
     case CMD_RAMP_BEND: snd_ramp_bend(a[0], a[1], a[2], a[3]); break;
 
+    case CMD_GET_LEVEL: *result = snd_get_level(); break;
+    case CMD_SET_LEVEL: snd_set_level(a[0]); break;
+    case CMD_GET_MUSIC_REGISTER: *result = snd_get_music_register(a[0], a[1]); break;
+    case CMD_SET_MUSIC_REGISTER: snd_set_music_register(a[0], a[1], a[2]); break;
+
     case CMD_START_STREAMING: snd_start_streaming(a[0], a[1], a[2], a[3]); break;
     case CMD_PLAY_STREAM: *result = play_stream(a); break;
     case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;

@@ -2,6 +2,7 @@
 
     make
     make size               # what the driver takes of the I/O processor's memory
+    make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
@@ -37,6 +38,17 @@ tables by which the kernel finds it.
 6. `src/relocations.py` gives each high half of an address a low half of its own, as the console's loader
    wants them in pairs and clang shares them.
 7. `iopfixup` turns the result into an IRX that begins at `module_start`.
+
+## Stacks
+
+`make stack` adds up the frames that the compiler has made, along every chain of calls, and shows the deepest
+one of each thread. It fails when a thread has less than 400 bytes left. What is left is for the kernel, which
+saves an interrupted thread on that thread's own stack, and for the kernel's and libraries' functions, such as
+`printf`. A call through a pointer counts as one of each function the pointer may be for, so some of the chains
+can not really happen.
+
+What a game's own functions take is not in this: those that it gives the driver to call (for errors and
+memory, and extensions), and its threads that call the driver's exported functions.
 
 ## Testing a build
 

@@ -49,7 +49,11 @@ enum snd_command {
     CMD_RAMP_PAN,
     CMD_RAMP_NOTE,
     CMD_RAMP_BEND,
-    CMD_START_STREAMING = 0x2A,
+    CMD_GET_LEVEL,
+    CMD_SET_LEVEL,
+    CMD_GET_MUSIC_REGISTER,
+    CMD_SET_MUSIC_REGISTER,
+    CMD_START_STREAMING,
     CMD_UNUSED_2B,
     CMD_PLAY_STREAM,
     CMD_PAUSE_STREAM,
@@ -130,8 +134,8 @@ enum snd_error {
     ERR_NESTED_TURN_CHOICE, ERR_BANK_NOT_READ, ERR_NO_BANK_MEMORY, ERR_NO_TRANSFER_MEMORY,
     ERR_BANK_BODY_NOT_READ, ERR_SAMPLES_NOT_SENT, ERR_BANK_MUSIC, ERR_UNLOAD_NO_BANK, ERR_UNLOAD_MUSIC_BANK,
     ERR_UNLOAD_BLOCK_BANK, ERR_NO_MUSIC_MEMORY, ERR_BANK_TRANSFER_BUSY = 0x19, ERR_NO_SAMPLE_MEMORY,
-    ERR_SAMPLE_PLACE_TAKEN, ERR_SEQUENCE_NO_MUSIC, ERR_NO_SPU_MEMORY = 0x20, ERR_SPU_LIST_FULL,
-    ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT, ERR_STREAMING_ALREADY,
+    ERR_SAMPLE_PLACE_TAKEN, ERR_SEQUENCE_NO_MUSIC, ERR_SEQUENCE_NO_PART, ERR_NO_SPU_MEMORY = 0x20,
+    ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT, ERR_STREAMING_ALREADY,
     ERR_NO_TRANSFER_THREAD, ERR_NO_DISC_THREAD, ERR_NO_TRANSFER_DONE_THREAD, ERR_NO_DISC_DONE_THREAD,
     ERR_NO_STREAM_MEMORY, ERR_NO_STREAM_BUFFERS, ERR_NO_STREAM_SPU_MEMORY, ERR_NO_BUFFER_RECORD,
     ERR_NO_DATA_BUFFER, ERR_NOT_STREAMING, ERR_NO_STREAM, ERR_STREAM_APART = 0x32, ERR_STREAM_BEHIND,
@@ -142,8 +146,8 @@ enum snd_error {
     ERR_STREAM_LATE, ERR_HALF_QUEUED_TWICE, ERR_IDLE_NOT_STREAMING, ERR_BUFFER_GIVEN_TWICE,
     ERR_NEXT_BUFFER_GIVEN_TWICE, ERR_STREAM_WITHOUT_BUFFERS, ERR_NO_PROGRAM, ERR_LOCK_INTERRUPTS,
     ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE, ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK,
-    ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE,
-    ERR_MUSIC_NOT_LOADED = 0x5A, ERR_MUSIC_BANK_NOT_LOADED
+    ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE, ERR_GROUP_NO_MUSIC,
+    ERR_MUSIC_NOT_LOADED, ERR_MUSIC_BANK_NOT_LOADED
 };
 
 /* The library's functions, by number. Of modifiers, bends, values of music registers and numbers of grains
@@ -189,6 +193,10 @@ void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode);              
 void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode);
 void snd_ramp_note(u32 handle, s32 note, s32 ticks, s32 mode);
 void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode);
+void snd_set_music_register(u32 handle, s32 number, s32 value);
+s32 snd_get_music_register(u32 handle, s32 number);                                                 /* 45 */
+void snd_set_level(s32 level);
+s32 snd_get_level(void);
 void snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);
 u32 snd_play_stream(u32 sector_1, u32 sector_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
                     u32 behind, u32 flags);
@@ -222,6 +230,7 @@ u32 snd_spu_alloc_at(u32 address, u32 size);
 void snd_spu_free(u32 address, u32 size);
 u32 snd_spu_total_free(void);
 u32 snd_spu_largest_free(void);
+s32 snd_midi_pan(s32 pan);                                                                          /* 84 */
 u32 snd_play_grain(s32 bank, s32 index, s32 grain);                                                 /* 87 */
 s32 snd_take_transfer_channel(void);
 void snd_give_transfer_channel(s32 channel);

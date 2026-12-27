@@ -96,7 +96,7 @@ struct music_bank {
 };
 _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 
-/* The head of a sequence, or of a group of them; after this their structures differ. */
+/* Of a sequence or a group; after this their structures differ. */
 struct music_block {
     u32 tag;
     s8 unused[2];

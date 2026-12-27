@@ -139,6 +139,7 @@ def note_on(channel, key, velocity=127): return bytes([0x90 | channel, key, velo
 def note_off(channel, key): return bytes([0xD0 | channel, key])          # the short form the games use
 def midi_note_off(channel, key, velocity=0): return bytes([0x80 | channel, key, velocity])
 def program_change(channel, number): return bytes([0xC0 | channel, number])
+def control(channel, controller, value): return bytes([0xB0 | channel, controller, value])
 def bend(channel, value): return bytes([0xE0 | channel, value & 127,
                                         value >> 7])       # 0 to 16383, 8192 the center
 def tempo(microseconds): return b"\xff\x51\x03" + microseconds.to_bytes(3, "big")

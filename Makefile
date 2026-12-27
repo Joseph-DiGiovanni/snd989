@@ -2,6 +2,7 @@
 #
 # make                  the driver: build/989snd.irx
 # make size             what it takes of the IOP's memory
+# make stack            what its threads need of their stacks at most
 # See docs/BUILDING.md.
 
 CC      := clang
@@ -20,8 +21,8 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
 
 # In the order in which they are linked
 SOURCES := bank.c block_sound.c commands.c disc.c error.c grain.c load.c memory.c module.c music.c \
-           oscillator.c ramp.c random.c reverb.c sound.c spu_memory.c stream.c stream_file.c thread.c \
-           tick.c transfer.c voice.c volume.c imports.S exports.S tone_sound.c
+           oscillator.c ramp.c random.c reverb.c script.c sound.c spu_memory.c stream.c stream_file.c \
+           thread.c tick.c transfer.c voice.c volume.c imports.S exports.S tone_sound.c
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx
@@ -56,8 +57,11 @@ build/tables/cosine.h: src/tables.py
 size: build/989snd.irx
 	$(SIZE) build/989snd.rel
 
+stack: build/989snd.irx
+	$(PYTHON) src/stack.py build
+
 clean:
 	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables
 
 .DELETE_ON_ERROR:
-.PHONY: all size clean
+.PHONY: all size stack clean

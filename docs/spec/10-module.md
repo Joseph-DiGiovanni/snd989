@@ -254,6 +254,10 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `23` | ramp the pan | handle; pan; direction; ticks; kind | none | 30 |
 | `24` | ramp the pitch | handle; note × 128 + fine; ticks; kind | none | 30 |
 | `25` | ramp the pitch bend | handle; bend; ticks; kind | none | 30 |
+| `26` | get the global register | | 0 to 127 | [50](50-midi.md) |
+| `27` | set the global register | value, limited to 0 to 127 | none | 50 |
+| `28` | get a register of music | handle; register 0 to 15 | value, 0 if there is no such music | 50 |
+| `29` | set a register of music | handle; register; value s16, limited to 0 to 127 | none | 50 |
 | `2A` | set up streaming; the driver takes the disc **W** | number of streams; buffer bytes; drive speed; nonzero for a buffer for command `38` | none | [70](70-streams.md) |
 | `2B` | nothing | | none | |
 | `2C` | play a stream | see [below](#packed-arguments) | handle; 1 when queued behind another; or 0 | 70 |
@@ -538,6 +542,10 @@ as there unless shown; a function without a result returns nothing useful.
 | 41 | `23` | 30 |
 | 42 | `24` | 30 |
 | 43 | `25` | 30 |
+| 44 | `29` | 50 |
+| 45 | `28` | 50 |
+| 46 | `27` | 50 |
+| 47 | `26` | 50 |
 | 48 | `2A` | 70 |
 | 49 | `2C`: (sector 1, sector 2, offset 1, offset 2, volume, pan, volume channel, queue on, flags), all 32 bits | 70 |
 | 50 | `2D` | 70 |
@@ -570,6 +578,12 @@ as there unless shown; a function without a result returns nothing useful.
 | 77 | `49` | this |
 | 78 | `4A` | this |
 | 79 | `4B` | this |
+| 81 | do the event at a [piece of music's place](#music-by-hand), as a note-on: (music) | this |
+| 82 | the same for a note-off: (music) | this |
+| 83 | the same for a pitch bend: (music) | this |
+| 84 | a MIDI pan's degrees: (s8 pan), result s16 | 50 |
+| 85 | let the sustain pedal of the event's channel up: (music) | this |
+| 86 | set a piece of music's 16 channels to their beginning state: (music) | this |
 | 87 | start one grain of a block sound by itself: (bank, index, s16 grain); handle or 0 | 60 |
 | 88 | take a [transfer channel](#transfers-to-the-sound-chip): (); 0, 1 or -1 | this |
 | 89 | give a transfer channel up: (channel) | this |
@@ -585,6 +599,26 @@ as there unless shown; a function without a result returns nothing useful.
 | 102 | `51` | 20 |
 | 103 | `52` | 40 |
 | 104 | print each free piece of sound chip memory: address in both bases and size | this |
+
+### Music by hand
+
+Exports 81 to 83, 85 and 86 take the address of the state of a part of playing group music. That is the word
+at +0x28 of the part's [sequence block](40-banks.md) in the loaded bank, the one that says what kind of part
+it is. A single sequence has its state in the driver's own memory, whose address nobody is told, so it can
+not be used.
+
+While a part waits for its next event, it knows the status byte of the last event it did, and its place is
+at the first byte after the waiting time. The functions take that status' low half as the channel and read
+the data at the place, which is right only if the waiting event has no status byte of its own. Nothing moves
+on: the event is done once more when its time comes.
+
+| Ord. | Does | Data read |
+|---|---|---|
+| 81 | the note-on, by the rules of an event, but also on a muted channel | key, velocity |
+| 82 | the note-off, which the pedal can hold | key |
+| 83 | the pitch bend | low 7 bits, high 7 bits |
+| 85 | the pedal of that channel goes up: the notes held on it are let go, those of other channels stay | none |
+| 86 | all 16 channels: program 0, volume 127, pan and bend in the middle, pedals up. Notes that sound stay as they are | none |
 
 ## Errors
 
@@ -617,6 +651,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `1A` | no sound chip memory for a bank | bytes | 40 |
 | `1B` | the place a bank wants in sound chip memory is not free | bytes, address | 40 |
 | `1C` | music without a sequence | | 50 |
+| `1D` | no such song in the sequence | | 50 |
 | `20` | no sound chip memory | bytes | this |
 | `21` | list of free sound chip memory is full; the address is not told | | this |
 | `22` | allocation at an address goes past the free piece | | this |
@@ -669,6 +704,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `56` | no sound chip memory for reverb | | 20 |
 | `57` | reverb type larger than what was set aside | | 20 |
 | `58` | enough sound chip memory for reverb, but not in the right place | | this |
+| `59` | combined music without a sequence | | 50 |
 | `5A` | sequence a sound names is not loaded | its number | 40 |
 | `5B` | bank a sequence names is not loaded | its number | 40 |
 

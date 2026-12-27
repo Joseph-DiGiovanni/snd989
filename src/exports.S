@@ -53,10 +53,10 @@ exports:
         .word   snd_ramp_pan
         .word   snd_ramp_note
         .word   snd_ramp_bend
-        .word   nothing
-        .word   nothing                         /* 45 */
-        .word   nothing
-        .word   nothing
+        .word   snd_set_music_register
+        .word   snd_get_music_register          /* 45 */
+        .word   snd_set_level
+        .word   snd_get_level
         .word   snd_start_streaming
         .word   snd_play_stream
         .word   snd_pause_stream                /* 50 */
@@ -90,12 +90,12 @@ exports:
         .word   snd_spu_total_free
         .word   snd_spu_largest_free
         .word   nothing                         /* 80 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing                         /* 85 */
-        .word   nothing
+        .word   snd_music_note_on
+        .word   snd_music_note_off
+        .word   snd_music_bend
+        .word   snd_midi_pan
+        .word   snd_music_let_go                /* 85 */
+        .word   snd_music_reset_channels
         .word   snd_play_grain
         .word   snd_take_transfer_channel
         .word   snd_give_transfer_channel

@@ -301,6 +301,119 @@ replacement should let go of the voices of music that is unloaded; they go on wi
 A script can mute channels of its own part ("filter" below). A muted channel starts no notes. Everything else
 on the channel is handled, note offs included; notes already sounding are not cut.
 
+## Scripts
+
+A script is an event `F0 75 operations F7`. Its operations run in one go, in the tick of the event. It works
+on:
+
+- the 16 **registers** of the group;
+- the **level**, set by command 0x27;
+- 16 **macros** of the group: pieces of script stored for later;
+- 16 **filters** of the group: lists of channels with ranges;
+- the parts of the group, by number.
+
+"The group" is the one the running part belongs to. In a single sequence (kind 4) there is no group, and the
+operations on registers, macros and filters write over other data of the original *(read, not run)*. No script
+should be put there; a replacement should pass over it.
+
+An operation is one byte and its arguments. After each operation, if the next byte is 0xF7 the script is at
+its end and the delta time follows. The first operation is not checked for this, so `F0 75 F7` does not end
+there (0xF7 is an unknown operation of one byte) and must not be used; neither must an empty macro *(read, not
+run)*. A replacement should take 0xF7 as the end there too.
+
+### Conditions
+
+A test that holds changes nothing. A test that fails **skips the next operation**, which must be passed over
+with the right number of bytes. The state is one of *run*, *skip one* and *skip block*:
+
+| Operation met | in *run* | in *skip one* | in *skip block* |
+|---|---|---|---|
+| 0x04, begin block | nothing | go to *skip block* | nothing |
+| 0x05, end block | nothing | nothing, still *skip one* | go to *run* |
+| 0x0B, define macro | macro defined | macro defined, still *skip one* | macro defined |
+| unknown operation | nothing | nothing, still *skip one* | nothing |
+| any other | done | not done, go to *run* | not done |
+
+So `test op` does `op` if the test holds, and `test 04 op op ... 05` does the block if it holds. A failed test
+before another test skips that test, so two tests in a row are not an "and". Blocks do not nest: the first
+0x05 ends the skipping. Each script and each called macro begins in *run*, and a macro's state does not reach
+its caller.
+
+### Operations
+
+`r` is a register number, `n` a macro or filter number, `p` a part number (from 0), `v` a value. Numbers are
+not checked against their limits: a part, register, macro or filter that does not exist, or a macro never
+defined, makes the original read or write wrong memory and can crash it. A replacement should do nothing then.
+
+| Code | Arguments | Meaning |
+|---|---|---|
+| 0x00 | v | test: level > v |
+| 0x01 | v | test: level = **v + 1** (probably a fault; "level = v" was surely meant) |
+| 0x02 | v | test: level < v |
+| 0x03 | p | stop part p, as in "Stop"; for one that does not play see below. If p is the running part, the script ends and the part ends |
+| 0x04 | | begin block |
+| 0x05 | | end block |
+| 0x06 | r, v | test: register r < v |
+| 0x07 | r, v | test: register r > v |
+| 0x08 to 0x0A | | unknown operations: one byte, no effect |
+| 0x0B | n, operations, 0xF7 | define macro n as the operations up to its own 0xF7. They are not run now. The script goes on after that 0xF7 |
+| 0x0C | n | run macro n in the running part, then go on. If the macro ends the part, the rest of the script is dropped. Macros can call macros |
+| 0x0D | r | start the part whose number is register r **minus 1**, then end the running part and the script |
+| 0x0E | r | start the part whose number is register r minus 1, and go on |
+| 0x0F | n, s, then triples of channel, low, high, then 0xF7 | define filter n: source s and up to 16 triples, replacing what it was. The script goes on after that 0xF7 |
+| 0x10 | n | apply filter n to the running part |
+| 0x11 | p | start part p, then end the running part and the script |
+| 0x12 | p | start part p, and go on |
+| 0x13 | r, v | register r = v |
+| 0x14 | r | register r goes up by 1, not above 127 |
+| 0x15 | r | register r goes down by 1, not below 0 |
+| 0x16 | r, v | test: register r = v |
+| 0x17 to 0xFF | | unknown operations: one byte, no effect |
+
+Notes:
+
+- *Defect:* stopping a part (0x03) does not look whether the part plays. If it has ended or was stopped before, and the
+  part that started it has started others since, those are cut off from the group: they play on when the group is
+  stopped, and 0x18 then waits for them for ever. An example: start part 1, stop it, start part 2, stop part 1. A
+  replacement does nothing for a part that does not play.
+- *Starting* follows "Starting a part": a part that already plays is left alone and does not start again, so a
+  script can repeat `12 p` at every beat to make sure that p plays. The one exception is a part stopped by
+  0x03 earlier in the script, which does start again from its beginning.
+- `11 p` and `0D r` naming the running part itself do not restart it: it still counts as playing, so it is not
+  started, and then it ends.
+- `11 p` and `0D r` end the running part even if the new one could not start.
+- The new part has its first tick in the same tick, after the old one has been stopped: the old part's voices
+  go into release and the new part's first notes, if its first delta time is 0, are keyed on in the same tick.
+- 0x0D and 0x0E with a register of 0 start part 0, as with 1. The original has no check for it, and this
+  follows from how it chains loaded blocks; no script should depend on it.
+- *Applying filter n*: the tested value is the level if s is 0, and register s - 1 otherwise. For each triple
+  in order, the channel (0 to 15) is unmuted if `low <= value <= high` and muted if not. Channels not named
+  keep their state. The filter acts only when applied; a later change of the value does nothing until it is
+  applied again. For a channel named twice the last triple counts.
+- Register values are signed bytes; `v` arguments are 0 to 127 in valid data.
+- A macro or filter lives as long as the group plays. A part can use those another part defined.
+
+### Registers, macros and filters at the start
+
+Starting a group does **not** clear them. Each of the 4 groups the driver can play keeps what the last group in
+that place left; the first free place is taken, so usually the same one. After the driver is loaded they are 0.
+Music has to set its registers in part 0. A replacement should keep registers the same way, but must not run
+macros left by a group whose bank is gone.
+
+## The level and the registers from outside
+
+| Command | Arguments | Result | Effect |
+|---|---|---|---|
+| 0x26 | none | the level | |
+| 0x27 | level (s32) | none | sets the level: below 0 becomes 0, above 127 becomes 127. It is 0 when the driver starts and does not change when sounds start or stop |
+| 0x28 | handle, register | the register's value, a signed byte widened to 32 bits; 0 if the handle is not of a playing group | the register number is not checked: above 15 the result is meaningless |
+| 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. The register is not checked: above 15 (as unsigned) the write is done out of bounds. A replacement does nothing for it |
+
+A handle of another kind of sound gives no message, and neither does one that looks like a group's with a place above
+3. The same four functions are in the
+exported library ([10-module.md](10-module.md)). None of them does anything to the sound by itself: scripts
+see the new values when they next test them.
+
 ## Volume, pan and pitch while playing
 
 These are commands 0x1B, 0x20, 0x21 and the ramps of [30-sounds.md](30-sounds.md), and what they do to music.

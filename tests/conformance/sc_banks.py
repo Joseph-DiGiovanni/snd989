@@ -9,6 +9,7 @@ from harness import scenario
 
 # Sectors of a music bank and of a block bank.
 DISC = (126459, 123171)
+SEQUENCES_AT = 0x863C0       # where the third part of that music bank begins
 
 
 def waves(count, seed=0):
@@ -28,6 +29,11 @@ def effects(count=1, release=0, samples=None, **options):
 
 
 NOTES = mb.track((0, mb.note_on(0, 60, 100)), (0x1000, mb.note_on(0, 64, 100)), (0x1000, mb.end()))
+
+
+def song(release=0, **options):
+    """A music bank whose one group holds two notes for seconds."""
+    return mb.music_bank([mb.program([mb.tone(0, adsr2=0x1FC0 | release)])], [NOTES], samples=waves(1), id="SONG", **options)
 
 
 def patched(data, at, *words):
@@ -72,6 +78,18 @@ def load_block_bank(d):
 
 
 @scenario()
+def load_music_bank(d):
+    d.start()
+    bank = load(d, song())
+    state(d, "loaded")
+    d.check("group", play(d, bank))
+    d.ticks(240)
+    d.check("unload", d.cmd(6, bank))
+    d.ticks(4)
+    state(d, "unloaded")
+
+
+@scenario()
 def load_large_from_a_file(d):
     """More than one transfer of the main processor's memory (0x3FFF0 bytes)."""
     d.start()
@@ -89,6 +107,27 @@ def refused_containers(d):
     for kind in (0, 2, 4, 0xFFFFFFFF):
         d.check(f"kind {kind:#x}", d.bank(patched(good, 0, kind)), 0)
         d.check(f"kind {kind:#x}: last error", d.cmd(0x52), 0)
+    state(d, "after")
+
+
+@scenario()
+def container_kind_does_not_choose(d):
+    """The tag tells the banks apart, not the container's kind."""
+    d.start()
+    block = load(d, effects(kind=1))
+    music = load(d, song(kind=3))
+    d.check("block", play(d, block))
+    d.check("music", play(d, music))
+    d.ticks(4)
+
+
+@scenario()
+def part_count(d):
+    """Only a count of exactly 3 has sequences."""
+    d.start()
+    bank = load(d, patched(song(), 4, 2))
+    d.check("group without its sequences", play(d, bank))
+    d.cmd(6, bank)
     state(d, "after")
 
 
@@ -176,6 +215,18 @@ def little_iop_memory(d):
     d.ticks(2)
 
 
+@scenario()
+def shutdown_unloads(d):
+    d.start()
+    load(d, effects(2))
+    bank = load(d, song())
+    play(d, bank)
+    d.ticks(10)
+    d.cmd(1)
+    d.start()
+    state(d, "started again")
+
+
 # ---- unloading ----
 
 @scenario()
@@ -205,6 +256,31 @@ def unload_cuts_effects(d):
     d.ticks(10)
     d.cmd(0x15, hb)
     d.ticks(10)
+
+
+@scenario()
+def unload_releases_music(d):
+    """Music that came with its bank is cut."""
+    d.start()
+    bank = load(d, song(release=0x0C))
+    handle = play(d, bank)
+    d.ticks(20)
+    d.cmd(6, bank)
+    d.check("gone", d.cmd(0x19, handle))
+    d.ticks(20)
+
+
+# ---- links ----
+
+@scenario()
+def not_linked(d):
+    """Before command 8 a group has no music."""
+    d.start()
+    bank = load(d, song(), link=False)
+    d.check("before", play(d, bank), 0)
+    d.cmd(8)
+    d.check("after", play(d, bank) != 0, True)
+    d.ticks(4)
 
 
 def linked_banks():
@@ -254,6 +330,23 @@ def first_bank_of_a_name(d):
         d.ticks(2)
 
 
+@scenario()
+def link_keeps_music(d):
+    """Command 8 does not disturb what plays."""
+    d.start()
+    bank = load(d, song())
+    handle = play(d, bank)
+    d.ticks(5)
+    d.cmd(8)
+    other = load(d, effects())
+    d.ticks(5)
+    d.cmd(6, other)
+    d.cmd(8)
+    d.check("still plays", d.cmd(0x19, handle) == handle, True)
+    d.check("only once", play(d, bank), 0)
+    d.ticks(5)
+
+
 # ---- sequences of their own ----
 
 def held(id, key):
@@ -264,6 +357,49 @@ def sequences(d, block):
     """Command 0x05 needs a disc and 0x04 a file; this is one of a folder that lives as long as the call."""
     with files(sequences=mb.sequence_file(block)) as folder:
         return d.load(4, 0, name(folder, "sequences"))
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def separate_sequences(d):
+    """Two groups of two banks: one goes, the other plays on; another with its id takes its place at command 8."""
+    d.start()
+    banks = [load(d, mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1, n), id=id, records=[mb.music_record(sequence=id)]))
+             for n, id in enumerate(("AAAA", "BBBB"))]
+    d.check("without music", [play(d, b) for b in banks], [0, 0])
+    a, b = (sequences(d, held(id, key)) for id, key in (("AAAA", 60), ("BBBB", 64)))
+    d.check("music", [d.handle(a), d.handle(b)], ["#1", "#2"])
+    d.check("not linked", [play(d, x) for x in banks], [0, 0])
+    d.cmd(8)
+    sounds = [play(d, x) for x in banks]
+    d.check("started", [int(h != 0) for h in sounds], [1, 1])
+    d.ticks(5)
+    d.cmd(7, a)
+    d.check("one gone", [int(d.cmd(0x19, h) != 0) for h in sounds], [0, 1])
+    d.check("cannot start", play(d, banks[0]), 0)
+    d.ticks(5)
+    a = sequences(d, held("AAAA", 72))
+    d.cmd(8)
+    d.check("new music", play(d, banks[0]) != 0, True)
+    d.ticks(5)
+    d.check("the other still", d.cmd(0x19, sounds[1]) != 0, True)
+    d.check("voices", [d.voice(n) for n in d.playing()])
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def group_parts_by_record(d):
+    """Records of kind 4 play a part of a group; its number may be too high."""
+    d.start()
+    records = [mb.music_record(kind=4, index=i) for i in (0, 1, 2)]
+    bank = load(d, mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1), records=records))
+    music = sequences(d, mb.group([mb.sequence(mb.track((0, mb.note_on(0, key)), (0x4000, mb.end()))) for key in (50, 70)]))
+    d.cmd(8)
+    handles = [play(d, bank, i) for i in range(3)]
+    d.check("started", [int(h != 0) for h in handles], [1, 1, 0])
+    d.ticks(5)
+    d.check("voices", [d.voice(n) for n in d.playing()])
+    d.cmd(7, music)
+    d.ticks(3)
+    d.check("stopped", [d.cmd(0x19, h) for h in handles[:2]] + [d.playing()], [0, 0, []])
 
 
 @scenario(options=dict(root=tempfile.gettempdir()))
@@ -279,6 +415,23 @@ def single_sequence(d):
     d.cmd(7, music)
     d.check("stopped", d.cmd(0x19, h), 0)
     d.ticks(3)
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def shutdown_with_separate_sequences(d):
+    d.start()
+    bank = load(d, mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1), records=[mb.music_record()]))
+    sequences(d, held("TEST", 60))
+    sequences(d, held("TEST", 62))
+    sequences(d, mb.sequence(mb.track((0, mb.end())), id="ONE "))
+    d.cmd(8)
+    d.check("started", play(d, bank) != 0, True)
+    d.ticks(5)
+    d.cmd(1)
+    d.start()
+    state(d, "started again")
+    d.check("block bank", play(d, load(d, effects())) != 0, True)
+    d.ticks(5)
 
 
 # ---- files ----
@@ -309,6 +462,21 @@ def file_steps(d):
 
 
 @scenario(options=dict(root=tempfile.gettempdir()))
+def bank_files(d):
+    """0x02 on both services, at the beginning of a file and inside it."""
+    d.start()
+    with files(first=song(), second=bytes(301) + effects(2)) as folder:
+        music = d.load(2, 0, name(folder, "first"))
+        d.cmd(8)
+        d.check("music", (music != 0, play(d, music) != 0), (True, True))
+        block = d.cmd(2, 301, name(folder, "second"))
+        d.check("block", block != 0 and play(d, block, 1) != 0, True)
+        d.check("steps", file_steps(d))
+        state(d, "loaded")
+        d.ticks(10)
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
 def no_such_file(d):
     """0x02 says so in 0x52, 0x04 leaves there what was before."""
     d.start()
@@ -321,6 +489,25 @@ def no_such_file(d):
         d.check("not a bank: last error", d.cmd(0x52), 0)
         d.check("steps", [s[0] for s in file_steps(d)][-3:], [1, 2, 0])
     state(d, "after")
+
+
+@scenario(options=dict(root=tempfile.gettempdir()))
+def files_that_end_too_soon(d):
+    """In the container, in each part, in the header of the sequences and in the sequences."""
+    d.start()
+    data = song()
+    body, samples, music = struct.unpack_from("<I", data, 8)[0], struct.unpack_from("<I", data, 16)[0], struct.unpack_from("<I", data, 24)[0]
+    for size in (0, 31, body, body + 40, samples, samples + 100, music, music + 15, music + 16, len(data) - 1):
+        with files(short=data[:size]) as folder:
+            d.check(f"{size}", d.load(2, 0, name(folder, "short")), 0)
+            d.check(f"{size}: last error", d.cmd(0x52), 0x101)
+            d.check(f"{size}: free", d.cmd(0x4A))
+    with files(short=data[:-1]) as folder:
+        for offset in (music, len(data) - 10, len(data)):
+            d.check(f"sequences at {offset}", d.load(4, offset, name(folder, "short")), 0)
+            d.check(f"sequences at {offset}: last error", d.cmd(0x52), 0x101)
+    d.check("a good one", play(d, load(d, song())) != 0, True)
+    d.ticks(4)
 
 
 @scenario(iso=True)
@@ -393,6 +580,34 @@ def no_memory_for_sequences(d):
     d.check("free again", still_free(d, 0x1000), True)
 
 
+@scenario()
+def little_iop_memory_for_music(d):
+    """The samples' buffer is given back before the sequences need the memory."""
+    d.start()
+    data = mb.music_bank([mb.program([mb.tone(0)])], [NOTES + bytes(0x800)], samples=[noise(0x4000)], id="SONG")
+    leave(d, 0x1000)
+    bank = load(d, data)
+    d.check("group", play(d, bank) != 0, True)
+    d.ticks(4)
+
+
+# ---- the disc ----
+
+@scenario(iso=True)
+def disc_reads_of_a_music_bank(d):
+    """Which sectors are read, in how many reads, for a bank in three parts."""
+    d.start()
+    music, _ = DISC
+    bank = d.load(3, music, 0)
+    d.cmd(8)
+    state(d, "loaded")
+    d.check("group", play(d, bank))
+    d.ticks(480)
+    d.cmd(6, bank)
+    d.ticks(10)
+    state(d, "unloaded")
+
+
 @scenario(iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
@@ -415,6 +630,26 @@ def disc_byte_offsets(d):
         d.ticks(4)
     d.check("somewhere else", d.load(3, music, 4))
     d.check("last error", d.cmd(0x52))
+
+
+@scenario(iso=True)
+def disc_sequence_file(d):
+    """Sequences alone: useless before their bank is there; the sector in the buffer is not read twice."""
+    d.start()
+    music, _ = DISC
+    early = d.load(5, music, SEQUENCES_AT)
+    d.check("early", early != 0)
+    d.cmd(7, early)
+    bank = d.load(3, music, 0)
+    d.check("bank", bank != 0)
+    late = d.load(5, music, SEQUENCES_AT)
+    again = d.load(5, music, SEQUENCES_AT)
+    d.check("late", late != 0 and again != 0 and late != again)
+    d.cmd(7, again)
+    d.cmd(7, late)
+    d.cmd(8)
+    d.check("group", play(d, bank))
+    d.ticks(100)
 
 
 @scenario(iso=True)

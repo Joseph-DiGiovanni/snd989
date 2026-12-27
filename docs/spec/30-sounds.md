@@ -14,6 +14,8 @@ a type does while it plays is on its own page. Command numbers are those of the 
 |---|---|---|---|---|
 | 0 | tone sound: tones of an instrument | 0x11, record kinds 1 to 3 | 48 | here, [voices](20-voices.md) |
 | 1 | one MIDI sequence | 0x11, record kind 4 | 32 | [50-midi.md](50-midi.md) |
+| 2 | group music: sequences switched by registers | 0x11, record kind 5 | 4 | [50-midi.md](50-midi.md) |
+| 3 | sequence of a group, without a handle | type 2 | in the music data | [50-midi.md](50-midi.md) |
 | 4 | stream from the disc | 0x2C | set by 0x2A | [70-streams.md](70-streams.md) |
 | 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
 

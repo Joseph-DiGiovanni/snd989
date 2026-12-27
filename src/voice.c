@@ -598,6 +598,13 @@ void voices_continue(const struct sound *owner)
         }
 }
 
+void voices_disown(const struct sound *owner)
+{
+    for (struct voice *v = voices; v < voices + VOICES; v++)
+        if (v->owner == owner)
+            v->owner = NULL;
+}
+
 static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }
 
 void voices_write_channel_volumes(u32 channels)

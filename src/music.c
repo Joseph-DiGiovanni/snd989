@@ -1,23 +1,25 @@
 /* SPDX-License-Identifier: MIT
  *
- * Music: sequences of MIDI events. */
+ * Music: sequences of MIDI events, alone or as the parts of a group. */
 #include "music.h"
 
 #include "error.h"
 #include "iop.h"
 #include "tick.h"
 
-enum { SEQUENCES = 32 };
+enum { SEQUENCES = 32, GROUPS = 4 };
 enum { NOT_BEGUN = -1 };
 enum { HUNDREDTHS = 100, PAN_CENTER = 64 };
 
 static struct sequence sequences[SEQUENCES];
+static struct group groups[GROUPS];
 
 static struct sequence *sequence_of(struct sound *s) { return (struct sequence *)s; }
 
 void music_reset(void)
 {
     sound_pool_set(SOUND_SEQUENCE, sequences, SEQUENCES, sizeof sequences[0]);
+    sound_pool_set(SOUND_GROUP, groups, GROUPS, sizeof groups[0]);
 }
 
 /* Starting */
@@ -33,7 +35,7 @@ static void set_common(struct sound *s, const struct music_record *record, s32 v
 
 static void reset_channels(struct sequence *q)
 {
-    q->sustained = 0;
+    q->sustained = q->muted = 0;
     memset(q->bends, 0, sizeof q->bends);
     memset(q->programs, 0, sizeof q->programs);
     memset(q->volumes, FULL_VOLUME, sizeof q->volumes);
@@ -65,17 +67,80 @@ u32 sequence_play(const struct music_record *record, s32 volume, s32 pan, s16 mo
         report_error(ERR_SEQUENCE_NO_MUSIC);
         return 0;
     }
-    if (music->tag != TAG_SEQUENCE || !block->bank)
+    if (music->tag == TAG_GROUP) {
+        if (record->part < 0 || record->part >= music->part_count) {
+            report_error(ERR_SEQUENCE_NO_PART);
+            return 0;
+        }
+        block = ((const struct group_block *)music)->parts[record->part];
+    }
+    if (!block->bank)
         return 0;
     q = sequence_of(sound_take_place(SOUND_SEQUENCE));
     if (!q)
         return SND_NO_HANDLE;       /* what the original gives, and no handle at all */
     set_common(&q->sound, record, volume, pan, modifier);
     q->sound.ramp_base = record->volume;
+    q->group = NULL;
     reset_sequence(q, block, record->repeats);
     sound_new_handle(&q->sound);
     sound_enter(&q->sound);
     return q->sound.handle;
+}
+
+bool part_plays(const struct sequence_block *part) { return sound_plays(&part->part.sound); }
+
+void part_start(struct group *g, s32 number, const struct sound *from)
+{
+    struct sequence_block *block;
+    struct sequence *q;
+
+    if (number < 0 || number >= g->block->head.part_count)
+        return;
+    block = g->block->parts[number];
+    if (part_plays(block) || !block->bank)
+        return;
+    q = &block->part;
+    memset(&q->sound, 0, sizeof q->sound);
+    q->sound.type = SOUND_PART;
+    q->sound.handle = SND_HANDLE_PLAYING;
+    q->sound.record = g->sound.record;
+    q->sound.channel = from->channel;
+    q->sound.volume = from->volume;
+    q->sound.pan = from->pan;
+    q->sound.modifier = from->modifier;
+    q->sound.paused = from->paused;
+    q->group = g;
+    block->events[0] = 0;       /* a part begins at once, whatever its first time is */
+    reset_sequence(q, block, 0);
+    sound_enter(&q->sound);
+    sound_add_follower(&g->sound, &q->sound);
+}
+
+u32 group_play(const struct music_record *record, s32 volume, s32 pan, s16 modifier)
+{
+    struct group_block *block = record->music;
+    struct group *g;
+
+    if (!block) {
+        report_error(ERR_GROUP_NO_MUSIC);
+        return 0;
+    }
+    for (g = groups; g < groups + GROUPS; g++)
+        if (sound_plays(&g->sound) && g->block == block)
+            return 0;
+    g = group_of(sound_take_place(SOUND_GROUP));
+    if (!g)
+        return 0;
+    set_common(&g->sound, record, volume, pan, modifier);
+    /* ramp_base stays 0, as the original leaves it: each volume ramp of a group ends in silence. */
+    g->block = block;
+    memset(g->macros, 0, sizeof g->macros);
+    memset(g->filters, 0, sizeof g->filters);
+    sound_new_handle(&g->sound);
+    part_start(g, 0, &g->sound);
+    sound_enter(&g->sound);
+    return g->sound.handle;
 }
 
 /* Notes */
@@ -234,8 +299,12 @@ static enum event_result meta_event(struct sequence *q)
 
 static enum event_result system_event(struct sequence *q)
 {
-    enum { END = 0xF7 };
+    enum { SCRIPT = 0x75, END = 0xF7 };
 
+    if (*q->position == SCRIPT) {
+        q->position++;
+        return script_run(q, &q->position);
+    }
     while (*q->position++ != END)
         ;
     return EVENT_DONE;
@@ -260,7 +329,7 @@ static enum event_result event(struct sequence *q)
     case 0x9:
         if (!p[1])
             note_off(q, channel, p[0]);
-        else
+        else if (!(q->muted >> channel & 1))
             note_on(q, channel, p[0], p[1]);
         q->position += 2;
         break;
@@ -319,11 +388,16 @@ static void wait_for_next(struct sequence *q)
     q->carry = ticks ? time - q->pulses_per_tick * ticks : time;
 }
 
+static bool is_silent(const struct sequence *q)
+{
+    return q->group && (q->block->handle >> HANDLE_TYPE_SHIFT & HANDLE_TYPE_MASK) != SOUND_PART;
+}
+
 static bool step_sequence(struct sound *s)
 {
     struct sequence *q = sequence_of(s);
 
-    if (s->paused)
+    if (s->paused || is_silent(q))
         return false;
     if (q->countdown == NOT_BEGUN) {
         if (set_tempo(q, q->tempo) == EVENT_ENDS_SEQUENCE)
@@ -361,7 +435,7 @@ static void stop_sequence(struct sound *s, bool silence)
     sound_end(s);
 }
 
-static void set_sequence_volume_pan(struct sound *s, s32 volume, s32 pan)
+static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
     const struct music_record *record = s->record;
 
@@ -370,6 +444,11 @@ static void set_sequence_volume_pan(struct sound *s, s32 volume, s32 pan)
         s->pan = record->pan;
     else if (pan != SND_PAN_KEEP)
         s->pan = pan;
+}
+
+static void set_sequence_volume_pan(struct sound *s, s32 volume, s32 pan)
+{
+    set_volume_pan(s, volume, pan);
     voices_lock();
     FOR_EACH_VOICE_OF (sequence_of(s), v) {
         set_level(sequence_of(s), v);
@@ -392,3 +471,104 @@ static void set_sequence_modifier(struct sound *s, s16 modifier)
 const struct sound_class sequence_class = {
     .step = step_sequence, .stop = stop_sequence, .pause = sound_pause_voices, .resume = sound_resume_voices,
     .set_volume_pan = set_sequence_volume_pan, .set_modifier = set_sequence_modifier};
+
+/* Groups have no voices. What is done to one is done to its parts, which are its followers. */
+
+static bool step_group(struct sound *s) { return !s->follower; }
+
+static void stop_group(struct sound *s, bool silence)
+{
+    (void)silence;
+    sound_end(s);
+}
+
+static void pause_group(struct sound *s) { s->paused = true; }
+static void resume_group(struct sound *s) { s->paused = false; }
+
+static void set_group_volume_pan(struct sound *s, s32 volume, s32 pan)
+{
+    set_volume_pan(s, volume, pan);
+    for (struct sound *part = s->follower; part; part = part->follower)
+        set_sequence_volume_pan(part, volume, pan);
+}
+
+static void set_group_modifier(struct sound *s, s16 modifier)
+{
+    s->modifier = modifier;
+    for (struct sound *part = s->follower; part; part = part->follower)
+        set_sequence_modifier(part, modifier);
+}
+
+const struct sound_class group_class = {
+    .step = step_group, .stop = stop_group, .pause = pause_group, .resume = resume_group,
+    .set_volume_pan = set_group_volume_pan, .set_modifier = set_group_modifier};
+
+static struct sequence_block *block_of_part(void *handle_word)
+{
+    return (struct sequence_block *)((u8 *)handle_word - offsetof(struct sequence_block, handle));
+}
+
+static u32 last_channel(const struct sequence *q) { return q->status & 15; }
+
+/* NULL if the music is gone or the driver was shut down while the call waited for the voice lock. */
+static struct sequence *begin_change_of_part(void *part, enum voice_call *call)
+{
+    struct sequence_block *block = block_of_part(part);
+
+    tick_hold();
+    *call = voices_wait_for_lock();
+    if (*call == CALL_REFUSED || (*call == CALL_HAS_WAITED && !music_is_loaded(&block->head)))
+        return NULL;
+    return &block->part;
+}
+
+static void end_change_of_part(enum voice_call call)
+{
+    voices_end_call(call);
+    tick_release();
+}
+
+void snd_music_note_on(void *part)
+{
+    enum voice_call call;
+    struct sequence *q = begin_change_of_part(part, &call);
+
+    if (q)
+        note_on(q, last_channel(q), q->position[0], q->position[1]);
+    end_change_of_part(call);
+}
+
+void snd_music_note_off(void *part)
+{
+    enum voice_call call;
+    struct sequence *q = begin_change_of_part(part, &call);
+
+    if (q)
+        note_off(q, last_channel(q), q->position[0]);
+    end_change_of_part(call);
+}
+
+void snd_music_bend(void *part)
+{
+    enum voice_call call;
+    struct sequence *q = begin_change_of_part(part, &call);
+
+    if (q)
+        set_bend(q, last_channel(q), q->position[0] | q->position[1] << 7);
+    end_change_of_part(call);
+}
+
+void snd_music_let_go(void *part)
+{
+    enum voice_call call;
+    struct sequence *q = begin_change_of_part(part, &call);
+
+    if (q) {
+        u32 channel = 1u << last_channel(q);
+        q->sustained &= ~channel;
+        let_go_of_held(q, channel);
+    }
+    end_change_of_part(call);
+}
+
+void snd_music_reset_channels(void *part) { reset_channels(&block_of_part(part)->part); }

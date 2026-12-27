@@ -12,7 +12,7 @@
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
     [SOUND_TONE] = &tone_class,
-    [SOUND_SEQUENCE] = &sequence_class,
+    [SOUND_SEQUENCE] = &sequence_class, [SOUND_GROUP] = &group_class, [SOUND_PART] = &sequence_class,
     [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
@@ -162,9 +162,9 @@ void sounds_tick(void)
         bool ended = class_of(s)->step && class_of(s)->step(s);
         if (!ended && !s->paused && sound_plays(s))
             ended = ramps_step(s);
-        /* What a sound has started goes on without it. */
+        /* What a sound has started goes on without it, but a group's parts can not do without the group. */
         if (ended)
-            sound_stop(s, false, false);
+            sound_stop(s, false, s->type == SOUND_GROUP);
     }
     sound_walk_end(&walk);
 }

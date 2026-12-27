@@ -164,6 +164,25 @@ def shutdown(d):
 
 
 @scenario()
+def shutdown_and_startup(d):
+    d.start()
+    d.cmd(0x47, 0x1000)
+    d.cmd(9, 2, 0x111)
+    d.cmd(0x0B, 1)
+    d.cmd(0x27, 55)
+    d.ticks(30)
+    ticks = d.cmd(0x41)
+    d.check("shutdown by export", export(d, 5))
+    d.check("ticks stand still", d.cmd(0x41) == ticks)
+    d.start()
+    d.check("again", (export(d, 6), d.cmd(0x0A, 2), d.cmd(0x0C)))
+    d.check("global register kept", d.cmd(0x26))
+    d.check("ticks go on", 0 <= d.cmd(0x41) - ticks <= 1)
+    memory(d, "all sound memory free")
+    d.ticks(5)
+
+
+@scenario()
 def shutdown_with_reverb(d):
     d.start()
     d.cmd(0x0E, 3, 2)
@@ -512,6 +531,54 @@ def reverb_memory_in_the_wrong_place(d):
     d.cmd(0x51, 2, 4)
     errors(d, "enough, but not in one place")
     memory(d, "nothing taken")
+
+
+# ---- exports ----
+
+@scenario()
+def exports_do_what_the_commands_do(d):
+    d.start()
+    catch_errors(d)
+    d.check("volume", (export(d, 16, 2, 300), d.cmd(0x0A, 2), export(d, 17, 2))[1:])
+    export(d, 18, 2)
+    d.check("mode", (d.cmd(0x0C), export(d, 19)))
+    export(d, 46, 200)
+    d.check("global register", (d.cmd(0x26), export(d, 47)))
+    export(d, 20, 1, 1)
+    d.check("reserved voices", [d.cmd(0x44, c, 1) for c in (0, 1, 2)])
+    export(d, 96, 0, 10, 11)
+    d.check("range", [d.cmd(0x44, 0, 1) for _ in range(3)])
+    d.check("voice by export", export(d, 72, 3, 1))
+    d.check("states", [export(d, 69, v) != 0 for v in (0, 10, 11, 12, 24, 47)])
+    export(d, 73, 10)
+    d.check("given back", export(d, 69, 10))
+    d.check("lock", (export(d, 71, 0), d.cmd(0x43), export(d, 71, 0)))
+    export(d, 74)
+    d.check("free", d.cmd(0x43))
+    d.cmd(0x46)
+    export(d, 21, 2, 3)
+    export(d, 22, 2, 0x1000, 0x1100)
+    d.ticks(12)
+    export(d, 23, 2, 0, 4, 3)
+    d.ticks(6)
+    export(d, 101, 2, 4, 0x800, 1, 2)
+    d.ticks(12)
+    export(d, 102, 1, 2)
+    memory(d, "sound memory")
+    d.check("ticks", export(d, 70) == d.cmd(0x41))
+    errors(d, "errors")
+
+
+@scenario()
+def exports_for_sounds_that_are_not_there(d):
+    d.start()
+    for ordinal in (25, 34, 35, 37, 39, 45, 53, 58, 59, 60, 99):
+        d.check(f"{ordinal}", signed(export(d, ordinal, 0, 0)))
+    for ordinal in (27, 28, 29, 32, 33, 36, 38, 50, 52, 54, 55):
+        export(d, ordinal, 0, 0, 0)
+    for ordinal in (1, 2, 3, 31, 51):
+        export(d, ordinal)
+    d.check("playing", signed(export(d, 25, -1)))
 
 
 @scenario()

@@ -63,6 +63,10 @@ def sequences_bank(*volumes, events=LONG, repeats=0):
                          music=mb.sequence(events, "SEQB", mb._id("SEQ")), id="SEQB")
 
 
+def group_bank(*tracks, id="GRP"):
+    return mb.music_bank([mb.program([tone()])], list(tracks), id=id)
+
+
 # ---- helpers ----
 
 def start(d, bank, index=0, volume=FULL, pan=-1, pitch=0, bend=0):
@@ -92,6 +96,19 @@ def follow(d, name, ticks):
 
 def busy(d, name, *handles, expected=None):
     d.check(name, [int(d.cmd(0x19, h) == h) for h in handles], expected)
+
+
+# ---- handles ----
+
+@scenario()
+def handle_layout(d):
+    d.start()
+    block = d.bank(block_bank([[play()]]))
+    tunes = d.bank(sequences_bank(127))
+    groups = d.bank(group_bank(LONG, id="GRP2"))
+    d.check("block sounds", [start(d, block) & 0xFFFFFFFF for _ in range(3)], [0x85000002, 0x85010002, 0x85020002])
+    d.check("sequences", [start(d, tunes) & 0xFFFFFFFF for _ in range(2)], [0x81000002, 0x81010002])
+    d.check("group", start(d, groups) & 0xFFFFFFFF, 0x82000002)
 
 
 @scenario()
@@ -169,6 +186,22 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
     d.check("errors", len(d.sim.trace("callback")), 0)
     d.cmd(0x24, 0x82040001, 1, 1, 0)
     d.check("a ramp", len(d.sim.trace("callback")), 0)
+
+
+# ---- starting ----
+
+@scenario()
+def starts_that_fail(d):
+    d.start()
+    catch_errors(d)
+    d.check("no bank", [start(d, 0), start(d, -1)], [0, 0])
+    bank = d.bank(block_bank([[play()]], [[]], [[pause()]]))
+    d.check("index and contents", [start(d, bank, i) for i in (-1, 1, 2, 3, 1000)], [0, 0, 0, 0, 0])
+    music = d.bank(mb.music_bank([], records=[mb.music_record(4, "NONE"), mb.music_record(5, "NONE"), mb.tone_record(kind=13)]))
+    d.check("music", [start(d, music, i) for i in (0, 1, 3, -1)], [0, 0, 0, 0])
+    d.check("errors", [r.a0 for r in d.sim.trace("callback") if r.a0 != 90], [28, 89])
+    d.ticks(2)
+    d.check("voices", d.playing(), [])
 
 
 @scenario()
@@ -259,6 +292,17 @@ def sequence_33_gives_minus_one(d):
 
 
 @scenario()
+def four_groups(d):
+    d.start()
+    banks = [d.bank(group_bank(LONG, id=f"GR{i}")) for i in range(5)]
+    first = start(d, banks[0])
+    d.check("the same group again", start(d, banks[0]), 0)
+    d.check("others", [int(start(d, b) != 0) for b in banks[1:]], [1, 1, 1, 0])
+    d.cmd(0x15, first)
+    d.check("after one is stopped", int(start(d, banks[4]) != 0), 1)
+
+
+@scenario()
 def single_block_sound(d):
     d.start()
     bank = d.bank(block_bank([[play(release=0x1FD0)], 127, 0, 0, LOOPS | SINGLE], [[play()]]))
@@ -346,6 +390,20 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
+@scenario()
+def questions_about_a_bank(d):
+    d.start()
+    block = d.bank(block_bank([[play()], 127, 0, 0, 0], [[play()]], [[], 127, 0, 0, 5]))
+    d.check("block: loops", [d.cmd(0x1A, block, i) for i in range(3)], [0, 1, 1])
+    d.check("block: note", [d.cmd(0x1C, block, i) for i in (0, -1, 500)], [7680] * 3)
+    records = [mb.tone_record(0, 64, 5, kind=1), mb.tone_record(0, 1, 127, kind=2), mb.tone_record(0, 127, 1, kind=3),
+               mb.music_record(4, "NONE"), mb.music_record(4, "NONE", repeat=1), mb.music_record(5, "NONE")]
+    music = d.bank(mb.music_bank([mb.program([tone()])], records=records))
+    d.check("music: loops", [d.cmd(0x1A, music, i) for i in range(-1, 7)], [0, 0, 0, 1, 1, 0, 1, 0])
+    d.check("music: note", [d.cmd(0x1C, music, i) for i in range(-1, 7)], [0, 8197, 255, 16257, 0, 0, 0, 0])
+    d.check("no bank", [d.cmd(0x1A, 0, 0), d.cmd(0x1C, 0, 0)], [0, 0])
+
+
 # ---- names ----
 
 def named(d):
@@ -367,6 +425,26 @@ def set_volume_and_pan(d):
                         (300, 1000), (300, -90), (1, 45)):
         d.cmd(0x1B, h, volume, pan)
         d.check(f"{volume}, {pan}", registers(d))
+
+
+@scenario()
+def set_volume_of_music(d):
+    d.start()
+    one = start(d, d.bank(sequences_bank(80)))
+    two = start(d, d.bank(group_bank(LONG, id="GRP2")))
+    d.ticks(2)
+    for volume, pan in ((512, 90), (-100, -2), (-300, -1), (KEEP, 200), (4000, -2), (0, 0)):
+        d.cmd(0x1B, one, volume, pan)
+        d.cmd(0x1B, two, volume, pan)
+        d.check(f"{volume}, {pan}", registers(d))
+    for pitch in (128, -1000):
+        d.cmd(0x20, one, pitch)
+        d.cmd(0x20, two, pitch)
+        d.check(f"pitch {pitch}", registers(d))
+    for h in (one, two):
+        d.cmd(0x1E, h, 9000)
+        d.cmd(0x1F, h, 9000)
+    d.check("no note or bend", [registers(d), d.cmd(0x1D, one), d.cmd(0x1D, two)])
 
 
 @scenario()
@@ -543,6 +621,25 @@ def sequence_volume_ramps(d):
             follow(d, f"sound {index}, {first} to {goal} in {ticks}", 130)
             busy(d, "playing", h, expected=[int(goal != STOP)])
             d.cmd(0x18)
+
+
+@scenario()
+def group_volume_ramps_go_to_silence(d):
+    d.start()
+    bank = d.bank(group_bank(LONG))
+    h = start(d, bank)
+    d.ticks(2)
+    d.cmd(0x22, h, 900, 40, 2)
+    follow(d, "to 900", 60)
+    d.check("silent", [r[1:3] for r in registers(d)], [(0, 0)])
+    busy(d, "playing", h, expected=[1])
+    d.cmd(0x1B, h, FULL, -2)
+    d.check("set again", registers(d))
+    d.cmd(0x22, h, STOP, 0, 2)
+    busy(d, "stopped at once", h, expected=[0])
+    d.ticks(2)
+    d.check("voices", d.playing(), [])
+    d.check("starts again", int(start(d, bank) != 0), 1)
 
 
 @scenario()
@@ -833,6 +930,22 @@ def stop_releases(d):
 
 
 @scenario()
+def stop_music(d):
+    d.start()
+    bank = d.bank(group_bank(LONG))
+    one = start(d, bank)
+    d.ticks(3)
+    d.cmd(0x15, one)
+    busy(d, "stopped", one, expected=[0])
+    d.ticks(2)
+    d.check("voices", d.playing(), [])
+    two = start(d, bank)
+    d.check("again", two & 0xFFFFFFFF, 0x82000003)
+    d.ticks(3)
+    d.check("voices again", registers(d))
+
+
+@scenario()
 def one_shot_music(d):
     d.start()
     bank = d.bank(sequences_bank(127, events=NOTE, repeats=2))
@@ -933,6 +1046,30 @@ def disc_effects(d):
         if index % 50 == 49:
             d.cmd(0x18)
             d.check("nothing left", d.cmd(0x19, h), 0)
+
+
+@scenario(iso=True)
+def disc_music(d):
+    d.start()
+    bank = d.load(3, SECTORS[1], 0)
+    d.cmd(8)
+    h = start(d, bank)
+    d.ticks(400)
+    d.cmd(0x13, h)
+    d.ticks(50)
+    d.cmd(0x14, h)
+    d.ticks(100)
+    d.cmd(0x1B, h, 500, 40)
+    d.ticks(50)
+    d.cmd(0x22, h, 300, 100, 2)
+    d.ticks(120)
+    d.check("silent", {r[1:3] for r in registers(d)} <= {(0, 0)}, True)
+    d.cmd(0x1B, h, FULL, 0)
+    d.ticks(50)
+    d.cmd(0x15, h)
+    d.ticks(5)
+    d.check("again", d.handle(start(d, bank)))
+    d.ticks(100)
 
 
 @scenario(iso=True)

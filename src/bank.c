@@ -102,10 +102,18 @@ static void sequence_block_prepare(struct sequence_block *q)
 
 void music_prepare(struct music_block *music)
 {
-    if (music->tag == TAG_SEQUENCE)
+    struct group_block *g = (struct group_block *)music;
+
+    if (music->tag != TAG_GROUP) {
         sequence_block_prepare((struct sequence_block *)music);
-    else
-        LIST_APPEND(first_music, music);
+        return;
+    }
+    LIST_APPEND(first_music, music);
+    for (s32 i = 0; i < music->part_count; i++) {
+        RELOCATE(g->parts[i], g);
+        g->parts[i]->part.sound.handle = 0;     /* only parts have room for it */
+        sequence_block_prepare(g->parts[i]);
+    }
 }
 
 /* Links. A record may be one of another bank, which it finds by an id or a number. The file's own values stay
@@ -189,18 +197,46 @@ static struct bank *bank_of_handle(s32 handle)
     return handle == -1 ? &first_block_bank->head : (struct bank *)handle;
 }
 
+static void remove_sequence_block(struct sequence_block *q)
+{
+    LIST_REMOVE(first_music, &q->head);
+    voices_disown(&q->part.sound);
+}
+
+/* Whether a block is this music, or a part of it */
+static bool belongs_to(const struct music_block *block, const struct music_block *music)
+{
+    const struct group_block *g = (const struct group_block *)music;
+
+    if (block == music)
+        return true;
+    if (music->tag == TAG_GROUP)
+        for (s32 i = 0; i < music->part_count; i++)
+            if (block == &g->parts[i]->head)
+                return true;
+    return false;
+}
+
 static void unload_music(struct music_block *music)
 {
+    struct group_block *g = (struct group_block *)music;
+
     tick_hold();
     for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
         for (s32 i = 0; i < bank->sound_count; i++) {
             struct music_record *r = &bank->sounds[i];
-            if (is_music(r) && r->music == music) {
+            if (is_music(r) && r->music && belongs_to(r->music, music)) {
                 sounds_stop_of_record(r, false);
                 r->music = NULL;
             }
         }
-    LIST_REMOVE(first_music, music);
+    if (music->tag == TAG_GROUP) {
+        LIST_REMOVE(first_music, music);
+        for (s32 i = 0; i < music->part_count; i++)
+            remove_sequence_block(g->parts[i]);
+    } else {
+        remove_sequence_block((struct sequence_block *)music);
+    }
     tick_release();
     memory_free(music);
 }
@@ -217,7 +253,7 @@ static bool music_plays(const struct music_block *music)
 {
     for (const struct music_bank *bank = first_music_bank; bank; bank = bank->next)
         for (const struct music_record *r = bank->sounds; r < bank->sounds + bank->sound_count; r++)
-            if (is_music(r) && r->music && r->music == music && any_sound_plays_of(r, r + 1))
+            if (is_music(r) && r->music && belongs_to(r->music, music) && any_sound_plays_of(r, r + 1))
                 return true;
     return false;
 }
@@ -392,6 +428,8 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
         return tone_sound_play(r->program_bank.bank, r, volume, pan, modifier, bend);
     case RECORD_SEQUENCE:
         return sequence_play(r, volume, pan, modifier);
+    case RECORD_GROUP:
+        return group_play(r, volume, pan, modifier);
     default:
         return 0;
     }

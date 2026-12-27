@@ -8,8 +8,8 @@ import harness
 import makebank as mb
 import sc_streams as streams
 from harness import scenario
-from sc_banks import name
-from sc_midi import bank
+from sc_banks import files, held, name
+from sc_midi import bank, end, event, key_ons, on
 from sc_reverb import mark, on as switched_on, what
 
 
@@ -72,6 +72,26 @@ def unloading_leaves_the_result_of_the_last_command(d):
 
 
 @scenario()
+def unloading_cuts_music(d):
+    """The sounds are silenced before their sequences go, and the memory is all given back."""
+    d.start()
+    free = d.sim.call("sysmem", 8), d.cmd(0x4A)
+    for kind in (5, 4):
+        for paused in (False, True):
+            at = d.bank(bank([on() + end()], kind=kind))
+            h = d.cmd(0x11, at, 0, 0x400, 0, 0, 0)
+            d.ticks(4)
+            if paused:
+                d.cmd(0x13, h)
+            d.check("plays", len(d.playing()), 1)
+            d.cmd(6, at)
+            d.check("silent", [d.voice(v)["volume_left"] for v in d.playing()], [0])
+            d.check("over", d.cmd(0x19, h), 0)
+            d.ticks(3)
+            d.check("memory", (d.sim.call("sysmem", 8), d.cmd(0x4A)) == free, True)
+
+
+@scenario()
 def slides_of_both_sides(d):
     """0x10 with both sides takes the number of a core for a mask: core 1 slides core 0, and core 0 none."""
     d.start()
@@ -89,6 +109,25 @@ def slides_of_both_sides(d):
         d.cmd(0x10, 2, 1000, 10, side)
         d.ticks(12)
         d.check(f"side {side} of core 1", [v for n, v in what(d, since) if n == f"{name}[1]"][-1], 1000)
+
+
+@scenario()
+def events_that_are_not_known(d):
+    """Only the status is passed over. What follows it is read as the next delta time, and the music goes on."""
+    d.start()
+    catch_errors(d)
+    for name, data, ticks in (("A0", [0xA0, 60, 1], [1, 16]), ("F1", [0xF1, 1], [1, 6]), ("FE", [0xFE], [1, 6]),
+                              ("text", [0xFF, 1, 1, 65], None), ("key", [0xFF, 0x59, 2, 0, 0], None),
+                              ("exclusive", [0xF0, 1, 2, 3, 0xF7], [1, 6]), ("empty exclusive", [0xF0, 0xF7], [1, 6])):
+        at = d.bank(bank([on() + event(12, *data) + on(12, 61) + end()]))
+        d.since = d.sim.tick
+        h = d.cmd(0x11, at, 0, 0x400, 0, 0, 0)
+        d.ticks(60)
+        d.check(name, [t for t, _ in key_ons(d)], ticks)
+        d.check("plays", d.cmd(0x19, h) != 0, True)
+        d.cmd(6, at)
+        d.ticks(3)
+    errors(d, "no errors")
 
 
 @scenario()
@@ -111,6 +150,38 @@ def sound_memory_by_the_library(d):
     d.check("free", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x200, 0x200000 - 0x8100))
     export(d, 77, first, 0x100)
     d.check("free after", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x100, 0x200000 - 0x8100))
+
+
+def by_name(d, folder, title):
+    text = name(folder, title)
+    at = d.sim.alloc(len(text))
+    d.sim.write(at, text)
+    return at
+
+
+@scenario()
+def banks_by_the_library(d):
+    """Exports 9, 11, 12, 14, 15 and 103 do what the commands do."""
+    d.start()
+    free = d.sim.call("sysmem", 8), d.cmd(0x4A)
+    song = mb.music_bank([mb.program([mb.tone(0)])], id="SONG", records=[mb.music_record(5, "SONG")])
+    with files(bank=song, music=mb.sequence_file(held("SONG", 60))) as folder:
+        paths = [by_name(d, folder, x) for x in ("bank", "music", "none")]
+        bank_at = export(d, 9, paths[0], 0)
+        music = export(d, 12, paths[1], 0)
+        d.check("loaded", (bank_at != 0, music != 0), (True, True))
+        d.check("not linked", export(d, 24, bank_at, 0, 0x400, 0, 0, 0), 0)
+        export(d, 15)
+        d.check("linked", export(d, 24, bank_at, 0, 0x400, 0, 0, 0) != 0, True)
+        d.ticks(2)
+        export(d, 14, music)
+        d.check("music gone", export(d, 24, bank_at, 0, 0x400, 0, 0, 0), 0)
+        d.check("no file", (export(d, 9, paths[2], 0), export(d, 103), export(d, 12, paths[2], 0)), (0, 0x100, 0))
+    export(d, 11, bank_at)
+    d.ticks(2)
+    for at in paths:
+        d.sim.free(at)
+    d.check("all given back", (d.sim.call("sysmem", 8), d.cmd(0x4A)) == free, True)
 
 
 @scenario(iso=True)
@@ -302,6 +373,20 @@ def paused_effect_is_written(d):
             ("bend", (0x1F, h, 2000), [("PITCH[0]", 7348)]), ("modifier", (0x20, h, 100), [("PITCH[0]", 7687)]),
             ("channel", (9, 0, 700), [("VOLL[0]", 452), ("VOLR[0]", 1357)]),
             ("continued", (0x14, h), [("VOLL[0]", 452), ("VOLR[0]", 1357), ("PITCH[0]", 4314)])):
+        since = mark(d)
+        d.cmd(*words)
+        d.check(name, written(d, since), wanted)
+
+
+@scenario()
+def paused_music_is_written(d):
+    d.start()
+    h = d.cmd(0x11, d.bank(bank([on(0) + on(300) + end()])), 0, 1024, 0, 0, 0)
+    d.ticks(3)
+    d.cmd(0x13, h)
+    for name, words, wanted in (("volume", (0x1B, h, 500, 30), [("VOLL[0]", 372), ("VOLR[0]", 1116)]),
+                                ("modifier", (0x20, h, 100), [("PITCH[0]", 4285)]), ("channel", (9, 0, 700), []),
+                                ("continued", (0x14, h), [("VOLL[0]", 372), ("VOLR[0]", 1116), ("PITCH[0]", 4285)])):
         since = mark(d)
         d.cmd(*words)
         d.check(name, written(d, since), wanted)
