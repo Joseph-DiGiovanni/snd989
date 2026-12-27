@@ -11,6 +11,7 @@ enum {
     FIRST_ADDRESS = 0x5040,     /* what is below belongs to the chip and libsd */
     MEMORY_END = 0x200000,
     UNIT = 64,
+    REVERB_UNIT = 0x20000,
     PIECES = 129
 };
 
@@ -173,6 +174,32 @@ u32 snd_spu_largest_free(void)
             largest = pieces[i].size;
     interrupts_back(state);
     return largest;
+}
+
+static u32 reverb_end(const struct piece *p) { return (p->address + p->size) & ~(REVERB_UNIT - 1u); }
+
+u32 spu_alloc_reverb(u32 size)
+{
+    struct piece *best = NULL;
+    u32 address = 0;
+    int state;
+
+    size = round_size(size);
+    state = interrupts_off();
+    for (struct piece *p = pieces; p < pieces + PIECES; p++) {
+        u32 end = reverb_end(p);
+        if (p->size && end > p->address && end - p->address >= size && (!best || p->size < best->size))
+            best = p;
+    }
+    if (best) {
+        address = reverb_end(best) - size;
+        if (!cut(best, address, size))
+            address = 0;
+    }
+    interrupts_back(state);
+    if (!address && snd_spu_total_free() >= size)
+        report_error(ERR_REVERB_PLACE);
+    return address;
 }
 
 void snd_print_spu_memory(void)

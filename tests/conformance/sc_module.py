@@ -142,6 +142,27 @@ def startup_by_export(d):
     d.ticks(4)
 
 
+@scenario()
+def shutdown(d):
+    d.start()
+    d.cmd(9, 2, 0x111)
+    d.ticks(20)
+    reply(d, 1)
+    d.check("started", export(d, 6))
+    d.sim.run(0.1)
+
+
+@scenario()
+def shutdown_with_reverb(d):
+    d.start()
+    d.cmd(0x0E, 3, 2)
+    d.cmd(0x0F, 3, 0x1000, 0x2000)
+    d.ticks(12)             # the reverb area is cleared by then
+    reply(d, 1)
+    d.start()
+    memory(d, "all sound memory free")
+
+
 # ---- the tick ----
 
 @scenario()
@@ -298,6 +319,49 @@ def sound_memory_at_random(d):
 
 
 @scenario()
+def reverb_memory_ends_at_128_kilobytes(d):
+    d.start()
+    catch_errors(d)
+    for kind in (1, 9, 5, 2):               # the area leaves holes behind it once the end of memory is taken
+        d.cmd(0x47, 0x40)
+        d.cmd(0x51, 2, kind)
+        memory(d, f"kind {kind} on core 1")
+    d.cmd(0x51, 1, 4)
+    memory(d, "core 0 below")
+    d.cmd(0x0E, 3, 1)
+    d.ticks(12)
+    d.cmd(0x48, 0x1C0000, 0x40)
+    d.cmd(0x51, 1, 3)
+    memory(d, "split")
+    d.cmd(0x51, 3, 0)
+    memory(d, "given back")
+    errors(d, "errors")
+
+
+@scenario()
+def reverb_memory_of_the_smallest_piece(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(0x48, 0x90000, 0x40)      # leaves 0x5040-0x90000, 0x90040-0xF0000 and the rest
+    d.cmd(0x48, 0xF0000, 0x40)
+    d.cmd(0x51, 2, 4)
+    d.check("places", [d.cmd(0x47, size) for size in (0x40, 0x9000, 0x20000)])
+    memory(d, "left")
+    errors(d, "no errors")
+
+
+@scenario()
+def reverb_memory_in_the_wrong_place(d):
+    d.start()
+    catch_errors(d)
+    for end in range(0x20000, 0x200001, 0x20000):       # what is below each boundary is taken
+        d.cmd(0x48, end - 0x40, 0x40)
+    d.cmd(0x51, 2, 4)
+    errors(d, "enough, but not in one place")
+    memory(d, "nothing taken")
+
+
+@scenario()
 def timer_by_export(d):
     d.start()
     d.ticks(5)
@@ -327,3 +391,12 @@ def memory_functions_of_the_game(d):
     d.check("the driver's own again", address not in (0, given))
     d.cmd(0x3A, address)
     d.check("no more than there is", d.cmd(0x39, 0x400000))
+
+
+@scenario()
+def startup_puts_the_memory_functions_back(d):
+    d.start()
+    export(d, 97, d.sim.callback(1, 0x1234), d.sim.callback(2))
+    reply(d, 1)
+    d.start()
+    d.check("address", d.cmd(0x39, 99) != 0x1234)

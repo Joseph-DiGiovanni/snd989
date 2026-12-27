@@ -6,9 +6,11 @@
 #include "error.h"
 #include "iop.h"
 #include "memory.h"
+#include "reverb.h"
 #include "spu_memory.h"
 #include "thread.h"
 #include "tick.h"
+#include "transfer.h"
 #include "voice.h"
 #include "volume.h"
 
@@ -95,6 +97,8 @@ s32 snd_start(void)
     spu_memory_reset();
     snd_set_memory_functions(NULL, NULL);
     voices_reset();
+    transfers_reset();
+    reverb_reset();
     sceSdInit(0);
     snd_start_ticks();
     snd_set_output_mode(OUTPUT_STEREO);
@@ -118,6 +122,8 @@ s32 snd_stop(void)
         sceSdSetSwitch(SD_VMIXR | core, 0);
     }
     snd_set_channel_volume(MASTER_CHANNEL, 0);
+    reverb_give_transfer_channels();
+    transfers_wait_until_free();
     started = false;
     voices_refuse_waiting();
     return 0;

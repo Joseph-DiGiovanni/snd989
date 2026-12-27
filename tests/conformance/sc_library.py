@@ -198,6 +198,20 @@ def list_of_free_sound_memory_is_printed(d):
     d.check("no others", sum(n in numbers for n in ("0x9000", "0x20000", "0x100000")), 0)
 
 
+@scenario()
+def reverb_waits_for_a_transfer_channel(d):
+    d.start()
+    export(d, 88)
+    export(d, 88)
+    call = d.sim.rpc_start(harness.COMMANDS, 0x0E, [2, 1], 12)
+    d.ticks(5)
+    d.check("waits", d.sim.rpc_poll(call))
+    export(d, 89, 1)
+    d.sim.rpc_result(call)
+    d.ticks(12)
+    export(d, 89, 0)
+
+
 def fill(d, leave):
     """Takes all of the IOP's memory but one piece."""
     kept = d.sim.alloc(leave) if leave else 0
@@ -242,3 +256,75 @@ def loaded_twice(d):
     d.check("result", copy.result, 0)
     d.check("library", (d.sim.function("snd989", 6) == first, export(d, 6)), (True, 1))
     d.ticks(5)
+
+
+# ---- parts of the driver that other files leave out ----
+
+@scenario()
+def reverb_memory_when_there_is_too_little(d):
+    """Only the error of who asks: that of a wrong place is for enough memory in all."""
+    d.start()
+    catch_errors(d)
+    d.cmd(0x47, 0x1FA000)
+    d.cmd(0x51, 2, 4)
+    errors(d, "errors", [[0x55, 0, 0, 0]])
+    d.check("free", d.cmd(0x4A), 0xFC0)
+
+
+def equal_pieces(d, *freed):
+    """Frees pieces of one size, each with a place for a reverb area, after all memory was taken, and has an area
+    reserved; a negative address takes the piece again."""
+    d.start()
+    d.cmd(0x47, 0x200000 - 0x5040)
+    for address in freed:
+        if address < 0:
+            d.check("taken again", d.cmd(0x48, -address, 0x18000), -address)
+        else:
+            d.cmd(0x49, address, 0x18000)
+    d.cmd(0x51, 2, 2)
+    d.check("free at the end of the lower and the upper",
+            [d.cmd(0x48, end - 0x1000, 0x40) != 0 for end in (0x40000, 0xA0000)])
+
+
+@scenario()
+def reverb_memory_of_equal_pieces(d):
+    equal_pieces(d, 0x30000, 0x90000)
+
+
+@scenario()
+def reverb_memory_of_equal_pieces_upper_first(d):
+    equal_pieces(d, 0x90000, 0x30000)
+
+
+@scenario()
+def reverb_memory_of_equal_pieces_one_freed_again(d):
+    """The one that has the first place in the list is taken, not the one that is free for longer."""
+    equal_pieces(d, 0x30000, 0x90000, -0x30000, 0x30000)
+
+
+@scenario()
+def two_pieces_of_the_same_size(d):
+    """A cut in the middle of a free piece leaves two of the same size: the lower one is given first, whether 0x48 or
+    a reverb area made the cut. A piece that has had that size before the cut still goes before both."""
+    d.start()
+    d.cmd(0x47, d.cmd(0x4B))
+    for size, cut, length in ((0x8000, 0x3000, 0x2000), (0x2000, 0x800, 0x1000)):
+        d.cmd(0x49, 0x10000, size)
+        d.check("cut", d.cmd(0x48, 0x10000 + cut, length), 0x10000 + cut)
+        half = (size - length) // 2
+        d.check("lower, upper", (d.cmd(0x47, half), d.cmd(0x47, half)), (0x10000, 0x10000 + cut + length))
+        d.check("none left", d.cmd(0x4A), 0)
+    d.cmd(0x49, 0x50000, 0x3000)
+    d.cmd(0x49, 0x10000, 0x8000)
+    d.cmd(0x48, 0x13000, 0x2000)
+    d.check("older, lower, upper", [d.cmd(0x47, 0x3000) for _ in range(3)], [0x50000, 0x10000, 0x15000])
+    d.cmd(0x49, 0x10000, 0x20000)
+    free = d.cmd(0x4A)
+    d.cmd(0x51, 1, 1)
+    area = free - d.cmd(0x4A)
+    d.check("reverb area", area > 0, True)
+    d.cmd(0x49, 0x20000 - area, area)
+    d.cmd(0x47, d.cmd(0x4B))
+    d.cmd(0x49, 0x20000 - area - 0x800, area + 0x1000)
+    d.cmd(0x51, 2, 1)
+    d.check("around a reverb area", [d.cmd(0x47, 0x800) for _ in range(2)], [0x20000 - area - 0x800, 0x20000])

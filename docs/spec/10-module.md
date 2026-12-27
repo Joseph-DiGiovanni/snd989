@@ -202,6 +202,9 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
 | `0C` | get the output mode | | the mode (s16, sign-extended) | 20 |
 | `0D` | divide the cores between channels | 1 to divide; a second word does nothing | none | 20 |
+| `0E` | set the reverb type **W** | mask of cores (1, 2); type | none | 20 |
+| `0F` | set the reverb depth | mask of cores; left; right | none | 20 |
+| `10` | fade the reverb depth | mask of cores; depth to reach; ticks; 1 left, 3 both, any other right | none | 20 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -217,6 +220,11 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `4B` | the largest free piece of it | | bytes | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
 | `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
+| `50` | set reverb type, depth, delay and feedback **W** | mask of cores; type; depth (both sides); delay; feedback | none | 20 |
+| `51` | set memory aside for reverb | mask of cores; largest type | none | 20 |
+
+A bank or sequence is identified by its IOP address. Commands `01`, `0E`, `3B` and `50` can also wait for
+one of the [transfer channels](#transfers-to-the-sound-chip) in a loop without sleeping.
 
 ## Startup: command 0x00
 
@@ -280,6 +288,11 @@ forever; so does a bank whose samples are still being sent, and an open ring, wh
 should send `0x34`, wait, and then `0x01`. A replacement ends the streams at once, closes the ring, gives
 reverb's channel back itself, waits for a transfer only until it is over, and returns at once if it has not
 started.
+
+- *Defect:* the driver goes on counting the reverb types as set, and their memory as its own, though the next
+  startup makes the chip's memory all free. The same type is then not set anew, so that the effect stays off,
+  and another type or type 0 frees memory that is free already, which spoils the list. A replacement forgets
+  types and memory at the shutdown, without writing anything.
 
 ## The driver's memory on the IOP
 
@@ -349,6 +362,16 @@ Interrupts are disabled during the commands' and the exports' work on the list.
 Who takes memory: banks at load, for their samples; streams at `0x2A`, the buffer size times their number;
 and reverb. In all these a failure is reported again with the error of that part.
 
+## Transfers to the sound chip
+
+- by a stream's or a bank's transfer when it has ended (in the interrupt);
+- by reverb, whose work area the channel clears, 10 ticks after it began, without looking at the transfer;
+- by the ring when it is closed. The ring keeps a channel for as long as it is open, so that streams and
+  bank loads share the other.
+
+Giving up a lock that was not taken with the streams' queue wakes that queue if something waits in it.
+Exports 88 and 89 take (0, 1, or -1 if none is free) and give up a channel for other modules.
+
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
@@ -368,6 +391,9 @@ as there unless shown; a function without a result returns nothing useful.
 | 18 | `0B` | 20 |
 | 19 | `0C` | 20 |
 | 20 | `0D` | 20 |
+| 21 | `0E` | 20 |
+| 22 | `0F` | 20 |
+| 23 | `10` | 20 |
 | 69 | a voice's state: (voice), 0 for free | 20 |
 | 70 | `41` | this |
 | 71 | take the voice lock: (nonzero to wait for it); 1 or 0 | 20 |
@@ -379,9 +405,13 @@ as there unless shown; a function without a result returns nothing useful.
 | 77 | `49` | this |
 | 78 | `4A` | this |
 | 79 | `4B` | this |
+| 88 | take a [transfer channel](#transfers-to-the-sound-chip): (); 0, 1 or -1 | this |
+| 89 | give a transfer channel up: (channel) | this |
 | 96 | `4E` | 20 |
 | 97 | replace the [memory functions](#the-drivers-memory-on-the-iop): (alloc, free) | this |
 | 100 | set the [error handler](#errors): (handler, or 0) | this |
+| 101 | `50` | 20 |
+| 102 | `51` | 20 |
 | 104 | print each free piece of sound chip memory: address in both bases and size | this |
 
 ## Errors
@@ -404,6 +434,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `50` | wait for the voice lock failed | kernel's code | 20 |
 | `51` | voice lock released in an unknown interrupt state | | 20 |
 | `53` | volume channel 7 can not be set | | 20 |
+| `55` | no sound chip memory to set aside for reverb | | 20 |
+| `56` | no sound chip memory for reverb | | 20 |
+| `57` | reverb type larger than what was set aside | | 20 |
+| `58` | enough sound chip memory for reverb, but not in the right place | | this |
 
 Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not
 reported.

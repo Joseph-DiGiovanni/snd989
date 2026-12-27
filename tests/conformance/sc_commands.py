@@ -5,7 +5,7 @@ import re
 import harness
 from harness import scenario
 from sc_banks import name
-from sc_reverb import mark, what
+from sc_reverb import mark, on as switched_on, what
 
 
 def catch_errors(d):
@@ -47,6 +47,38 @@ def batches_of_commands(d):
 
 
 @scenario()
+def slides_of_both_sides(d):
+    """0x10 with both sides takes the number of a core for a mask: core 1 slides core 0, and core 0 none."""
+    d.start()
+    for mask, slides in ((1, []), (2, [0]), (3, [0])):
+        d.cmd(0x0F, 3, 0, 0)
+        since = mark(d)
+        d.cmd(0x10, mask, 1000, 10, 3)
+        d.ticks(12)
+        written = what(d, since)
+        d.check(f"cores of {mask}", sorted({int(n[-2]) for n, _ in written}), slides)
+        d.check("the last", written[-2:], [("EVOLL[0]", 1000), ("EVOLR[0]", 1000)] if slides else [])
+    for side, name in ((1, "EVOLL"), (2, "EVOLR")):
+        d.cmd(0x0F, 3, 0, 0)
+        since = mark(d)
+        d.cmd(0x10, 2, 1000, 10, side)
+        d.ticks(12)
+        d.check(f"side {side} of core 1", [v for n, v in what(d, since) if n == f"{name}[1]"][-1], 1000)
+
+
+@scenario()
+def shutdown_leaves_the_reverb(d):
+    """It writes nothing for it."""
+    d.start()
+    d.cmd(0x0E, 1, 3)
+    d.ticks(12)
+    d.cmd(0x0F, 1, 0x4000, 0x3000)
+    since = mark(d)
+    d.cmd(1)
+    d.check("not switched off", [n for n, _ in what(d, since) if n.startswith("EFFECT_ENABLE") or n.startswith("EVOL") or n == "effect"], [])
+
+
+@scenario()
 def sound_memory_by_the_library(d):
     d.start()
     first = export(d, 75, 0x100)
@@ -54,6 +86,49 @@ def sound_memory_by_the_library(d):
     d.check("free", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x200, 0x200000 - 0x8100))
     export(d, 77, first, 0x100)
     d.check("free after", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x100, 0x200000 - 0x8100))
+
+
+@scenario()
+def shutdown_keeps_depths_and_slides(d):
+    d.start()
+    d.cmd(0x0F, 3, 1000, 2000)
+    d.cmd(0x10, 2, 9000, 100, 1)
+    d.ticks(10)
+    d.cmd(1)
+    d.start()
+    since = mark(d)
+    d.ticks(4)
+    lefts = [v for n, v in what(d, since) if n == "EVOLL[1]"]
+    d.check("the slide goes on", (lefts[0] > 1000 + 10 * 80 - 1, [b - a for a, b in zip(lefts, lefts[1:])]), (True, [80] * 3))
+    d.cmd(0x0F, 2, 500, 600)
+    d.cmd(1)
+    d.start()
+    since = mark(d)
+    d.cmd(0x10, 2, 700, 2, 1)
+    d.ticks(2)
+    d.check("from the old depth", what(d, since), [("EVOLL[1]", 600), ("EVOLR[1]", 600), ("EVOLL[1]", 700), ("EVOLR[1]", 600)])
+    d.cmd(1)
+    d.start()
+    since = mark(d)
+    d.cmd(0x0E, 2, 3)
+    d.ticks(12)
+    d.check("a type with it", what(d, since)[-3:], switched_on(1, 700, 600))
+
+
+@scenario()
+def shutdown_keeps_type_0(d):
+    """The first type 0 for a core that never had a type ends a slide. For one that has type 0 already it does not, also
+    after a shutdown."""
+    for name, count in (("never set", 0), ("set before the shutdown", 5)):
+        d.start()
+        d.cmd(0x0F, 2, 0, 0)
+        d.cmd(0x10, 2, 30000, 1000, 1)
+        d.ticks(2)
+        since = mark(d)
+        d.cmd(0x0E, 2, 0)
+        d.ticks(5)
+        d.check(name, len([n for n, _ in what(d, since) if n == "EVOLL[1]"]), count)
+        d.cmd(1)
 
 
 @scenario()
@@ -74,6 +149,10 @@ def first_voice_reserved(d):
     for n in range(3):
         d.cmd(0x45, n)
     d.check("free", [export(d, 69, n) for n in range(4)], [0] * 4)
+
+
+def written(d, since):
+    return [(n, v) for n, v in what(d, since) if n[:3] in ("VOL", "PIT")]
 
 
 @scenario()

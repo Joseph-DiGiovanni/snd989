@@ -30,9 +30,9 @@ exports:
         .word   snd_set_output_mode
         .word   snd_get_output_mode
         .word   snd_split_cores                 /* 20 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_set_reverb_type
+        .word   snd_set_reverb_depth
+        .word   snd_fade_reverb_depth
         .word   nothing
         .word   nothing                         /* 25 */
         .word   nothing
@@ -97,8 +97,8 @@ exports:
         .word   nothing                         /* 85 */
         .word   nothing
         .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_take_transfer_channel
+        .word   snd_give_transfer_channel
         .word   nothing                         /* 90 */
         .word   nothing
         .word   nothing
@@ -110,8 +110,8 @@ exports:
         .word   nothing
         .word   nothing
         .word   snd_set_error_handler           /* 100 */
-        .word   nothing
-        .word   nothing
+        .word   snd_set_reverb
+        .word   snd_reserve_reverb
         .word   nothing
         .word   snd_print_spu_memory
         .word   0

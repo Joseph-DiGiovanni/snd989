@@ -18,6 +18,9 @@ enum snd_command {
     CMD_SET_OUTPUT_MODE,
     CMD_GET_OUTPUT_MODE,
     CMD_SPLIT_CORES,
+    CMD_SET_REVERB_TYPE,
+    CMD_SET_REVERB_DEPTH,
+    CMD_FADE_REVERB_DEPTH,
     CMD_ALLOC = 0x39,
     CMD_FREE,
     CMD_GET_TICKS = 0x41,
@@ -32,7 +35,9 @@ enum snd_command {
     CMD_SPU_TOTAL_FREE,
     CMD_SPU_LARGEST_FREE,
     CMD_BATCH = 0x4D,
-    CMD_SET_VOICE_RANGE
+    CMD_SET_VOICE_RANGE,
+    CMD_SET_REVERB = 0x50,
+    CMD_RESERVE_REVERB
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -56,7 +61,8 @@ enum snd_memory {
 enum snd_error {
     ERR_NO_COMMAND_BUFFER = 0x05, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_NO_SPU_MEMORY = 0x20,
     ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT,
-    ERR_LOCK_INTERRUPTS = 0x4F, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_CHANNEL_NOT_SETTABLE = 0x53
+    ERR_LOCK_INTERRUPTS = 0x4F, ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_CHANNEL_NOT_SETTABLE = 0x53,
+    ERR_REVERB_RESERVE = 0x55, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE
 };
 
 /* The library's functions, by number */
@@ -71,6 +77,9 @@ s32 snd_get_channel_volume(s32 channel);
 void snd_set_output_mode(s32 mode);
 s32 snd_get_output_mode(void);
 void snd_split_cores(s32 split);                                                                    /* 20 */
+void snd_set_reverb_type(u32 cores, s32 type);
+void snd_set_reverb_depth(u32 cores, s32 left, s32 right);
+void snd_fade_reverb_depth(u32 cores, s32 depth, s32 ticks, s32 sides);
 s32 snd_voice_state(s32 voice);
 u32 snd_get_ticks(void);                                                                            /* 70 */
 s32 snd_lock_voices(s32 wait);
@@ -82,9 +91,13 @@ u32 snd_spu_alloc_at(u32 address, u32 size);
 void snd_spu_free(u32 address, u32 size);
 u32 snd_spu_total_free(void);
 u32 snd_spu_largest_free(void);
+s32 snd_take_transfer_channel(void);
+void snd_give_transfer_channel(s32 channel);
 void snd_set_voice_range(s32 channel, s32 first, s32 last);
 void snd_set_memory_functions(snd_alloc_function alloc, snd_free_function free);
 void snd_set_error_handler(snd_error_handler handler);                                              /* 100 */
+void snd_set_reverb(u32 cores, s32 type, s32 depth, s32 delay, s32 feedback);
+void snd_reserve_reverb(u32 cores, s32 type);
 void snd_print_spu_memory(void);                                                                    /* 104 */
 
 #endif

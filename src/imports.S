@@ -99,5 +99,9 @@
         function sceSdSetParam, 5
         function sceSdGetParam, 6
         function sceSdSetSwitch, 7
+        function sceSdSetAddr, 9
         function sceSdSetCoreAttr, 11
+        function sceSdSetEffectAttr, 23
+        function sceSdClearEffectWorkArea, 25
+        function sceSdSetTransIntrHandler, 26
         end_library

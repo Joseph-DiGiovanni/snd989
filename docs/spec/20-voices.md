@@ -40,6 +40,9 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x0B | 18 | mode | sets the output mode: 0 stereo with inverted rear, 1 mono, 2 plain stereo |
 | 0x0C | 19 | | reply: the output mode |
 | 0x0D | 20 | split | voice ranges for all channels |
+| 0x0E | 21 | cores, type | reverb type |
+| 0x0F | 22 | cores, left, right | reverb depth |
+| 0x10 | 23 | cores, depth, time, sides | reverb depth reached over time |
 | 0x42 | | core | reply: mask of that core's voices that are not free |
 | | 69 | voice | returns the voice's state (below) |
 | 0x43 | 71 (may wait) | | takes the lock; reply 1, or 0 if it is taken |
@@ -47,6 +50,8 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x45 | 73 | voice | frees a reserved voice |
 | 0x46 | 74 | | releases the lock |
 | 0x4E | 96 | channel, first, last | voice range of a channel |
+| 0x50 | 101 | cores, type, depth, delay, feedback | reverb type and depth together |
+| 0x51 | 102 | cores, type | reserves reverb memory |
 
 *cores* is a mask: bit 0 for core 0, bit 1 for core 1. With both, core 0 is served first, completely.
 
@@ -176,3 +181,119 @@ command 0x0A, which returns the stored value *(read, not run)*; a replacement sh
 At start-up all are 1024 and the mode is 0. The mode is kept as an s16.
 
 All these writes happen when the command runs, not at a tick.
+
+## Reverb
+
+Each core has one reverb unit. The driver keeps for each: the type, the depth left and right, and the reserved
+memory.
+
+### Types and memory
+
+| Type | Bytes | | Type | Bytes |
+|---|---|---|---|---|
+| 0 off | none (128 in the table) | | 5 hall | 44512 |
+| 1 room | 9920 | | 6 space | 63168 |
+| 2 studio A | 8000 | | 7 echo | 98368 |
+| 3 studio B | 18496 | | 8 delay | 98368 |
+| 4 studio C | 28640 | | 9 pipe | 15360 |
+
+The sizes are those of the chip's well-known reverb presets; the numbers and names are libsd's modes. The type
+is not checked: other numbers read outside the table *(read, not run)*. A replacement should ignore them.
+
+The memory comes from the driver's own allocator, which for reverb puts the block at the end of a 128 KB unit
+of sound memory, because the chip can end a reverb area only there ([10-module.md](10-module.md)).
+
+### Setting the type
+
+Command 0x0E, for each core in the mask, with delay and feedback 0 (0x50 passes its own, which libsd uses for
+echo and delay):
+
+1. If the core has this type already (*none*, as at start-up and after error 0x56 or 0x55, is not type 0),
+   only `sceSdSetEffectAttr` is called, as in step 7. Its depths are 0, and the driver does not write `EVOLL`
+   and `EVOLR` again. The simulator's libsd takes the depths of that call as the core's, so the reverb is
+   silent until the next 0x0F, 0x50 or 0x10, while the driver still counts with the old depth; the console's
+   libsd was not looked at. A replacement makes the same call and leaves the rest to libsd.
+2. If memory is reserved (0x51) for a type that needs less than this one: error 0x57, nothing changes.
+3. If a type other than 0 is on: `sceSdSetCoreAttr(core | 2, 0)` (effect off), `EVOLL` = 0, `EVOLR` = 0, and
+   its memory is freed unless it is reserved.
+4. If the type is not 0 and no memory is reserved, memory is allocated. If there is none: error 0x56, and the
+   core is left without a type.
+5. A running depth change (0x10) of the core is stopped where it is.
+6. If the type is not 0: `EEA` of the core = start of the memory + the type's bytes - 1.
+7. `sceSdSetEffectAttr(core, {core, type, 0, 0, delay, feedback})`.
+8. If the type is not 0: the next free of the two DMA channels to sound memory is taken, 0 first, waiting
+   without a limit while both are busy, and `sceSdClearEffectWorkArea(core, channel, type)` clears the memory.
+
+Ten ticks later (the tenth tick run after the command), without a look at whether the transfer is done, the
+driver writes `EVOLL` and `EVOLR` with the depths it has by then, switches the effect on with
+`sceSdSetCoreAttr(core | 2, 1)`, and gives the DMA channel back. If both cores are due, core 0 is first.
+
+The errors are only reported; no command and no export passes on a result.
+
+Faults:
+
+- A second change of type on a core within those ten ticks takes the other DMA channel and forgets the first,
+  which is then never given back. From then on one channel has to do for everything, and while the ring holds
+  that one, loading a bank or a new reverb type waits for ever. The second channel cannot be lost this way:
+  with no channel free the change waits in step 8 until the end of the ten ticks gives the first one back (and
+  switches the effect on for a moment, before the memory is cleared), and goes on then. A replacement should
+  give the first channel back, or keep it for the second change.
+- Type 0 within the ten ticks does not cancel the rest: the effect is still switched on at the end, with type
+  0 and with its memory already freed. A replacement should only give the channel back at that time and leave
+  the effect off.
+
+When the module is loaded the type is *none* and both depths of both cores are 0. Startup switches the effect of core
+0 off. A shutdown leaves the reverb as it is; see [10-module.md](10-module.md) for the fault that follows from it. The
+depths and the changes that are under way are kept, too. After the next startup a change goes on from where it was, a
+`0x10` starts from the old depth, and a type that is set is switched on with it. A core that has type 0, or never had
+a type, stays so: `0x0E` with 0 leaves a change going for the first and ends it for the second. A core whose type a
+replacement forgets counts as one that never had a type.
+
+### Depth
+
+Command 0x0F stops a running change of the core, keeps left and right (16 bits each, not checked; the chip
+takes them as signed, full at 0x7FFF) and writes `EVOLL` then `EVOLR` at once, unless the core is within the
+ten ticks above, when they are written at the end of those. It does so whether or not a type is set.
+
+Command 0x50 is 0x0E with delay and feedback, followed by 0x0F with the one depth for both sides, core by
+core. The depth is kept even if the type failed. This depth does not itself stop a running change (step 5
+does, when it is reached).
+
+### Depth over time
+
+Command 0x10: cores, target depth, time in ticks, sides (1 left, 3 both, anything else right). With 3 the number of
+the core, 0 or 1, is taken for the mask of cores: a mask of 1 then does nothing, and a mask of 2 or 3 fades both
+sides of core 0 and none of core 1. A replacement has to do the same. For each side:
+
+1. A running change of this side is dropped.
+2. Time 0: the side gets the target at once, as with 0x0F; the other side is written again with its own value.
+3. d = target - present depth. If 0, nothing happens.
+4. If |d| >= time, the step is `trunc(d / time)`; otherwise it is 1 or -1.
+
+Then in every tick the step is added to the depth, stopping exactly at the target, and `EVOLL` and `EVOLR` are
+both written (during the ten ticks the depth is only kept). Core 0 comes before core 1 and left before right;
+when both sides change, both registers are written twice.
+
+The ends of the ten ticks come before all changes of depth, whatever the core. The order in a tick is: the end
+of the ten ticks of core 0, that of core 1, then the depth of core 0, then that of core 1. If a depth is
+changing on the core whose ten ticks end, the writes at the end have the depth of the tick before, and the new
+one follows.
+
+The time is only rough: a change takes `ceil(|d| / |step|)` ticks. For |d| >= time that is the time or up to
+nearly twice as much; for |d| < time it takes only |d| ticks, one unit each, not the time asked for (the
+original computes how many ticks a unit should last and never uses it).
+
+### Reserving memory
+
+Command 0x51, for each core: if a type other than 0 is on, it is switched off as by type 0; if memory was
+reserved, it is freed; then memory for the given type is reserved, unless the type is 0. If there is none:
+error 0x55, and the core has neither a type nor a reservation. From then on any type that needs no more bytes
+can be set without another allocation, and type 0 keeps the memory.
+
+The memory of a smaller type starts at the start of the reserved block, so `EEA` is written with a value below
+the block's end. The chip uses only the upper bits, so the area still ends at the end of the 128 KB unit.
+
+### What goes into it
+
+A core's reverb gets the voices of that core whose reverb mark is set (`VMIXEL`, `VMIXER`). Tones have the mark
+from their flag bit 0; streams have it from the stream's own flag.

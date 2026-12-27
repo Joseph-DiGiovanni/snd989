@@ -110,10 +110,20 @@ enum {
     SD_VMIXER = 0x1B00, SD_EEA = 0x1D00, SD_SSA = 0x2040, SD_LSAX = 0x2140, SD_NAX = 0x2240
 };
 enum { SD_CORE_EFFECT_ENABLE = 2, SD_CORE_SPDIF_MODE = 10 };
+struct sd_effect {
+    int core, mode;
+    s16 depth_left, depth_right;
+    int delay, feedback;
+};
+typedef int (*sd_transfer_handler)(int channel, void *arg);
 int sceSdInit(int flag);
 void sceSdSetParam(u16 entry, u16 value);
 u16 sceSdGetParam(u16 entry);
 void sceSdSetSwitch(u16 entry, u32 value);
+void sceSdSetAddr(u16 entry, u32 value);
 void sceSdSetCoreAttr(u16 entry, u16 value);
+int sceSdSetEffectAttr(int core, const struct sd_effect *effect);
+int sceSdClearEffectWorkArea(int core, int channel, int mode);
+sd_transfer_handler sceSdSetTransIntrHandler(int channel, sd_transfer_handler handler, void *arg);
 
 #endif
