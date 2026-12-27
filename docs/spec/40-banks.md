@@ -7,6 +7,10 @@ sounds, and 21 music banks; "on the disc" below means that check.
 A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
 kinds, told apart by a tag:
 
+| Tag | Name here | Holds |
+|---|---|---|
+| `SBlk` | block bank | block sounds: lists of grains ([60-blocks.md](60-blocks.md)) |
+
 Music data proper, the *sequences*, comes with a music bank as a third part of its file, or in a file of its
 own.
 
@@ -95,6 +99,9 @@ record there. Command 0x1A answers flag 1.
 | 0x1A to 0x25, 0x28 | up to three s16 at +8, +0xA, +0xC |
 | others | none |
 
+[60-blocks.md](60-blocks.md) gives the meaning of each, and of the types not listed. The disc uses the types
+0x01 and 0x19.
+
 ## 4. Music bank
 
 **Sound record**, 28 bytes:
@@ -140,6 +147,9 @@ part 1). A program without tones is allowed. Every tone belongs to exactly one p
 | +0xE | u16 | flags: 1 to the reverb; 2 and 4 are not looked at |
 | +0x10 | u32 | offset of its sample from the start of part 2 |
 | +0x14 | u32 | number of its sample in the bank, 0 in block banks; not read |
+
+[20-voices.md](20-voices.md) and [60-blocks.md](60-blocks.md) say how these are used. The flags on the disc
+are 0 and 1.
 
 **Samples** (part 2 of both kinds): the SPU2's ADPCM, 16-byte frames of shift and filter, flags and 28 4-bit
 samples. The driver never looks at them; how a sample ends or loops is decided by the chip from the flags in its

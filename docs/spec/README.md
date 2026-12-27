@@ -11,6 +11,7 @@ The build described is the one of *Jak and Daxter: The Precursor Legacy*, versio
 | [20-voices.md](20-voices.md) | hardware voices: choice and theft, volume, pan, pitch, envelopes, reverb |
 | [30-sounds.md](30-sounds.md) | sounds and their handles: play, stop, pause, volume channels, markers |
 | [40-banks.md](40-banks.md) | the bank file and loading it |
+| [60-blocks.md](60-blocks.md) | sound effects: the grains of a block sound |
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
 integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0

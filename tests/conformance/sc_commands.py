@@ -2,6 +2,8 @@
 """Commands and exports one by one, batches, unloading, music, pauses and shutdowns: 10-module.md, 20-voices.md, 40-banks.md
 and 50-midi.md."""
 import re
+
+import grains
 import harness
 import makebank as mb
 from harness import scenario
@@ -110,6 +112,39 @@ def sound_memory_by_the_library(d):
     d.check("free after", (export(d, 78), export(d, 79)), (0x200000 - 0x5040 - 0x100, 0x200000 - 0x8100))
 
 
+def pitches_and_volumes(d, since):
+    return [(n, v) for n, v in what(d, since) if n[:3] in ("VOL", "PIT")]
+
+
+def effect_with_a_free_voice(d):
+    """An effect that waits in its grains, its only voice, 0, free again."""
+    b = d.bank(grains.bank(grains.sound([grains.tone(2, volume=100, center=-48), grains.wait()])))
+    h = d.cmd(0x11, b, 0, 1024, 30, 0, 0)
+    d.ticks(80)
+    d.check("waits", d.cmd(0x19, h) == h, True)
+    return h
+
+
+SILENT = [("VOLL[0]", 0), ("VOLR[0]", 0), ("PITCH[0]", 0)]
+
+
+@scenario()
+def pause_writes_to_a_reserved_voice(d):
+    d.start()
+    h = effect_with_a_free_voice(d)
+    for name, voice, paused, continued in (("free", False, [], []), ("reserved", True, SILENT, [("VOLL[0]", 2519), ("VOLR[0]", 7558), ("PITCH[0]", 8192)])):
+        if voice:
+            d.check("the voice", d.cmd(0x44, 2, 64), 0)
+        for number, wanted in ((0x13, paused), (0x14, continued)):
+            since = mark(d)
+            d.cmd(number, h)
+            d.check(f"{name}, {number:#x}", pitches_and_volumes(d, since), wanted)
+    d.cmd(0x45, 0)
+    since = mark(d)
+    d.cmd(0x13, h)
+    d.check("given back", pitches_and_volumes(d, since), [])
+
+
 @scenario()
 def shutdown_keeps_depths_and_slides(d):
     d.start()
@@ -175,6 +210,23 @@ def first_voice_reserved(d):
 
 def written(d, since):
     return [(n, v) for n, v in what(d, since) if n[:3] in ("VOL", "PIT")]
+
+
+@scenario()
+def paused_effect_is_written(d):
+    """What is set in a pause goes to the voices at once, so that the sound can be heard again."""
+    d.start()
+    h = d.cmd(0x11, d.bank(grains.bank(grains.sound([grains.tone(), grains.wait()]))), 0, 1024, 0, 0, 0)
+    d.ticks(3)
+    d.cmd(0x13, h)
+    for name, words, wanted in (
+            ("volume", (0x1B, h, 500, 30), [("VOLL[0]", 968), ("VOLR[0]", 2905)]), ("note", (0x1E, h, 70 * 128), [("PITCH[0]", 7298)]),
+            ("bend", (0x1F, h, 2000), [("PITCH[0]", 7348)]), ("modifier", (0x20, h, 100), [("PITCH[0]", 7687)]),
+            ("channel", (9, 0, 700), [("VOLL[0]", 452), ("VOLR[0]", 1357)]),
+            ("continued", (0x14, h), [("VOLL[0]", 452), ("VOLR[0]", 1357), ("PITCH[0]", 4314)])):
+        since = mark(d)
+        d.cmd(*words)
+        d.check(name, written(d, since), wanted)
 
 
 @scenario()

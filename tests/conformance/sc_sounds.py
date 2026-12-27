@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Sounds and handles, docs/spec/30-sounds.md: starting by index and name, limits, stale handles, volume, pan and pitch,
 ramps, pause, stop. What the page gives by a rule is also compared with that rule (`expected`)."""
+import math
 import struct
 
 import makebank as mb
 from harness import scenario
 
 KEEP = 0x7FFFFFFF
+STOP = -4               # the volume of a ramp that ends the sound
 FULL = 1024
 LOOPS, SINGLE = 1, 2    # flags of a block sound
 ERROR = 7               # the number of the error callback
@@ -23,6 +25,17 @@ def tone(volume=127, pan=0, low=0, high=127, bend=2, release=0x1FC0, sample=LOOP
 
 def play(**options):
     return mb.play(tone(**options))
+
+
+def later(delay, **options):
+    return mb.play(tone(**options), delay)
+
+
+def pause(delay=0):
+    return mb.grain(0x14, delay)
+
+
+WAIT = [pause(), pause(20000)]                  # a sound without a voice, for a long time
 
 
 def words(text, size):
@@ -59,8 +72,32 @@ def registers(d):
     return [(v.number, v.volume_left, v.volume_right, v.pitch) for v in d.sim.voices()]
 
 
+def follow(d, name, ticks):
+    """The registers of all voices after each tick, kept where they change."""
+    out, last = [], None
+    for i in range(ticks):
+        d.ticks()
+        now = registers(d)
+        if now != last:
+            out.append((i, now))
+            last = now
+    d.check(name, out)
+
+
 def busy(d, name, *handles, expected=None):
     d.check(name, [int(d.cmd(0x19, h) == h) for h in handles], expected)
+
+
+@scenario()
+def slot_and_serial_are_used_again(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    first, second = start(d, bank), start(d, bank)
+    d.cmd(0x15, first)
+    d.check("lowest free slot", start(d, bank) & 0xFFFFFFFF, 0x85000003)
+    d.check("third slot", start(d, bank) & 0xFFFFFFFF, 0x85020002)
+    d.cmd(0x15, second)
+    d.check("second slot", start(d, bank) & 0xFFFFFFFF, 0x85010003)
 
 
 @scenario()
@@ -68,6 +105,49 @@ def tone_sound_handles(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [tone()]))
     d.check("handles", [start(d, bank, i) & 0xFFFFFFFF for i in range(3)], [0x80000002, 0x80010002, 0x80020002])
+
+
+@scenario()
+def is_playing(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.check("playing", d.cmd(0x19, h), h)
+    d.check("0 and -1", [d.cmd(0x19, 0), d.cmd(0x19, -1)], [0, 0])
+    d.cmd(0x13, h)
+    d.check("paused", d.cmd(0x19, h), h)
+    d.cmd(0x15, h)
+    d.check("stopped", d.cmd(0x19, h), 0)
+    again = start(d, bank)
+    d.check("old handle of a slot in use", [d.cmd(0x19, h), d.cmd(0x19, again)], [0, again])
+
+
+@scenario()
+def stale_handles_change_nothing(d):
+    d.start()
+    catch_errors(d)
+    bank = d.bank(block_bank([[play()]]))
+    old = start(d, bank)
+    d.cmd(0x15, old)
+    start(d, bank)
+    d.ticks(2)
+    before = registers(d)
+    for command in ((0x13,), (0x15,), (0x1B, 100, 90), (0x1E, 9000), (0x1F, 5000), (0x20, 700), (0x22, STOP, 0, 0), (0x22, 0, 9, 0),
+                    (0x23, 90, 0, 9, 0), (0x24, 9000, 9, 0), (0x25, 5000, 9, 0)):
+        d.cmd(command[0], old, *command[1:])
+    d.ticks(12)
+    d.check("registers", registers(d), before)
+    d.check("results", [d.cmd(0x1D, old), d.cmd(0x21, old, 31, 0, 0, 0, 0)], [0, 0])
+
+
+@scenario()
+def impossible_handles(d):
+    d.start()
+    catch_errors(d)
+    for handle in (0x81200001, 0x82040001, 0x84000001, 0x85400001, -1, 0x83000001, 0x86000001, 0x85000001, 0, 5):
+        d.cmd(0x15, handle)
+    got = [(r.a0, r.a1) for r in d.sim.trace("callback")]
+    d.check("errors", got, [])
 
 
 @scenario()
@@ -83,6 +163,105 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
     d.check("errors", len(d.sim.trace("callback")), 0)
     d.cmd(0x24, 0x82040001, 1, 1, 0)
     d.check("a ramp", len(d.sim.trace("callback")), 0)
+
+
+@scenario()
+def start_without_a_result(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    d.cmd(0x12, bank, 0, 512, 45, 300, 1000)
+    d.ticks(2)
+    d.check("voices", registers(d))
+
+
+@scenario()
+def start_values(d):
+    d.start()
+    bank = d.bank(block_bank([[play()], 100, 0, 60], [[play()], 127, 0, 0]))
+    for index in (0, 1):
+        for volume in (0, 1, 500, 1023, FULL, 1300, 5000, KEEP, -1, -FULL):
+            h = start(d, bank, index, volume)
+            d.ticks()
+            d.check(f"volume {volume} of sound {index}", registers(d))
+            d.cmd(0x15, h)
+            d.ticks()
+    for pan in (-1, -2, -3, 0, 90, 359, 360, 800, -90):
+        h = start(d, bank, 0, FULL, pan)
+        d.ticks()
+        d.check(f"pan {pan}", registers(d))
+        d.cmd(0x15, h)
+        d.ticks()
+    for pitch, bend in ((0, 0), (128, 0), (-129, 0), (1536, 0), (0x10080, 0), (0, 32767), (0, -32768), (0, 100), (0, 0x18000)):
+        h = start(d, bank, 0, FULL, -1, pitch, bend)
+        d.ticks()
+        d.check(f"pitch {pitch}, bend {bend}", registers(d))
+        d.cmd(0x15, h)
+        d.ticks()
+
+
+@scenario()
+def handles_begin_again_after_a_shutdown(d):
+    for _ in range(2):
+        d.start()
+        bank = d.bank(block_bank([[play()]]))
+        d.cmd(0x15, start(d, bank))
+        d.check("second handle", start(d, bank) & 0xFFFFFFFF, 0x85000003)
+        d.ticks(2)
+        d.cmd(1)
+        d.run(0.1)
+
+
+@scenario()
+def block_sounds_limit(d):
+    d.start()
+    bank = d.bank(block_bank([WAIT]))
+    d.check("started", [int(start(d, bank) != 0) for _ in range(66)], [1] * 64 + [0, 0])
+
+
+@scenario()
+def single_block_sound(d):
+    d.start()
+    bank = d.bank(block_bank([[play(release=0x1FD0)], 127, 0, 0, LOOPS | SINGLE], [[play()]]))
+    first, other = start(d, bank), start(d, bank, 1)
+    d.ticks(3)
+    second = start(d, bank)
+    busy(d, "playing", first, second, other, expected=[0, 1, 1])
+    follow(d, "the first is released", 20)
+
+
+@scenario()
+def single_block_sound_without_a_free_slot(d):
+    d.start()
+    bank = d.bank(block_bank([WAIT], [WAIT, 127, 0, 0, SINGLE]))
+    one = start(d, bank, 1)
+    for _ in range(63):
+        start(d, bank)
+    d.check("slot of the one stopped", start(d, bank, 1) & 0xFFFFFFFF, (one & 0xFFFFFFFF) + 1)
+
+
+@scenario()
+def one_shot_ends(d):
+    d.start()
+    bank = d.bank(block_bank([[play(sample=SHOT)], 127, 0, 0, 0]))
+    h = start(d, bank)
+    out = []
+    for _ in range(30):
+        d.ticks()
+        out.append(int(d.cmd(0x19, h) == h))
+    d.check("playing", out)
+    d.check("ends", out[-1], 0)
+
+
+@scenario()
+def refused_by_voices(d):
+    """A sound whose only voice is refused does not start."""
+    d.start()
+    bank = d.bank(block_bank([[play(priority=100)]], [[play(priority=1)]], [[play(priority=1), *WAIT[1:]]]))
+    d.cmd(0x4E, 0, 0, 1)
+    held = [start(d, bank), start(d, bank)]
+    d.check("refused", start(d, bank, 1), 0)
+    waiting = start(d, bank, 2)
+    busy(d, "still active without a voice", *held, waiting, expected=[1, 1, 1])
 
 
 @scenario()
@@ -134,6 +313,484 @@ def named(d):
             d.bank(block_bank([[play(pan=180)]], [[play(pan=270)]], name="SECOND", names=[("same", 1), ("other", 0), ("cther", 1)],
                               user=[bytes(range(16)), bytes(range(16, 32))])),
             d.bank(block_bank([[play()]])))
+
+
+# ---- volume, pan, pitch ----
+
+@scenario()
+def set_volume_and_pan(d):
+    d.start()
+    bank = d.bank(block_bank([[play()], 100, 0, 60]))
+    h = start(d, bank, 0, FULL, 20)
+    d.ticks()
+    for volume, pan in ((512, -2), (KEEP, 100), (0, -2), (2000, -1), (-127, 0), (-64, 0), (-1, 0), (-200, 0), (KEEP, -2), (300, 360),
+                        (300, 1000), (300, -90), (1, 45)):
+        d.cmd(0x1B, h, volume, pan)
+        d.check(f"{volume}, {pan}", registers(d))
+
+
+@scenario()
+def notes(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.ticks()
+    d.check("at the start", d.cmd(0x1D, h), 7680)
+    for value, wanted in ((7685, 7685), (0, 0), (-1, -1), (-129, -129), (16383, 16383), (16384, -16384), (32767, -1), (-32768, 0),
+                          (-16384, -16384), (100000, 1696), (7680, 7680)):
+        d.cmd(0x1E, h, value)
+        d.check(f"note {value}", d.cmd(0x1D, h), wanted)
+        d.check(f"pitch of {value}", registers(d))
+
+
+@scenario()
+def pitch_modifier_and_bend(d):
+    d.start()
+    bank = d.bank(block_bank([[play(), play(bend=12)]]))
+    h = start(d, bank)
+    d.ticks()
+    for command, value in ((0x20, 128), (0x20, -1536), (0x20, 0x10000 + 5), (0x1F, 32767), (0x1F, -32768), (0x1F, 1), (0x1F, -1), (0x1F, 0x18000)):
+        d.cmd(command, h, value)
+        d.check(f"{command:#x} {value}", registers(d))
+
+
+@scenario()
+def set_several(d):
+    d.start()
+    bank = d.bank(block_bank([[play()], 100, 0, 60]))
+    h = start(d, bank, 0, FULL, 10)
+    d.ticks()
+    for flags in (0, 1, 2, 3, 8, 16, 31, 4, 6, 32):
+        d.check(f"result of {flags}", d.cmd(0x21, h, flags, 100 * flags, 10 * flags, 30 * flags, 700 * flags), h)
+        follow(d, f"flags {flags}", 40 if flags & 4 else 2)
+    d.cmd(0x21, h, 4, 0, 65, 0, 0)
+    d.check("5 degrees at once", registers(d))
+    d.cmd(0x21, h, 4, 0, 71, 0, 0)
+    d.check("6 degrees in a tick", registers(d))
+    d.ticks(2)
+    d.check("and arrived", registers(d))
+
+
+@scenario()
+def changes_to_a_paused_sound(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.ticks()
+    d.cmd(0x13, h)
+    d.cmd(0x1B, h, 300, 90)
+    d.cmd(0x1E, h, 8000)
+    d.cmd(0x20, h, 64)
+    d.cmd(0x1F, h, 9999)
+    d.check("paused", registers(d))
+    d.cmd(0x14, h)
+    d.check("continued", registers(d))
+
+
+# ---- ramps ----
+
+def toward_zero(a, b):
+    return math.trunc(a / b) if abs(a) < 1 << 50 else 0
+
+
+def ramp(present, target, ticks, keep=lambda n: n, scale=32):
+    """The value after each tick, by the page, for ever; `keep` is what the driver makes of the value set."""
+    distance = target - present
+    if ticks == 0 or distance == 0:
+        present = keep(target) if ticks == 0 else present
+        while True:
+            yield present
+    slow = abs(distance) < ticks
+    period = ticks // abs(distance) if slow else 1
+    step = (1 if distance > 0 else -1) if slow else toward_zero(distance * scale, ticks)
+    tick = 0
+    while True:
+        tick += 1
+        if tick % period == 0:
+            new = present + step if slow else (present * scale + step) // scale
+            new = min(new, target) if step > 0 else max(new, target)
+            present = keep(new)
+            if new == target:
+                while True:
+                    yield present
+        yield present
+
+
+def left_volumes(d, bank, index):
+    """The left volume that each sound volume from 0 to 127 gives, with a sound of volume 127 in the middle."""
+    h = start(d, bank, index)
+    d.ticks()
+    voice, out = d.playing()[-1], []
+    for volume in range(128):
+        d.cmd(0x1B, h, -(-volume * 1024 // 127), 0)
+        out.append(d.voice(voice)["volume_left"])
+    d.cmd(0x15, h)
+    d.ticks(3)
+    return out
+
+
+@scenario()
+def block_volume_ramps(d):
+    """Fades that are too fast, and rises: every step's volume by the page's formula."""
+    d.start()
+    bases = (127, 100, 64)
+    bank = d.bank(block_bank(*([[play()], base] for base in bases)))
+    volumes = left_volumes(d, bank, 0)
+    for index, base in enumerate(bases):
+        for first, goal, ticks in ((FULL, 0, 240), (FULL, 0, 60), (FULL, 0, 30), (FULL, 512, 60), (0, FULL, 240), (0, FULL, 60), (0, FULL, 30),
+                                   (0, FULL, 8), (700, 4000, 20), (FULL, 0, 1)):
+            h = start(d, bank, index, first)
+            d.ticks()
+            d.cmd(0x22, h, goal, ticks, 2)
+            voice, seen = d.playing()[-1], []
+            for _ in range(70):
+                d.ticks()
+                seen.append(d.voice(voice)["volume_left"])
+            wanted = ramp(min(127, first * base >> 10), min(127, goal * base >> 10), ticks, lambda n: n)
+            d.check(f"base {base}, {first} to {goal} in {ticks}", seen, [volumes[next(wanted)] for _ in range(70)])
+            d.cmd(0x18)
+            d.ticks(2)
+
+
+@scenario()
+def fade_and_stop(d):
+    d.start()
+    bank = d.bank(block_bank(*([[play()], base] for base in (127, 100, 50))))
+    for index, base in enumerate((127, 100, 50)):
+        for ticks in (0, 1, 30, 240):
+            h = start(d, bank, index)
+            d.ticks()
+            d.cmd(0x22, h, STOP, ticks, 2)
+            life = 0
+            while d.cmd(0x19, h) and life < 300:
+                d.ticks()
+                life += 1
+            d.check(f"base {base}, {ticks} ticks", life)
+            d.ticks(2)
+            d.check("voices", d.playing(), [])
+
+
+@scenario()
+def fade_and_stop_that_does_not_stop(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    silent = start(d, bank, 0, 0)
+    d.cmd(0x22, silent, STOP, 20, 2)
+    fading = start(d, bank)
+    d.cmd(0x22, fading, 0, 20, 2)
+    d.ticks(2)
+    d.cmd(0x22, fading, STOP, 20, 3)
+    turned = start(d, bank)
+    d.cmd(0x22, turned, STOP, 100, 2)
+    d.ticks(2)
+    d.cmd(0x22, turned, FULL, 0, 2)
+    d.ticks(120)
+    busy(d, "playing", silent, fading, turned, expected=[1, 1, 1])
+    d.cmd(0x22, silent, STOP, 0, 2)
+    busy(d, "at once", silent, expected=[0])
+
+
+@scenario()
+def note_and_bend_ramps(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    for goal, ticks in ((8680, 100), (8680, 99), (7000, 30), (7690, 45), (7670, 45), (7681, 1), (9000, 0), (7680, 30), (-300, 60), (16383, 7)):
+        h = start(d, bank)
+        d.cmd(0x24, h, goal, ticks, 2)
+        seen = [d.cmd(0x1D, h)]
+        for _ in range(60):
+            d.ticks()
+            seen.append(d.cmd(0x1D, h))
+        wanted = ramp(7680, goal, ticks, scale=1)
+        first = goal if ticks == 0 else 7680
+        d.check(f"note {goal} in {ticks}", seen, [first] + [next(wanted) for _ in range(60)])
+        d.cmd(0x15, h)
+        d.ticks()
+    for goal, ticks in ((32767, 50), (-32768, 33), (20, 50), (-5000, 0)):
+        h = start(d, bank)
+        d.cmd(0x25, h, goal, ticks, 2)
+        wanted = ramp(0, goal, ticks, scale=1)
+        seen = []
+        for _ in range(55):
+            d.ticks()
+            seen.append(d.sim.call("snd989", 37, h))
+        d.check(f"bend {goal} in {ticks}", [v - (1 << 32) if v >> 31 else v for v in seen], [next(wanted) for _ in range(55)])
+        d.check(f"pitch after bend {goal}", registers(d))
+        d.cmd(0x15, h)
+        d.ticks()
+
+
+@scenario()
+def note_ramp_needs_a_note(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.cmd(0x1E, h, 0)
+    d.cmd(0x24, h, 5000, 10, 2)
+    d.cmd(0x24, h, 5000, 0, 2)
+    d.ticks(12)
+    d.check("note", d.cmd(0x1D, h), 0)
+
+
+@scenario()
+def pan_ramps(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    for first, goal, way, ticks, mode in ((350, 10, 0, 10, 2), (10, 350, 0, 10, 2), (350, 10, -1, 20, 2), (10, 350, 1, 20, 2), (0, 180, 0, 20, 2),
+                                          (180, 0, 0, 20, 2), (0, 180, -1, 20, 2), (90, 95, 0, 30, 2), (95, 90, 0, 30, 2), (0, 90, 0, 60, 4),
+                                          (0, 90, -5, 40, 4), (0, 3, 0, 30, 4), (0, 6, 0, 30, 4), (40, 200, 7, 0, 2), (40, 40, 0, 9, 2),
+                                          (40, 40, 0, 9, 4), (300, -1, 0, 0, 2), (359, 0, 1, 5, 2)):
+        h = start(d, bank, 0, FULL, first)
+        d.ticks()
+        d.cmd(0x23, h, goal, way, ticks, mode)
+        d.check("at once", registers(d))
+        follow(d, f"{first} to {goal}, way {way}, {ticks} ticks, mode {mode}", 45)
+        d.cmd(0x18)
+
+
+@scenario()
+def ramps_that_replace_ramps(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.cmd(0x24, h, 8680, 100, 2)
+    d.ticks(10)
+    d.check("before", d.cmd(0x1D, h), 7780)
+
+    def seen(ticks):
+        out = []
+        for _ in range(ticks):
+            d.ticks()
+            out.append(d.cmd(0x1D, h))
+        return out
+
+    d.cmd(0x24, h, 8780, 10, 3)             # 100 in 10 ticks between the targets, so 10 a tick
+    d.check("mode 3", seen(5), [7790, 7800, 7810, 7820, 7830])
+    d.cmd(0x24, h, 7000, 20, 2)             # 830 in 20 ticks
+    d.check("mode 2", seen(3), [7789, 7748, 7707])
+    d.cmd(0x24, h, 7000, 50, 3)
+    d.check("mode 3, same target", d.cmd(0x1D, h), 7000)
+    d.cmd(0x24, h, 7500, 50, 3)
+    d.check("mode 3 without a ramp", seen(3), [7010, 7020, 7030])
+    d.cmd(0x24, h, 7400, 0, 3)
+    d.check("no ticks", [d.cmd(0x1D, h), *seen(2)], [7400] * 3)
+    d.cmd(0x23, h, 90, 0, 30, 2)
+    d.ticks(5)
+    d.cmd(0x23, h, 30, 0, 30, 3)
+    follow(d, "pan, mode 3", 40)
+    d.cmd(0x23, h, 200, 0, 60, 2)
+    d.ticks(5)
+    d.cmd(0x23, h, 100, 0, 60, 4)
+    follow(d, "pan, mode 4", 40)
+    d.cmd(0x22, h, 0, 60, 2)
+    d.ticks(5)
+    d.cmd(0x22, h, 512, 60, 3)
+    follow(d, "volume, mode 3", 40)
+
+
+@scenario()
+def setting_does_not_end_a_ramp(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.cmd(0x24, h, 8680, 100, 2)
+    d.ticks(5)
+    d.cmd(0x1E, h, 8000)
+    d.ticks(3)
+    d.check("goes on from the value set", d.cmd(0x1D, h), 8030)
+    d.cmd(0x1E, h, 9000)
+    d.ticks()
+    d.check("from beyond the target", d.cmd(0x1D, h), 8680)
+    d.cmd(0x1E, h, 7000)
+    d.ticks(5)
+    d.check("then it is over", d.cmd(0x1D, h), 7000)
+    d.cmd(0x23, h, 90, 0, 45, 2)
+    d.ticks(5)
+    d.cmd(0x1B, h, KEEP, 40)
+    follow(d, "pan", 40)
+
+
+@scenario()
+def ramps_at_the_same_time(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.ticks()
+    d.cmd(0x22, h, 300, 50, 2)
+    d.cmd(0x23, h, 100, 1, 50, 2)
+    d.cmd(0x24, h, 9000, 50, 2)
+    d.cmd(0x25, h, 20000, 50, 2)
+    follow(d, "all four", 80)
+
+
+@scenario()
+def ramps_64_at_a_time(d):
+    d.start()
+    bank = d.bank(block_bank([WAIT]))
+    sounds = [start(d, bank) for _ in range(17)]
+    for h in sounds:
+        d.cmd(0x22, h, 0, 1000, 2)
+        d.cmd(0x23, h, 90, 0, 1000, 2)
+        d.cmd(0x25, h, 100, 1000, 2)
+        d.cmd(0x24, h, 100, 1000, 2)
+    d.check("notes", [d.cmd(0x1D, h) for h in sounds[15:]], [7680, 100])
+    d.cmd(0x22, sounds[16], STOP, 60, 2)
+    d.ticks(70)
+    busy(d, "a fade without a ramp does not end the sound", sounds[16], expected=[1])
+    d.cmd(0x24, sounds[0], 100, 0, 2)       # ends its ramp, which another sound can have
+    d.cmd(0x24, sounds[16], 1100, 1000, 2)
+    d.ticks(5)
+    d.check("a ramp is free again", d.cmd(0x1D, sounds[16]), 105)
+
+
+@scenario()
+def paused_sounds_do_not_ramp(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.cmd(0x24, h, 8680, 100, 2)
+    d.ticks(5)
+    d.cmd(0x13, h)
+    d.ticks(20)
+    d.check("paused", d.cmd(0x1D, h), 7730)
+    d.cmd(0x14, h)
+    d.ticks(5)
+    d.check("continued", d.cmd(0x1D, h), 7780)
+
+
+# ---- pause ----
+
+@scenario()
+def pause_does_not_count(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.ticks()
+    before = registers(d)
+    d.cmd(0x14, h)
+    d.check("continue without pause", registers(d), before)
+    d.cmd(0x13, h)
+    d.cmd(0x13, h)
+    d.ticks(3)
+    d.cmd(0x14, h)
+    d.check("one continue", registers(d), before)
+
+
+@scenario()
+def pause_by_channel(d):
+    d.start()
+    bank = d.bank(block_bank(*([[play()], 127, channel] for channel in (0, 1, 2, 3))))
+    sounds = [start(d, bank, i) for i in range(4)]
+    d.ticks()
+    paused = lambda: [int(v.pitch == 0) for v in d.sim.voices()]
+    d.cmd(0x13, sounds[3])
+    d.cmd(0x16, 0b0110)
+    d.check("1 and 2, and 3 by itself", paused(), [0, 1, 1, 1])
+    late = start(d, bank, 1)
+    d.ticks()
+    d.check("a later sound is not paused", paused(), [0, 1, 1, 1, 0])
+    d.cmd(0x17, 0b0001)
+    d.check("nothing to continue in 0", paused(), [0, 1, 1, 1, 0])
+    d.cmd(0x17, 0b1010)
+    d.check("1 and 3", paused(), [0, 0, 1, 0, 0])
+    d.cmd(0x16, -1)
+    d.check("all", paused(), [1] * 5)
+    d.cmd(0x17, -1)
+    d.check("none", paused(), [0] * 5)
+    busy(d, "all play", *sounds, late, expected=[1] * 5)
+
+
+@scenario()
+def channel_volume_while_paused(d):
+    d.start()
+    bank = d.bank(block_bank([[play()], 127, 1]))
+    h = start(d, bank)
+    d.ticks()
+    d.cmd(0x13, h)
+    d.cmd(9, 1, 300)
+    d.cmd(0x14, h)
+    d.check("continued", registers(d))
+    d.cmd(9, 1, FULL)
+
+
+# ---- stop ----
+
+@scenario()
+def stop_releases(d):
+    d.start()
+    bank = d.bank(block_bank([[play(release=0x1FD2)]]))
+    released, paused = start(d, bank), start(d, bank)
+    d.ticks(3)
+    d.cmd(0x15, released)
+    d.cmd(0x13, paused)
+    d.cmd(0x15, paused)
+    busy(d, "handles", released, paused, expected=[0, 0])
+    out = []
+    for _ in range(100):
+        d.ticks()
+        out.append(d.playing())
+    d.check("voices", out)
+
+
+@scenario()
+def stop_sounds_of_a_bank(d):
+    d.start()
+    banks = [d.bank(block_bank([[play(release=0x1FDF)]], [[play(), play()]])) for _ in range(2)]
+    for silence in (0, 1):
+        sounds = [start(d, b, i) for b in banks for i in (0, 1)]
+        d.ticks(2)
+        d.sim.call("snd989", 30, banks[0], silence)
+        busy(d, f"silence {silence}", *sounds, expected=[0, 0, 1, 1])
+        follow(d, "voices", 20)
+        d.cmd(0x18)
+
+
+@scenario()
+def unload_stops_and_silences(d):
+    d.start()
+    first, second = (d.bank(block_bank([[play(release=0x1FDF)]])) for _ in range(2))
+    sounds = [start(d, first), start(d, second)]
+    d.ticks(2)
+    d.cmd(6, first)
+    busy(d, "handles", *sounds, expected=[0, 1])
+    d.check("voices", registers(d))
+    d.ticks(2)
+    d.check("after", registers(d))
+
+
+@scenario()
+def commands_in_one_call(d):
+    """Start, change and stop between two ticks."""
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.batch((0x1B, h, 400, 90), (0x20, h, 100), (0x15, h), (0x12, bank, 0, 600, 0, 0, 0))
+    d.ticks(3)
+    d.check("voices", registers(d))
+
+
+# ---- exported functions ----
+
+@scenario()
+def exported_functions(d):
+    d.start()
+    bank = d.bank(block_bank([[play()], 100, 1, 60]))
+    call = lambda number, *arguments: d.sim.call("snd989", number, *(a & 0xFFFFFFFF for a in arguments))
+    h = call(24, bank, 0, FULL, -1, 0, 500)
+    d.ticks()
+    d.check("start and questions", [call(25, h) == h, call(26, bank, 0), call(34, bank, 0), call(35, h), call(37, h), call(39, h)],
+            [True, 1, 7680, 7680, 500, 0])
+    for number, *arguments in ((32, 512, 20), (33, 8000), (36, -900), (38, 64), (27,), (28,), (40, 100, 10, 2), (41, 200, 0, 10, 2),
+                               (42, 7000, 10, 2), (43, 0, 10, 2)):
+        call(number, h, *arguments)
+        follow(d, f"function {number}", 12)
+    call(67, 2)
+    d.check("paused by channel", [r[3] for r in registers(d)], [0])
+    call(68, 2)
+    d.check("continued by channel", registers(d))
+    call(29, h)
+    d.check("stopped", call(25, h), 0)
+    d.check("bend of a stale handle", call(37, h), 0)
 
 
 def stream(d, sector, volume=FULL, cued=0):

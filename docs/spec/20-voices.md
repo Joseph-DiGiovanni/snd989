@@ -325,6 +325,14 @@ If A is 0, the pair is (0, 0). In mode 1 (mono), the pair is (A, A).
 
 Otherwise the pan angles are added, in degrees: 0 is in front, 90 right, 180 behind, 270 left.
 
+```
+tone sound   pan = sound + program + tone
+effect       pan = sound + tone
+music        pan = MIDI channel + sound + program + tone
+stream       pan = sound + channel
+ring         pan = its own
+```
+
 The sum is brought into 0 to 359 by adding or subtracting 360, and `i = (pan + 90) mod 360`. (*Defect:* one that
 is negative is not. Down to -90 this makes no difference. Below, the original reads outside its table, and any
 loudness can come out, for all kinds of sounds and for the ring. A replacement brings every sum into the range.)

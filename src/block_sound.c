@@ -1,0 +1,286 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * Block sounds: small programs of grains that play samples. This is the player; grain.c has the grains. */
+#include "block_sound.h"
+
+#include "iop.h"
+
+static struct block_sound block_sounds[BLOCK_SOUNDS];
+
+void blocks_reset(void)
+{
+    sound_pool_set(SOUND_BLOCK, block_sounds, BLOCK_SOUNDS, sizeof block_sounds[0]);
+}
+
+/* Volume and pan */
+
+static void set_level(const struct block_sound *b, struct voice *v)
+{
+    s32 level = LEVEL_UNIT * v->tone_volume * b->sound.volume / FULL_VOLUME;
+    volume_set_pair(&v->pair, level, b->sound.pan + v->tone_pan);
+}
+
+/* Returns whether volume or pan are not what they were. */
+static bool compute_level(struct block_sound *b)
+{
+    s32 volume = clamp_s32(b->own_volume, 0, FULL_VOLUME);
+    s32 pan = wrap_angle(b->game_pan);
+    bool changed = volume != b->sound.volume || pan != b->sound.pan;
+
+    b->sound.volume = volume;
+    b->sound.pan = pan;
+    return changed;
+}
+
+static void write_level(struct block_sound *b)
+{
+    voices_lock();
+    FOR_EACH_VOICE (v, b->voices) {
+        set_level(b, v);
+        voice_write_volume(v);
+    }
+    voices_unlock();
+}
+
+/* The new volume is cut to 16 bits before it is limited. */
+static void set_own_volume(struct block_sound *b, s32 volume)
+{
+    b->own_volume = min_s32((s16)volume, FULL_VOLUME);
+}
+
+static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
+{
+    struct block_sound *b = block_of(s);
+
+    if (volume < 0)
+        set_own_volume(b, -volume);
+    else if (volume != SND_VOLUME_KEEP)
+        set_own_volume(b, volume * b->base_volume >> 10);
+    if (pan == SND_PAN_OF_BANK)
+        b->game_pan = block_record(b)->pan;
+    else if (pan != SND_PAN_KEEP)
+        b->game_pan = pan;
+    if (compute_level(b))
+        write_level(b);
+}
+
+/* Pitch */
+
+static void write_pitch(struct block_sound *b)
+{
+    voices_lock();
+    FOR_EACH_VOICE (v, b->voices) {
+        v->bend = b->bend;
+        v->modifier = b->sound.modifier;
+        /* The voice itself keeps the note it was started with, and has that again after a pause. */
+        voice_write_pitch_at(v, b->note, b->fine);
+    }
+    voices_unlock();
+}
+
+static void compute_pitch(struct block_sound *b)
+{
+    b->bend = b->game_bend;
+    b->sound.modifier = b->game_modifier;
+}
+
+void block_refresh_pitch(struct block_sound *b)
+{
+    compute_pitch(b);
+    write_pitch(b);
+}
+
+static void set_bend(struct sound *s, s16 bend)
+{
+    block_of(s)->game_bend = bend;
+    block_refresh_pitch(block_of(s));
+}
+
+static void set_modifier(struct sound *s, s16 modifier)
+{
+    block_of(s)->game_modifier = modifier;
+    block_refresh_pitch(block_of(s));
+}
+
+static void set_note(struct sound *s, s32 note)
+{
+    block_of(s)->note = note_of(note);
+    block_of(s)->fine = fine_of(note);
+    block_refresh_pitch(block_of(s));
+}
+
+static s32 get_note(const struct sound *s)
+{
+    const struct block_sound *b = (const struct block_sound *)s;
+    return b->note * 128 + b->fine;
+}
+
+static s32 get_bend(const struct sound *s) { return ((const struct block_sound *)s)->game_bend; }
+
+/* Voices */
+
+void block_play_tone(struct block_sound *b, const struct tone *tone)
+{
+    struct voice *v;
+
+    compute_level(b);
+    voices_lock();
+    v = voice_allocate(b->sound.channel, tone->priority);
+    if (v) {
+        voice_set_tone(v, tone);
+        v->note = b->note;
+        v->fine = b->fine;
+        v->bend = b->bend;
+        v->modifier = b->sound.modifier;
+        set_level(b, v);
+        voice_start(v, &b->sound, tone);
+        mask_add(b->voices, v);
+    }
+    voices_unlock();
+}
+
+void block_end_voices(struct block_sound *b, bool silence)
+{
+    const u32 mask[CORES] = {b->voices[0], b->voices[1]};
+
+    b->voices[0] = b->voices[1] = 0;
+    voices_lock();
+    voices_end(mask, silence);
+    voices_unlock();
+}
+
+static void end(struct block_sound *b)
+{
+    sound_end(&b->sound);
+}
+
+/* A sound without grains to run ends with its last voice. */
+static void voice_lost(struct sound *s, struct voice *v)
+{
+    struct block_sound *b = block_of(s);
+
+    if (!mask_has(b->voices, v))
+        return;
+    mask_remove(b->voices, v);
+    if (b->position == NO_POSITION && !block_has_voices(b))
+        end(b);
+}
+
+/* Running the grains */
+
+/* Runs the grain at the position and moves on. Returns false when the sound ends with it. */
+static bool run_grain(struct block_sound *b)
+{
+    const struct block_record *record = block_record(b);
+    s32 extra = grain_run(b, &record->grains[b->position]);
+
+    if (extra < 0)
+        return false;
+    b->position++;
+    if (b->position >= record->grain_count) {
+        if (!block_has_voices(b))
+            return false;
+        b->position = NO_POSITION;
+    } else {
+        b->countdown = record->grains[b->position].delay + extra;
+    }
+    return true;
+}
+
+/* More grains than this without a delay between them are a loop that would never end. */
+enum { MOST_GRAINS_AT_ONCE = 4096 };
+
+static bool step(struct sound *s)
+{
+    struct block_sound *b = block_of(s);
+    int grains = 0;
+
+    if (s->paused || b->position == NO_POSITION)
+        return false;
+    b->countdown--;
+    while (b->countdown <= 0 && b->position != NO_POSITION)
+        if (!run_grain(b) || ++grains > MOST_GRAINS_AT_ONCE)
+            return true;
+    return false;
+}
+
+static void stop(struct sound *s, bool silence)
+{
+    struct block_sound *b = block_of(s);
+
+    block_end_voices(b, silence || s->paused);
+    end(b);
+}
+
+/* Starting */
+
+static struct block_sound *take_block(struct block_bank *bank, const struct block_record *record,
+                                      const struct block_start *start)
+{
+    struct block_sound *b = block_of(sound_take_place(SOUND_BLOCK));
+    size_t head = sizeof b->sound;
+    s32 volume;
+
+    if (!b)
+        return NULL;
+    memset((u8 *)b + head, 0, sizeof *b - head);
+    b->sound.record = record;
+    b->sound.channel = record->channel;
+    b->bank = bank;
+    b->base_volume = b->sound.ramp_base = record->volume;
+    volume = start->volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : start->volume;
+    set_own_volume(b, volume * b->base_volume >> 10);
+    b->game_pan = start->pan;
+    if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
+        b->game_pan = record->pan;
+    b->game_bend = start->bend;
+    b->note = BLOCK_NOTE;
+    /* Both are brought into range at the first tone. A ramp from before that can tell. */
+    b->sound.volume = b->own_volume;
+    b->sound.pan = b->game_pan;
+    b->bend = start->bend;
+    /* As in the original it is not kept: it is gone when the pitch is computed for the first time. */
+    b->sound.modifier = start->modifier;
+    sound_new_handle(&b->sound);
+    return b;
+}
+
+/* NULL when nothing plays after the first grains */
+static struct block_sound *start_block(struct block_bank *bank, s32 index, const struct block_start *start)
+{
+    struct block_record *record;
+    struct block_sound *b;
+    int grains = 0;
+    bool goes_on = true;
+
+    if (index < 0 || index >= bank->sound_count)
+        return NULL;
+    record = &bank->sounds[index];
+    if (!record->grain_count)
+        return NULL;
+    if (record->flags & BLOCK_EXCLUSIVE)
+        sounds_stop_of_record(record, false);
+    b = take_block(bank, record, start);
+    if (!b)
+        return NULL;
+    b->countdown = record->grains[0].delay;
+    while (goes_on && b->countdown == 0 && b->position != NO_POSITION)
+        goes_on = run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE;
+    if (!goes_on || (b->countdown == 0 && !block_has_voices(b))) {
+        sound_stop(&b->sound, false);
+        return NULL;
+    }
+    sound_enter(&b->sound);
+    return b;
+}
+
+u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start)
+{
+    const struct block_sound *b = start_block(bank, index, start);
+    return b ? b->sound.handle : 0;
+}
+
+const struct sound_class block_class = {
+    .step = step, .stop = stop, .pause = sound_pause_voices, .resume = sound_resume_voices,
+    .set_volume_pan = set_volume_pan, .set_modifier = set_modifier, .set_bend = set_bend,
+    .set_note = set_note, .get_note = get_note, .get_bend = get_bend, .voice_lost = voice_lost};

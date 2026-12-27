@@ -9,6 +9,7 @@ import makebank
 LOOPED, ONE_SHOT, SHORT = 0, 1, 2       # the samples of every bank: endless, 0.6 s and 23 ms at 48000 Hz
 SAMPLES = [makebank.square(), makebank.square(frames=1030, loop=False), makebank.square(frames=40, loop=False)]
 ALWAYS = 30000                          # a delay longer than any scenario
+KEEP_VOLUME, KEEP_PAN = 0x7FFFFFFF, -2
 
 
 def grain(kind, *shorts, delay=0, data=None):
@@ -20,10 +21,15 @@ def tone(sample=LOOPED, volume=127, pan=0, priority=64, center=-60, fine=0, down
     return grain(1, delay=delay, data=makebank.tone(sample, volume, pan, priority, center, fine, down, up, adsr1, adsr2, flags))
 
 
+def lfo(number, target, shape, depth, step, width=1024, other=0, flags=0, start=0, delay=0):
+    return grain(4, delay=delay, data=struct.pack("<BBBBHHBBHI", number, target, other, shape, width, depth, flags, 0, start, step))
+
+
 def wait(ticks=ALWAYS): return grain(0x14, delay=ticks)
 def loop_start(delay=0): return grain(0x15, delay=delay)
 def end(delay=0): return grain(0x18, delay=delay)
 def mark(number, delay=0): return grain(0x23, number, delay=delay)
+def silence(delay=0): return grain(0x2A, delay=delay)
 
 
 def sound(grains, volume=127, channel=0, pan=0, flags=0):
@@ -40,3 +46,7 @@ def play(d, handle, index, volume=0x400, pan=0, pitch=0, bend=0):
     h = d.cmd(0x11, handle, index, volume, pan, pitch, bend)
     d.check(f"start {index}", h != 0)
     return h
+
+
+def alive(d, name, h, expected=None):
+    d.check(name, d.cmd(0x19, h) == h, expected)

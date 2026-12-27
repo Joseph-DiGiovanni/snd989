@@ -11,6 +11,7 @@ ERROR = 100                                     # the number of the callback tha
 SOUND_MEMORY = 0x200000 - 0x5040
 # Sectors of a bank of effects and of a stream on the game's disc
 EFFECTS = 123171
+LOOPING = 5                                     # one of its sounds, which goes on until it is stopped
 
 
 # ---- helpers ----
@@ -172,6 +173,18 @@ def shutdown_with_reverb(d):
     memory(d, "all sound memory free")
 
 
+@scenario(iso=True)
+def shutdown_unloads_banks_and_stops_their_sounds(d):
+    d.start()
+    bank = d.load(3, EFFECTS, 0)
+    d.cmd(8)
+    d.cmd(0x11, bank, LOOPING, 0x400, 0, 0, 0)
+    d.ticks(10)
+    reply(d, 1)
+    d.start()
+    memory(d, "all sound memory free")
+
+
 # ---- the tick ----
 
 @scenario()
@@ -250,6 +263,40 @@ def batch_runs_within_a_tick(d):
 def unknown_function_of_the_load_service(d):
     d.start()
     d.check("results", [d.load(n, 0, 0) for n in (0, 1, 6, 0x11, 0x56, 0x58, 0x5A)])
+
+
+# ---- argument words ----
+
+@scenario(iso=True)
+def halfword_arguments_ignore_the_high_half(d):
+    d.start()
+    bank = d.load(3, EFFECTS, 0)
+    d.cmd(8)
+    for high in (0, 0x7FFF0000, 0xFFFF0000):
+        sound = d.cmd(0x11, bank, LOOPING, 0x400, 90, high | 0x0123, high | 0xF000)
+        d.ticks(3)
+        d.cmd(0x1F, sound, high | 0x4000)
+        d.cmd(0x20, sound, high | 0xFF00)
+        d.ticks(2)
+        d.cmd(0x21, sound, 0x18, 0, 0, high | 0x0200, high | 0x8000)
+        d.ticks(2)
+        d.cmd(0x22, sound, high | 0x0100, high | 24, high)
+        d.ticks(30)
+        d.cmd(0x15, sound)
+        d.ticks(5)
+
+
+@scenario(iso=True)
+def fade_out_and_stop_with_sign_extension(d):
+    d.start()
+    bank = d.load(3, EFFECTS, 0)
+    d.cmd(8)
+    for word in (0xFFFFFFFC, 0x0000FFFC):       # -4 either way
+        sound = d.cmd(0x11, bank, LOOPING, 0x400, 0, 0, 0)
+        d.ticks(4)
+        d.cmd(0x22, sound, word, 20, 0)
+        d.ticks(40)
+        d.check("ended", d.cmd(0x19, sound))
 
 
 # ---- sound chip memory ----

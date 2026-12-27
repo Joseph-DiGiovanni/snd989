@@ -1,0 +1,514 @@
+# Block sounds
+
+The page is confirmed by running the original module in the simulator, on grains written for the purpose,
+and by parsing the banks of the disc. What was only read is marked.
+
+A *block sound* is a sound of an `SBlk` bank. It is a small program: a list of up to 127 *grains* that play
+samples, wait, draw random numbers, jump and set up oscillators. This page says how the program runs. The file
+format is in [40-banks.md](40-banks.md), hardware voices in [20-voices.md](20-voices.md), handles and the calls
+that all kinds of sound share in [30-sounds.md](30-sounds.md), the tick itself in [10-module.md](10-module.md).
+
+Conventions here: "divide" drops the remainder toward zero; "shift right" is arithmetic (rounds down) unless
+called logical; products are 32-bit; `rand()` is the generator below and gives 0 to 65535.
+
+## 1. What the bank gives
+
+The sound record, 12 bytes:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | s8 | volume, 0 to 127 |
+| +1 | s8 | volume channel (also the group for pausing, and what decides the voices it may use) |
+| +2 | s16 | pan, degrees |
+| +4 | s8 | count of grains; 0 = no sound here |
+| +5 | u8 | not read |
+| +6 | u16 | flags |
+| +8 | u32 | place of the first grain (a pointer after loading) |
+
+| Flag | Meaning |
+|---|---|
+| 1 | "loops". Only reported by command `0x1A`; it changes nothing in playback |
+| 2 | one at a time: a start first stops every sound made from this same record |
+| others | not read |
+
+A grain is 40 bytes: s32 type at +0, delay at +4 (only the low 16 bits are used, as s16), and 32 bytes of
+arguments from +8. **All argument offsets below count from the start of the grain.** The grains of a sound
+follow each other in the file; "index" is the position in the sound, from 0.
+
+The driver keeps some state inside the bank's memory (grain types `0x19` and `0x27`). It is shared by all
+sounds of that record and lives as long as the bank.
+
+## 2. State of a playing block sound
+
+| Name here | Type | At the start | Meaning |
+|---|---|---|---|
+| base volume | s16 | record's volume | |
+| own volume | s16 | section 3 | at most 127; what the game asked for, without the oscillators |
+| game pan | s16 | argument | degrees |
+| game bend | s16 | argument | -32768 to 32767, scaled by each tone's bend range |
+| game pitch offset | s16 | 0 | 1/128 semitones |
+| LFO volume, LFO pan, LFO bend, LFO pitch offset | s16 | 0 | written by the oscillators, added to the four above |
+| volume, pan | s16 | section 3 | the last computed result; 0 to 127 and 0 to 359 from the first tone or change on, as given before |
+| note, fine | s8 | 60, 0 | |
+| four registers | s8 | 0 | numbered 0 to 3; each sound has its own. There are no global registers |
+| position | s16 | 0 | index of the next grain, or *none* |
+| countdown | s16 | delay of grain 0 | ticks |
+| choice | | off | grains left in the running choice, and how many to skip after it |
+| four oscillators | | off | section 8 |
+| voices | | none | the hardware voices it owns |
+
+Effective bend = game bend + LFO bend, clamped to s16. Effective pitch offset = game pitch offset + LFO pitch
+offset, wrapped to s16. Both are recomputed only when the game, a grain or an oscillator *changes* one of the
+parts, not when a tone starts. The **pitch offset of the start** goes into the tones until then. It is no part
+of the game pitch offset, so it is lost at the first change of any of these; `0x20` sets one that stays.
+
+## 3. Starting
+
+Arguments: bank, index, volume, pan, pitch offset (s16), bend (s16); this is the order of the command words of
+`0x11` and `0x12` too.
+
+1. The result is 0, and nothing happens, when the index is negative or not below the bank's count of sounds,
+   or the record has no grains. Nothing is printed.
+2. Base volume and base pan are the record's.
+3. Volume `0x7FFFFFFF` means 1024. Own volume = (volume x base volume) shifted right by 10, at most 127.
+   Negative volumes have **no** special meaning here (they do in section 6).
+4. Pan -1 and -2 both mean the base pan. The game pan is then that number. The sound's pan is the game pan as
+   it is: until the first tone, or a command or oscillator that sets volume or pan, neither is brought into
+   range, so 747 stays 747 and the volume can be below 0. Only a ramp ([30-sounds.md](30-sounds.md)) set in
+   that time can tell, because it starts from these numbers.
+5. With flag 2, all sounds of the same record are stopped first, as by the stop command (with their release
+   part, section 5).
+6. One of the 64 block sounds is taken. When none is free the result is 0, without a message. No block sound
+   is ever stolen, and there is no other limit on instances.
+7. Grains run at once, in the caller's context, as long as the countdown is 0: a sound whose first grains have
+   no delay has set up its voices when the start returns. Their key-on is sent at the next tick.
+8. If the program already ended (section 4), or the countdown is 0 with no voice, the sound is stopped (release
+   part included) and the result is 0, also if the release part has a voice (section 5, "Voices without a
+   sound"). A one-shot sound whose voice was refused therefore gives 0.
+9. Otherwise the sound joins the end of the list of active sounds and the result is its handle.
+
+The sound is not in the active list while its first grains run, so a tick that comes in between does not touch
+it (its oscillators are ticked, though).
+
+## 4. Running
+
+### Each tick
+
+Sounds are served in the order they became active. A sound that is paused is left out. For the others with a
+position, the countdown goes down by 1; then grains run for as long as the countdown is 0 or less and there is
+a position. So a grain with delay *d* > 0 runs in the *d*-th tick after the grain before it, and a delay of 0
+or less means the same tick. (At the start only exactly 0 runs at once: a negative delay on the first grains
+waits for the first tick.)
+
+After all sounds: key-offs are sent, then key-ons, then the reverb work (section 11), then, on every tick for
+which the driver's tick counter (the value command `0x41` returns, already counted up for this tick) is even,
+the oscillators. A voice started by a grain is keyed on in the same tick, and an oscillator set up by a grain
+in an even tick steps once more in that tick.
+
+### One grain
+
+1. The grain does its work (table below). It either fails, or gives a number of extra ticks (0 for nearly
+   all).
+2. If it fails, the sound ends now (section 5, "End"). Position and countdown stay as they are.
+3. If a choice is running, its count of grains goes down by 1, whatever grain it was. When it reaches 0 the
+   choice is over and the position moves on by the choice's skip.
+4. The position moves on by 1.
+5. If the position is now past the last grain: with no voice, the sound ends; otherwise the position becomes
+   *none* and the sound only waits (section 5, "Fading away").
+6. Otherwise the countdown becomes the delay of the grain at the new position plus the extra ticks, as s16.
+
+Jumps set the position so that step 4 lands on the grain named below, and step 6 then applies that grain's own
+delay. A jump out of a running choice does not end the choice: its count goes on with the grains at the
+target.
+
+An endless loop with no delay in it hangs the original (section 13).
+
+### Grain types
+
+`s16 @8` is a signed 16-bit argument at offset 8 of the grain. "Fails" always prints the error (or calls the
+error handler) named, see [10-module.md](10-module.md), and then ends the sound. "Disc" is the number of grains
+of that type in the banks of *Jak and Daxter*.
+
+| Type | Disc | Arguments | What it does |
+|---|---:|---|---|
+| `0x00` | 0 | | nothing |
+| `0x01` | 2650 | tone, 24 bytes @8 | plays a sample, section 6 |
+| `0x02`, `0x03` | 0 | not read | nothing. They are not streams or music here: no grain starts either |
+| `0x04` | 0 | oscillator, @8 to @23 | sets up or stops an oscillator, section 8 |
+| `0x05`-`0x13` | 0 | | not known: the original jumps to address 0. A replacement fails; it may report an error or not |
+| `0x14` | 0 | not read | nothing; used for its delay |
+| `0x15` | 0 | not read | start of a loop; does nothing itself |
+| `0x16` | 0 | not read | goes to the nearest `0x15` before it; its delay counts each time round. None: fails, error 8. Loops do not nest properly: an outer `0x16` finds the inner `0x15` if that is nearer |
+| `0x17` | 0 | not read | leaves the loop: goes to the grain after the next `0x16`. None: fails, error 9 |
+| `0x18` | 0 | | ends the sound. Fails without a message |
+| `0x19` | 22 | s16 choices @8, s16 size @10, s16 last @12 | random choice, below |
+| `0x1A` | 0 | s16 most @8 | gives `rand() mod (most + 1)` extra ticks, so 0 to `most` before the next grain |
+| `0x1B` | 0 | s16 percent @8 | random bend, below |
+| `0x1C` | 0 | s16 amount @8 | sets the bend, below |
+| `0x1D` | 0 | s16 amount @8 | adds to the bend, below |
+| `0x1E` | 0 | s16 register @8, s8 value @10 | register = value |
+| `0x1F` | 0 | s16 register @8, s16 low @10, s16 high @12 | register = `low + rand() mod (high - low + 1)`, kept as s8; *high* may be below *low*, below |
+| `0x20` | 0 | s16 register @8 | register + 1, at most 127 |
+| `0x21` | 0 | s16 register @8 | register - 1, at least -128 |
+| `0x22` | 0 | s16 register @8, s16 test @10, s16 value @12 | skips the next grain when the test is false. Tests: 0 register < value, 1 register = value, 2 register > value; any other number never skips. Comparison is signed |
+| `0x23` | 0 | s16 mark @8 | a marker; does nothing itself |
+| `0x24` | 0 | s16 mark @8 | goes to the first marker of the sound (from grain 0) with that number. None: fails, error 11 |
+| `0x25` | 0 | s16 low @8, s16 high @10 | the same with the number `low + rand() mod (high - low + 1)`. None: fails, error 12, first argument the number |
+| `0x26` | 0 | not read | waits until the sound has no voice: while it has one, this grain stays the next one, with 1 extra tick (so it tests again every delay + 1 ticks, or every tick with delay 0). |
+| `0x27` | 0 | s16 choices @8, s16 size @10, s16 next @12 | choice in turn, below |
+| `0x28` | 0 | s16 amount @8, s16 register @10 | register + amount, clamped to -128 to 127. The register is the *second* argument |
+| `0x29` | 0 | not read | keys off all voices of the sound and lets go of them, below |
+| `0x2A` | 0 | not read | the same, but silences them at once |
+| `0x2B` | 0 | not read | start of the release part. Reached in the normal run, it goes to the end of the grains, as if it were the last one |
+
+Types from `0x2C` on and negative types are not checked, nor are register numbers: section 13. The banks use no
+registers.
+
+**Choices.** After a `0x19` or `0x27` grain at index *i* come `choices` runs of `size` grains each. Run *c*
+is played: the position goes to *i* + 1 + *c* x `size`, and after `size` more grains it goes to the grain
+after all the runs, *i* + 1 + `choices` x `size`.
+
+- `0x19`: *c* = `rand() mod choices`. If that equals `last`, *c* is one more, and 0 when that equals
+  `choices`. Then `last` = *c*, in the bank. So the same run never comes twice in a row (except with one
+  choice), also over different sounds of that record, and the run after the last one is twice as likely as the
+  others. All files have `last` = 0, so the very first pick is never run 0 if there are more.
+- `0x27`: *c* = `next`; then `next` + 1, and 0 when that equals `choices`.
+- A choice inside a running choice fails: `0x19` with error 10 (arguments: the word at +12 of the bank header,
+  the index of the sound, the index of the grain + 1, 0), `0x27` with error 13 (arguments 0).
+
+**Random numbers with *high* below *low*.** The count `high - low + 1` in `0x1F` and `0x25` is then below 0. Its
+sign has no effect: the remainder is that of a division by the count without it, never below 0, and is added to
+*low*. So 12 to 10 always gives 12, 12 to 9 gives 12 or 13, 3 to -3 gives 3 to 7, and 100 to 0 gives 100 to 198,
+of which the register keeps the low 8 bits as s8. `0x1A` with *most* below -1 is the same: -5 gives 0 to 3
+ticks. For a count of 0 see section 13.
+
+**Bend.** These set the *game bend*, as command `0x1F` does, so they replace what the game set and the game
+replaces what they set. Voices already playing change at once.
+
+- `0x1B`: r = `rand() mod 32767`; v = r x 65535 / 32767 - 32768 (from -32768 to 32764); bend = v x percent /
+  100, kept as s16. Each division drops its remainder. With a percentage above 100 it can wrap.
+- `0x1C`: amount >= 0: amount x 32767 / 127. Amount < 0: -(-amount x 32768 / 127). Kept as s16.
+- `0x1D`: **effective** bend, so with the oscillator's part, + amount x 32767 / 127, clamped to s16.
+
+**Key-off by grain.** After `0x29` or `0x2A` the voices no longer belong to the sound: volume, pan and pitch
+changes do not reach them, and the sound can end before they do.
+
+## 5. Ending
+
+There are two ways out, and only the first one plays the release part.
+
+### End
+
+The sound is stopped as by the stop command when a grain fails (`0x18` included), when the grains run out with
+no voice, or when the start finds nothing left (section 3, 8).
+
+### Stopping, and the release part
+
+Stopping one block sound:
+
+1. The sound is marked *stopping*.
+2. If it has a `0x2B` grain (the first one counts) that is not its last grain: all its voices are keyed off
+   and let go; the position goes to the grain after the `0x2B`; and grains run, **ignoring all delays**, until
+   they run out or one fails. If the sound has a voice after that, it is not freed: it stays active, with the
+   same handle, and fades away as below. Its oscillators go on.
+3. In every other case the oscillators are unlinked, the voices are keyed off (silenced at once if the sound
+   is paused, or the caller asked for silence, as "stop all" does), and the sound is freed.
+
+Notes:
+
+- A stop command on a sound that is already playing its release part does step 2 again: it keys off the
+  release voices and starts new ones. "Stop all" silences all voices afterwards, which ends such sounds.
+- `0x26` hangs the original when it runs in the release part while a voice sounds, because its delay is
+  ignored (section 13).
+- A failing grain leaves the position on itself. If a release part ends by failing while it has voices, the
+  sound is active with a position, the grain fails again when its countdown runs out, and the release part
+  starts over, for as long as it starts voices. "Stop all" then never returns (section 13).
+- A choice that was running when the stop came is not cancelled.
+- No bank on the disc has a `0x2B` grain, so in *Jak and Daxter* a stop is always step 3.
+
+### The order of stops
+
+One sound is stopped by steps 1 to 4 above, completely, before the next: its release part runs, then its
+voices are let go or, for silence, get volume left 0 and volume right 0, in rising order of the voices.
+
+**"Stop all" (`0x18`)**, with silence:
+
+1. It goes through the active sounds in the order they became active and stops each.
+2. After that, all 48 voices are silenced, 0 to 47, also those that are free: `VOLL` and `VOLR` are written for
+   each. Release voices end with this.
+3. If a sound is still active, it waits ([30-sounds.md](30-sounds.md)).
+
+**Unloading a bank, and export 30** (with silence, or with release if its second argument is 0), go through the
+sounds of the bank by index, from 0. For each, all active sounds are looked at, in the order they became active,
+and each one made from that record is stopped. There is no step 2: sounds with a release voice go on. **A start
+with flag 2** does the same, with release, for its one record.
+
+### When its place is free again
+
+The place among the 64 is what a handle's bits 16 to 23 name; a start takes the free one with the lowest
+number.
+
+- A stopped sound without a release voice: after its own release part has run and its voices were let go or
+  silenced.
+- A stopped sound with a release voice, and one that fades away: at the loss of its last voice. For an
+  envelope that ran out this is found at the start of a tick, before any grain runs; for a stolen voice it
+  is the moment of the theft, before the new tone is started.
+- A sound that ends in its own start (result 0): when the start returns, always, even if its release part has
+  a voice. That is a fault, "voices without a sound" below.
+
+### Voices without a sound
+
+A sound can end in its first grains, with result 0, and its release part can start voices all the same: a grain
+fails there, or the grains run out (or into the `0x2B`) with no voice. The original then forgets the sound and
+leaves the voices. They go on to the end of their sample, a looping one without end. Then:
+
+- Only "stop all" or a theft ends them. Unloading the bank does not: they play on from memory that is free.
+  Pausing by volume channel (`0x16`) passes them by. A new volume of their channel (`0x09`) is heard.
+- The next start gets the place. Volume, pan, pitch and stop of that sound leave the old voices alone, but
+  pausing and continuing it reaches them too.
+
+**A replacement need not copy this, and should not:** the start gives 0, and the sound stays active, stopping,
+until its release voices have ended, so that an unload, a pause by channel and "stop all" find it. Its place
+is taken as long, so later handles can have other place numbers than in the original, and "stop all" and a
+pause or an unload can then write to voices that the original leaves out. A comparison has to avoid the case:
+a sound with a release part whose first grain has a delay of 1 or more never ends in its start.
+
+### Fading away
+
+A sound whose position is *none* does nothing more by itself. Whenever a voice leaves a block sound - its
+envelope ran out, another sound took it, or it was keyed off through its owner - the voice is taken off the
+sound's books. If that was the last one, and the position is *none*, its oscillators are unlinked and it is
+freed.
+
+The release part is **not** played on this way.
+
+## 6. Tones, volume and pan
+
+Grain `0x01` holds a tone, the same 24 bytes as in the programs of `SBv2` banks:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +8 | s8 | priority |
+| +9 | s8 | volume 0 to 127; below 0 the phase is reversed, and -60 is as loud as 60 |
+| +10, +11 | s8 | center note (negative: a sample made for 48000 Hz) and fine tuning, [20-voices.md](20-voices.md) |
+| +12 | s16 | pan; one below 0 is added as it is, see [20-voices.md](20-voices.md) for a sum below -90 |
+| +14, +15 | s8 | key range; not looked at for block sounds |
+| +16, +17 | s8 | bend range down and up, semitones |
+| +18, +20 | u16 | envelope registers |
+| +22 | u16 | flags: 1 reverb; the others are not looked at |
+| +24 | u32 | sample address |
+
+What happens, in order:
+
+1. The sound's volume and pan are computed (below).
+2. A voice is asked for in the sound's volume channel, with the tone's priority. **With no voice, the grain does
+   nothing more** and does not fail.
+3. The voice gets the sound's note, fine, effective bend and pitch offset, and is started
+   ([20-voices.md](20-voices.md)): a left/right pair from note volume 127, the sound's volume and pan, and the
+   tone's volume and pan. Registers and random numbers are not used, and nothing is drawn.
+
+The disc's banks use no volume or pan below 0 and no flag; every center note is negative.
+
+**The sound's volume and pan.** Volume = own volume + LFO volume, clamped to 0 to 127. Pan = game pan + LFO pan,
+brought into 0 to 359 by adding or subtracting 360. The volume of the channel is applied later, per voice.
+
+### Setting volume and pan (commands `0x1B`, `0x20`; fades)
+
+- Volume `0x7FFFFFFF` keeps the own volume. A negative volume -*v* means the own volume *v*, whatever the base volume
+  is. For other values it is (volume x base volume) shifted right by 10. It is at most 127.
+- Pan -2 keeps the game pan; -1 sets it to the record's pan.
+- The sound's volume and pan are computed again. If both are what they were, nothing else happens.
+- Otherwise each voice of the sound, from voice 0 up, gets a new left/right pair. The pair keeps its signs, see
+  [20-voices.md](20-voices.md). Volume left, then volume right are written, also if the sound is paused.
+
+### Setting pitch (commands `0x1E`, `0x1F`, `0x20`)
+
+- Note (`0x1E`): value / 128 is the note, the remainder is fine.
+- Bend and pitch offset: set the game bend or game pitch offset.
+- After each of these the effective values are computed, and every voice of the sound, from voice 0 up, gets its
+  new pitch, written to the pitch register, also while the sound is paused.
+
+### Pause and continue
+
+Pausing writes 0 to volume and pitch of all voices of the sound and stops its grains and its fades; the
+countdown stands still. The oscillators do **not** stop: their position moves on. Voices started while it is
+paused (by a release part) do sound. Continuing writes the remembered values back. Details in
+[30-sounds.md](30-sounds.md) and [20-voices.md](20-voices.md).
+
+## 7. Sounds among each other
+
+No grain starts or stops another sound, and no sound waits for another. Only flag 2 of the record makes one give
+way to the next (section 3).
+
+## 8. Oscillators
+
+Each sound has four, numbered 0 to 3. Grain `0x04`:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +8 | u8 | oscillator, 0 to 3 (not checked, section 13) |
+| +9 | u8 | target |
+| +10 | u8 | for targets 5 and 6: which oscillator of the sound is changed |
+| +11 | u8 | shape |
+| +12 | u16 | width of the square wave, 0 to 2048 |
+| +14 | u16 | depth, 1024 = 1.0 |
+| +16 | u8 | flags: 1 upside down, 2 random starting point |
+| +18 | u16 | starting point, 0 to 2047 |
+| +20 | u32 | step |
+
+| Target | Changes | Range *R* (depth *d*) |
+|---:|---|---|
+| 0 | nothing: stops the oscillator | |
+| 1 | LFO volume | (record's volume x *d*) shifted right by 10 |
+| 2 | LFO pan | (45 x *d*) shifted right by 8: 180 degrees at 1024 |
+| 3 | LFO pitch offset | (381 x *d*) shifted right by 6: 6096 at 1024, 47.6 semitones |
+| 4 | LFO bend | (32767 x *d*) shifted right by 10 |
+| 5 | step of another oscillator | |
+| 6 | depth of another oscillator | |
+
+The disc's banks have no oscillators.
+
+Target 0 stops the oscillator and leaves what it last added in place. Other targets replace all the settings.
+Setting an oscillator up again with another target also leaves the old contribution.
+
+**Limit.** At most 10 oscillators run in the whole driver. An eleventh is set up but never runs, silently, not
+even when one becomes free; its first value is not computed either. Setting up again one that is running keeps
+its place in the order.
+
+### Position and step
+
+The position is a point *x* from 0 to 2047 with a 16-bit fraction, one period being 2048 points. One
+evaluation takes *x* (whole points) for the value and then moves the position on by 2 x step, in units of
+1/65536 point, subtracting one period (`0x8000000`) once if the position reached it. Evaluations come on even
+ticks, so the period is 2^27 / step ticks, and step = 559240.5 x Hz.
+
+At setup the position is the starting point, or `rand() & 2047` with flag 2, with fraction 0. The first
+evaluation is done **at setup** (if the oscillator got one of the 10 places); it stores the first value, but
+does not refresh the sound. So:
+
+- a tone started after it in the same pass has the first LFO volume and pan, as those are computed at each
+  tone;
+- it does not have the first LFO bend or pitch offset, which come in only with the next change of value or the
+  next pitch call. A square wave on the bend is not heard until its first flip (but see "Values wider than 16
+  bits" below);
+- voices already playing are not touched until the value next changes.
+
+**Values wider than 16 bits.** A new pitch offset or bend (targets 3 and 4) is compared, before it is cut to
+s16, with the one that is kept. One that does not fit counts as changed at every evaluation, so the pitch
+registers are written each time, on every even tick, even if the oscillator stands still. That needs *R* above
+32767: a depth above 1024 for the bend, above about 5504 for the pitch offset. The first evaluation after the
+setup thus brings in a value that would otherwise not be heard until its first change, and tones started after
+it have it from the start. Volume and pan are not written without a change. A replacement has to do the same.
+
+### Value
+
+*v*, from -32767 to 32767, by shape, with *x* from 0 to 2047 and divisions toward zero:
+
+| Shape | *v* |
+|---:|---|
+| 0 | 0 |
+| 1 sine | 32767 x cos(2 pi *x* / 2048), remainder dropped toward zero (compared with the module's table: all 2048 equal). It starts at its **top** |
+| 2 square | 32767 for *x* < width, else -32767 |
+| 3 triangle | *x* < 512: 32767 *x* / 512; *x* < 1536: 32767 - 65534 (*x* - 512) / 1024; else 32767 (*x* - 1536) / 512 - 32767 |
+| 4 saw | *x* < 1024: 32767 *x* / 1023; else 32767 (*x* - 1024) / 1024 - 32767 |
+| 5 random | one held value per half period, below |
+
+Shapes from 6 on are not checked (section 13). Flag 1 makes *v* negative.
+
+Random: when *x* is first found below 1024 in a period, *a* = `rand()`, *b* = `rand()`, and the value is -(*a*
+& 32767) if *b* is odd, else 0. When *x* is first found at 1024 or above, *a* = `rand()` and the value is
+((*a* & 32767) - 16383) x 2. So the first half is never positive. Setting up a random oscillator draws, after
+the starting point if that is random, *a* and *b* for a first half; if the starting point is 1024 or above,
+the evaluation at setup draws the second half's number at once.
+
+### Effect
+
+| Target | New value |
+|---:|---|
+| 1 | LFO volume = (*R* x (*v* - 32767)) shifted right by 16: from 0 down to about -*R*. The volume is only ever lowered |
+| 2, 3, 4 | LFO pan, pitch offset, bend = (*R* x *v*) shifted right by 15, as s16 |
+| 5 | current step of the other = *S* + 256 x (((((*S* / 256) x *d*) logically shifted right by 10) x *v*) shifted right by 15), *S* being the step its grain set |
+| 6 | current depth of the other = *D* + (((*D* x *d*) logically shifted right by 10) x *v*) shifted right by 15, *D* being the depth its grain set, as u16; its *R* is computed again |
+
+*d* is the changing oscillator's current depth, *S* / 256 drops the remainder, and products keep their low 32
+bits. (*R* x *v* overflows for targets 3 and 4 only with depths above 1024 x 10 and 1024 x 2.) Targets 5 and 6
+work on the other oscillator's memory whether it runs or not; its own grain sets step and depth back.
+
+On an even tick all running oscillators of the driver are evaluated, in the order they were set up. After each
+one of target 1 or 2 whose number changed, its sound's volume and pan are computed and, if changed, written as
+in section 6. After each one of target 3 or 4 whose number changed, its sound's pitch is written. The refresh
+comes per oscillator, not per sound, so two bend oscillators cause two writes of the pitch register in one tick.
+
+## 9. Random numbers
+
+One generator serves the whole driver, and only what this page describes draws from it, so the sequence of
+numbers depends on the sequence of grains and random oscillators alone. It is never seeded by the driver or
+the game: it always starts from the same state.
+
+The state is 250 values *x*[0..249] of 16 bits and an index *i*, 0 at first. A call replaces *x*[*i*] by
+*x*[*i*] xor *x*[(*i* + 103) mod 250], returns it, and moves *i* on by 1, from 249 to 0.
+
+The initial values come from a linear generator with 32-bit state *s*, *s* = 12345 at first. One draw is:
+*s* = *s* x 22695477 + 1 mod 2^32; the draw is bits 16 to 30 of *s* (0 to 32767).
+
+1. *x*[0] to *x*[249] = 250 draws.
+2. 250 more draws, one for each *x* in order: if the draw is above 16384, bit 15 of that *x* is set.
+3. For *k* = 0 to 15: *x*[11*k* + 3] is masked with `0xFFFF >> k`, then gets bit `0x8000 >> k` set.
+
+(Compared with the module's data: all 250 equal.) *x*[0..3] = 15301, 57764, 10921, 56345. The first results of
+`rand()` are 1173, 53403, 52352, 35341, 27497, 54011, 64279, 36646, 5638, 36302, 26172, 6189.
+
+Order of draws inside one grain: oscillator: starting point, then the random shape's. All others draw once, or
+not at all; a choice that fails and a jump in turn draw nothing. Remainders are of the 16-bit number, unsigned.
+
+## 10. Exported functions without a command
+
+These are for a sound editor; the game does not call them. Indexes of the export table are in
+[10-module.md](10-module.md).
+
+**Play one grain** (export 87: bank, index, grain). Neither index is checked. The result is 0 if the record
+has no grains or no block sound is free. Otherwise a sound is made with the own volume 127, whatever the record's is,
+game pan 0, no bend or pitch offset, note 60; that one grain runs; the position becomes *none*. If the
+countdown is 0 (it becomes the *next* grain's delay plus the extra ticks) and there is no voice, the sound is
+freed and the result is 0; else the result is a handle. Registers, choice and oscillators are **not** cleared:
+they hold what the last user of that place in memory left.
+
+## 11. Fading the reverb depth (command `0x10`)
+
+Arguments: cores (bit 0 core 0, bit 1 core 1), target depth, ticks, side (1 left, 3 both, anything else
+right). Depths are s16. For each core, and each side:
+
+- A fade that runs on that side is dropped.
+- Ticks 0: the depth is set at once.
+- The depth is already the target: nothing more.
+- Difference at least as large as ticks: step = difference / ticks, remainder dropped. Every tick, from the
+  next one on, the depth moves by the step and stops exactly at the target. Dropping the remainder makes it
+  arrive early: after the difference divided by the step, rounded up.
+- Difference smaller than ticks: the step is 1 up or down **every** tick. The driver works out how many ticks
+  to wait between steps, but never waits, so such a fade ends after "difference" ticks instead of the ticks
+  asked.
+- Negative ticks: the target is reached in the next tick.
+
+In a tick core 0 comes before core 1 and left before right. Each step writes both depth registers of the core
+(left, then right: `0xB80` and `0xC80` with the core number), unless the reverb memory of that core is still
+being cleared, when the values are only kept for later *(read, not run)*. Setting the depth (`0x0F`),
+and changing the reverb type, drop the fades of the core.
+
+## 13. What the original does not survive
+
+Banks made with the original's own tools do not contain these, and the disc's do not. The original was seen to
+stop or go wild on them, except where marked. A replacement has to stay alive; how is its own choice, and this
+is what is asked of it:
+
+| In the grains | Original | Replacement |
+|---|---|---|
+| type below 0 or above `0x2B` | jumps to a wild address | fail as `0x07` does |
+| register outside 0 to 3, in any grain | reads or writes other state of the sound | read 0, write nothing |
+| oscillator above 3 (@8, or @10 for targets 5 and 6) | writes into the next sound's memory | do nothing |
+| shape above 5 | jumps to a wild address | as shape 0 |
+| target above 6 | takes one of the 10 places, does nothing | the same |
+| `0x19` with 0 choices, `0x1A` with -1, `0x1F` or `0x25` with high = low - 1 | divides by 0, which is a crash | take 0 for the remainder |
+| a loop or jumps without any delay | never ends | end the sound after some thousands of grains in one go |
+| `0x26` in a release part with a voice sounding | never ends | end the release part there; the sound fades away |
+| a failing grain in a release part that starts a voice every time | the sound cannot be stopped, and "stop all" never returns | after a failure in a release part, set the position to *none* |
+| a sound that ends in its start and has a voice in its release part | the voice has no sound any more (section 5) | keep the sound active until the voice ends; the start still gives 0 |

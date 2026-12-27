@@ -9,7 +9,8 @@
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_TONE] = &tone_class};
+    [SOUND_TONE] = &tone_class,
+    [SOUND_BLOCK] = &block_class};
 
 static struct {
     u8 *sounds;
@@ -130,6 +131,7 @@ void sounds_reset(void)
     walks = NULL;
     ramps_reset();
     tones_reset();
+    blocks_reset();
 }
 
 void sounds_tick(void)
@@ -138,9 +140,13 @@ void sounds_tick(void)
     struct sound *s;
 
     sound_walk_start(&walk);
-    while ((s = sound_walk_next(&walk)))
-        if (!s->paused && ramps_step(s))
+    while ((s = sound_walk_next(&walk))) {
+        bool ended = class_of(s)->step && class_of(s)->step(s);
+        if (!ended && !s->paused && sound_plays(s))
+            ended = ramps_step(s);
+        if (ended)
             sound_stop(s, false);
+    }
     sound_walk_end(&walk);
 }
 

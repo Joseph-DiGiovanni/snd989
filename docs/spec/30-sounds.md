@@ -13,6 +13,7 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | Type | What | Started by | Pool | Details |
 |---|---|---|---|---|
 | 0 | tone sound: tones of an instrument | 0x11, record kinds 1 to 3 | 48 | here, [voices](20-voices.md) |
+| 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
 
 ## Handles
 
@@ -82,6 +83,7 @@ The result is 0 when nothing starts:
   music's instruments are missing. For a group, error 89 is reported if the record has no music;
 - the group music plays already (each group can play only once at a time), or 4 groups play;
 - 64 block sounds play;
+- a block sound ran all its grains at once and has no voice ([60-blocks.md](60-blocks.md)).
 
 **When 32 sequences play, a further one returns -1 (0xFFFFFFFF), not 0.** The -1 is not a handle; 0x19 answers
 it with 0, as if the sound had ended.
@@ -99,6 +101,12 @@ no free slot or voice.
 The volume at the start, on a scale of 0 to 127, is
 
     min(127, floor(volume * record volume / 1024))
+
+It has no lower limit, and a negative volume has no special meaning here, unlike in 0x1B. A block sound with a
+negative volume is silent, because its tones limit the volume to 0 ([60-blocks.md](60-blocks.md)). Music with a
+negative volume is not: it plays as loud as with the positive one, with both sides' volumes negative (the phase
+reversed). The pan is kept as given, and is brought to 0-359 where it is used (see [20-voices.md](20-voices.md)
+for a defect with that). Sequences and groups ignore the pitch bend.
 
 The sound's voices are keyed on in the next tick ([20-voices.md](20-voices.md)). A block sound runs its
 first grains inside the command, up to the first grain with a delay.
@@ -372,6 +380,8 @@ The group ends in the first tick in which it has no sequence left.
 
 - tone, sequence, block: the voices are keyed off and die away with their release. If the sound is paused,
   they are silenced at once instead. The handle is stale when the command is done.
+- block with a stop marker: the grains after the marker are run now, and if they start voices, the sound
+  goes on until those end ([60-blocks.md](60-blocks.md)). Until then its handle stays good.
 - group: its sequences are stopped, and it can be played again.
 
 **0x18** (no words) stops everything and waits. First it stops every sound as 0x15 does, but silences the
@@ -414,6 +424,10 @@ is complete, so the first sequence of a group comes before the group. For each s
 2. If step 1 did not end the sound and it is not paused, its ramps step, the one started last first.
 3. If step 1 or 2 ended the sound, it is stopped as with 0x15, but a group without its sequences.
 
+A sequence of a group that is started during this walk goes to the end of the row and has its first turn in the
+same tick. A sound started by a command has its first turn in the next tick. Voices keyed on or off during the
+walk reach the sound chip together after it, in the same tick.
+
 ## What a change or a stop costs
 
 A game can notice how long the driver takes over a batch of commands. It can ask its next question in the
@@ -447,6 +461,21 @@ No pass is made for:
 
 - a stale handle, or 0x19;
 - the start of a ramp with ticks other than 0 (0x22 to 0x25);
+
+Tone sounds are like block sounds in all this.
+
+The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
+one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
+
+| | Instructions |
+|---|---|
+| 0x1B with a new volume | 1401 / 1845 |
+| 0x1F | 1272 / 1520 |
+| 0x21, new volume, modifier and bend | 3957 / 4897 |
+| 0x15 | 1580 / 1730 |
+| 0x15 while paused | 1716 / 1950 |
+| 0x1F, no voice | 1148 |
+| 0x1F, stale handle | 129 |
 
 ## Exported functions
 

@@ -30,6 +30,8 @@ struct sound {
 
 /* What a type of sound does its own way. A NULL is for what it does not do at all. */
 struct sound_class {
+    /* The work of a tick, also when it is paused. Returns true when the sound has ended. */
+    bool (*step)(struct sound *);
     /* Ends it, with its voices' releases or without; it calls sound_end when nothing goes on. */
     void (*stop)(struct sound *, bool silence);
     void (*pause)(struct sound *);
@@ -42,7 +44,7 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class tone_class;
+extern const struct sound_class tone_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
 
 /* Sounds of a type live in an array of structures. */
@@ -55,6 +57,7 @@ struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
 void tones_reset(void);
+void blocks_reset(void);
 void sounds_tick(void);
 
 /* A sound is entered when it is ready to play, at the end of the row, and gets its handle. */

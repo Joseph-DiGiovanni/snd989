@@ -19,8 +19,9 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := bank.c commands.c disc.c error.c load.c memory.c module.c ramp.c reverb.c sound.c spu_memory.c \
-           thread.c tick.c transfer.c voice.c volume.c imports.S exports.S tone_sound.c
+SOURCES := bank.c block_sound.c commands.c disc.c error.c grain.c load.c memory.c module.c ramp.c reverb.c \
+           sound.c spu_memory.c thread.c tick.c transfer.c voice.c volume.c imports.S exports.S \
+           tone_sound.c
 OBJECTS := $(SOURCES:%=build/%.o)
 
 all: build/989snd.irx

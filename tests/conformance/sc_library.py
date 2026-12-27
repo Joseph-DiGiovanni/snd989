@@ -4,6 +4,7 @@ interrupt handler or with interrupts off, press keys, do the next event of a pie
 driver a second time (docs/spec/10-module.md, 20-voices.md, 50-midi.md)."""
 import re
 
+import grains
 import harness
 import makebank
 
@@ -119,6 +120,109 @@ def two_threads_wait_for_the_lock(d):
 
 
 @scenario()
+def a_call_waits_for_the_lock(d):
+    """A volume set by one module's thread while the game (0x43) or another module's thread (71) has the lock comes after the
+    release. A driver fails that writes it at once; it needs only 0x43 and 0x46, or 71 and 74."""
+    d.start()
+    bank = d.bank(grains.bank(grains.sound([grains.tone(), grains.wait()])))
+    sound = d.cmd(0x11, bank, 0, 0x400, 0, 0, 0)
+    d.ticks(3)
+    lock, volume, unlock = (d.sim.function("snd989", n) for n in (LOCK, 32, UNLOCK))
+    keep = caller(d, (lock, 1), (d.sim.function("thbase", 33), 20000), (unlock, 0))
+    for level, name in (300, "the game"), (400, "a module"):
+        holder = d.sim.start_call(keep, priority=5) if name == "a module" else d.cmd(0x43) and 0
+        d.run(1 / 2400)
+        before = len(d.sim.trace("set_param"))
+        thread = d.sim.start_call(volume, sound, level, 0, priority=20)
+        d.run(1 / 240)
+        written = lambda: [r.where for r in d.sim.trace("set_param")[before:] if r.register == "VOLL"]
+        d.check(f"{name} has the lock", written(), [])
+        if holder:
+            d.sim.finish_call(holder)
+        else:
+            d.cmd(0x46)
+        d.sim.finish_call(thread)
+        d.check("released", written(), [0])
+        d.ticks(8)
+
+
+@scenario()
+def shutdown_while_calls_wait_for_the_lock(d):
+    """A module has the lock, two calls of equal priority wait for it, and then a less urgent thread shuts the driver down (export
+    5). After the release all come back, and the driver starts again. A driver fails in which one of them never ends."""
+    d.start()
+    data = grains.bank(grains.sound([grains.tone(), grains.wait()]))
+    bank = d.bank(data)
+    sounds = [d.cmd(0x11, bank, 0, 0x400, 0, 0, 0) for _ in range(2)]
+    d.ticks(3)
+    lock, volume, stop, unlock = (d.sim.function("snd989", n) for n in (LOCK, 32, 5, UNLOCK))
+    keep = caller(d, (lock, 1), (d.sim.function("thbase", 33), 20000), (unlock, 0))
+    threads = [d.sim.start_call(keep, priority=5)]
+    d.run(1 / 2400)
+    for address, *words, priority in (volume, sounds[0], 300, 0, 20), (volume, sounds[1], 300, 0, 20), (stop, 25):
+        threads.append(d.sim.start_call(address, *words, priority=priority))
+        d.run(1 / 2400)
+    for thread in threads:
+        d.sim.finish_call(thread, timeout=5)
+    d.start()
+    sound = d.cmd(0x11, d.bank(data), 0, 0x400, 0, 0, 0)
+    d.ticks(3)
+    d.check("plays again", (d.cmd(0x19, sound) == sound, len(d.playing())), (True, 1))
+
+
+@harness.scenario(skip=("callback", "set_param"))
+def what_goes_on_while_a_call_waits_for_the_lock(d):
+    """The game has the lock (0x43) and a module's call waits for it. Commands that only ask, 0x08 and the load of a bank go on
+    all the same. A driver fails in which one of them waits. Whether the module's call waits is
+    checked by a_call_waits_for_the_lock alone."""
+    d.start()
+    data = grains.bank(grains.sound([grains.tone(), grains.wait()]))
+    sound = d.cmd(0x11, d.bank(data), 0, 0x400, 0, 0, 0)
+    d.ticks(3)
+    d.check("the lock", d.cmd(0x43), 1)
+    thread = d.sim.start_call(d.sim.function("snd989", 32), sound, 300, 0, priority=20)
+    d.run(1 / 2400)
+    d.check("0x19", d.cmd(0x19, sound), sound)
+    d.check("0x0A", d.cmd(0x0A, 0), 0x400)
+    ticks = d.cmd(0x41)
+    d.check("0x4A", d.cmd(0x4A) > 0, True)
+    d.cmd(8)
+    d.check("a bank", d.bank(data) != 0, True)
+    d.ticks(4)
+    d.check("ticks", d.cmd(0x41), ticks)
+    d.cmd(0x46)
+    d.sim.finish_call(thread)
+    d.check("free", d.cmd(0x19, sound), sound)
+
+
+@scenario()
+def order_of_calls_that_wait_for_the_lock(d):
+    """Three threads set a volume while a fourth has the lock. The most urgent goes first, and among equals the one that
+    came first. A driver fails that lets them go in another order, and one that does not let them wait at all
+    (a_call_waits_for_the_lock)."""
+    d.start()
+    data = grains.bank(grains.sound([grains.tone(), grains.wait()]))
+    bank = d.bank(data)
+    sounds = [d.cmd(0x11, bank, 0, 0x400, 0, 0, 0) for _ in range(3)]
+    d.ticks(3)
+    lock, volume, unlock = (d.sim.function("snd989", n) for n in (LOCK, 32, UNLOCK))
+    keep = caller(d, (lock, 1), (d.sim.function("thbase", 33), 20000), (unlock, 0))
+    for level, priorities, came, went in ((300, (10, 20, 30), (2, 1, 0), (0, 1, 2)),
+                                          (400, (30, 20, 10), (0, 1, 2), (2, 1, 0)),
+                                          (500, (20, 20, 20), (2, 0, 1), (2, 0, 1))):
+        holder = d.sim.start_call(keep, priority=5)
+        d.run(1 / 2400)
+        before, threads = len(d.sim.trace("set_param")), []
+        for i in came:
+            threads.append(d.sim.start_call(volume, sounds[i], level, 0, priority=priorities[i]))
+            d.run(1 / 2400)
+        for thread in (holder, *threads):
+            d.sim.finish_call(thread)
+        d.check("order", [r.where for r in d.sim.trace("set_param")[before:] if r.register == "VOLL"], list(went))
+        d.ticks(8)
+
+
+@scenario()
 def releases_do_not_add_up(d):
     """Releases of a free lock leave nothing behind that a later wait could take for its own."""
     d.start()
@@ -227,6 +331,24 @@ def list_of_free_sound_memory_is_printed(d):
 
 
 @scenario()
+def transfer_channel_taken_by_a_module(d):
+    """With one channel gone, reverb and banks use the other; given back, the first is used again."""
+    d.start()
+    d.check("taken", export(d, 88), 0)
+    d.cmd(0x0E, 2, 1)
+    d.ticks(12)
+    d.check("bank", d.bank(block()) != 0, True)
+    export(d, 89, 0)
+    d.cmd(0x0E, 2, 2)
+    d.ticks(12)
+    d.check("both free", [export(d, 88), export(d, 88), export(d, 88)], [0, 1, -1])
+    export(d, 89, 1)
+    d.check("the one given back", export(d, 88), 1)
+    for channel in 0, 1:
+        export(d, 89, channel)
+
+
+@scenario()
 def reverb_waits_for_a_transfer_channel(d):
     d.start()
     export(d, 88)
@@ -251,6 +373,20 @@ def fill(d, leave):
             size //= 2
     if kept:
         d.sim.free(kept)
+
+
+@scenario(args=("limit_2meg",))
+def limit_2meg_does_nothing_with_less(d):
+    """With less than 2 MB free a load takes what there is, in pieces of 16 bytes at least."""
+    d.start()
+    samples = [makebank.square(frames=2000)]
+    data = makebank.block_bank([makebank.sound([makebank.play(makebank.tone(prio=50))])], samples)
+    fill(d, 0x3000)
+    at = d.bank(data)
+    d.check("loaded", at != 0, True)
+    d.check("largest piece", max(r.size for r in d.sim.trace("voice_trans")) < 0x3000, True)
+    d.cmd(0x11, at, 0, 0x400, 0, 0, 0)
+    d.ticks(3)
 
 
 def second_copy(d, leave):
@@ -328,6 +464,23 @@ def reverb_memory_of_equal_pieces_upper_first(d):
 def reverb_memory_of_equal_pieces_one_freed_again(d):
     """The one that has the first place in the list is taken, not the one that is free for longer."""
     equal_pieces(d, 0x30000, 0x90000, -0x30000, 0x30000)
+
+
+@scenario()
+def pan_ramps_to_new_goals(d):
+    """In the time between the goals, up, down, and half a circle either way."""
+    d.start()
+    bank = d.bank(block())
+    for start, *goals in ((0, 90, 150), (350, 200, 120), (0, 180, 0), (180, 0, 180), (10, 190, 191), (90, 300, 90)):
+        for direction in 0, 1, -1:
+            h = d.cmd(0x11, bank, 0, 0x400, start, 0, 0)
+            d.ticks(2)
+            for goal in goals:
+                d.cmd(0x23, h, goal, direction, 24, 3)
+                d.ticks(9)
+            d.ticks(40)
+            d.cmd(0x15, h)
+            d.ticks(3)
 
 
 @scenario()

@@ -4,9 +4,40 @@
 
 #include "bank.h"
 
+enum { BLOCK_SOUNDS = 64 };
 enum { BLOCK_NOTE = 60 };           /* that of every block sound until the game sets another */
 
-enum grain_type { GRAIN_TONE = 1 };
+enum grain_type {
+    GRAIN_NONE = 0x00,
+    GRAIN_TONE,
+    GRAIN_2,
+    GRAIN_3,
+    GRAIN_OSCILLATOR,
+    GRAIN_WAIT = 0x14,
+    GRAIN_LOOP_START,
+    GRAIN_LOOP_END,
+    GRAIN_LOOP_LEAVE,
+    GRAIN_END,
+    GRAIN_CHOOSE_RANDOM,
+    GRAIN_WAIT_RANDOM,
+    GRAIN_BEND_RANDOM,
+    GRAIN_BEND_SET,
+    GRAIN_BEND_ADD,
+    GRAIN_REGISTER_SET,
+    GRAIN_REGISTER_RANDOM,
+    GRAIN_REGISTER_UP = 0x20,
+    GRAIN_REGISTER_DOWN,
+    GRAIN_REGISTER_TEST,
+    GRAIN_MARKER,
+    GRAIN_GO_TO,
+    GRAIN_GO_TO_RANDOM,
+    GRAIN_WAIT_FOR_VOICES,
+    GRAIN_CHOOSE_IN_TURN,
+    GRAIN_REGISTER_ADD,
+    GRAIN_KEY_OFF,
+    GRAIN_SILENCE,
+    GRAIN_RELEASE_PART
+};
 
 struct grain {
     s32 type;
@@ -18,5 +49,38 @@ struct grain {
     };
 };
 _Static_assert(sizeof(struct grain) == 40, "as in the file");
+
+struct block_sound {
+    struct sound sound;             /* volume and pan are the last results, with the game's */
+    struct block_bank *bank;
+    s16 base_volume;                /* the record's */
+    s16 own_volume;                 /* the base with the game's volume, 127 at most */
+    s16 game_pan, game_bend, game_modifier;
+    s16 bend;
+    s8 note, fine;
+    s16 position;                   /* of the next grain, or NO_POSITION */
+    s16 countdown;                  /* ticks until it */
+    u32 voices[CORES];
+};
+enum { NO_POSITION = -1 };
+
+struct block_start {
+    s32 volume, pan;
+    s16 modifier, bend;
+};
+u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start);
+
+static inline const struct block_record *block_record(const struct block_sound *b) { return b->sound.record; }
+static inline struct block_sound *block_of(struct sound *s) { return (struct block_sound *)s; }
+
+/* Computes bend and modifier, and writes the pitch of the voices. */
+void block_refresh_pitch(struct block_sound *b);
+void block_play_tone(struct block_sound *b, const struct tone *tone);
+void block_end_voices(struct block_sound *b, bool silence);
+static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
+
+/* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */
+s32 grain_run(struct block_sound *b, const struct grain *g);
+enum { GRAIN_FAILED = -1 };
 
 #endif

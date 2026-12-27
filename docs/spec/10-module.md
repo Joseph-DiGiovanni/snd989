@@ -131,6 +131,19 @@ When the thread wakes and nothing holds it, it does this, in order:
    [voices](20-voices.md)), except those with a key-on still waiting: ENVX is read. Zero after a key-off
    means the voice has ended and its owner is told. Zero without a key-off counts down from 4, and the
    fourth reading of zero in a row queues a key-off. A nonzero reading sets the count back to 4.
+3. For each tick owed, one after another without a pause:
+   1. the tick counter (command `0x41`) goes up by one;
+   2. **sounds**: every active sound's step, in the order they were started: music events, block sound
+      grains, stream buffers; then the sound's volume, pan and pitch ramps; sounds that have ended are
+      stopped ([sounds](30-sounds.md));
+   3. **key-offs**: if any voice of either core is waiting for one, KOFF[0] and then KOFF[1] are written
+      with the waiting voices, both even if one is 0;
+   4. **key-ons**: if any voice of either core is waiting for one, these are written: VMIXEL[0], VMIXER[0]
+      with core 0's reverb voices, VMIXEL[1], VMIXER[1] with core 1's, then KON[0] and KON[1] with the
+      waiting voices, both even if one is 0;
+   5. **reverb**: the end of a change of reverb type (10 ticks after it) and reverb depth fades, core 0
+      before core 1 ([voices](20-voices.md));
+   6. **oscillators**: the LFOs of [block sounds](60-blocks.md), only when the tick counter is even.
 
 A disc read is not watched: it takes as long as the drive needs. A replacement may do the same, or break a read
 off after some seconds.
@@ -517,6 +530,8 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 |---|---|---|---|
 | `05`, `06` | no memory for the command buffer; for the reply buffer | | this |
 | `07` | unknown argument at load | address of the string | this |
+| `08` | loop end grain without its beginning | | 60 |
+| `09` | loop exit grain without a loop end | | 60 |
 | `0E` | bank could not be read, its head or its samples | | 40 |
 | `0F` | no memory for a bank | bytes | 40 |
 | `10` | no memory to pass the samples through | | 40 |
