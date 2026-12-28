@@ -10,6 +10,31 @@
 #define snd_music_let_go                nothing
 #define snd_music_reset_channels        nothing
 #endif
+#if !STREAMS
+#define snd_start_streaming             nothing
+#define snd_play_stream                 nothing
+#define snd_pause_stream                nothing
+#define snd_pause_streams               nothing
+#define snd_continue_stream             nothing
+#define snd_stream_files_left           nothing
+#define snd_set_stream_volume_pan       nothing
+#define snd_stop_stream                 nothing
+#define snd_end_streaming               nothing
+#define snd_stop_streams                nothing
+#define snd_stream_position             nothing
+#define snd_stream_time_left            nothing
+#define snd_stream_length               nothing
+#define snd_is_disc_idle                nothing
+#define snd_read_to_iop                 nothing
+#define snd_read_to_main                nothing
+#define snd_read_sync                   nothing
+#define snd_break_read                  nothing
+#define snd_read_error                  nothing
+#define snd_has_stream_begun            nothing
+#define snd_set_buffer_range            nothing
+#define snd_set_stream_part             nothing
+#define snd_function_gone               nothing
+#endif
         .data
         .p2align 2
         .globl  exports

@@ -10,6 +10,9 @@
 static volatile bool channel_taken[TRANSFER_CHANNELS];
 static int channel_free;                        /* a semaphore: one has been given back since the last wait */
 
+static volatile bool is_lent[TRANSFER_CHANNELS];                /* somebody took the channel for longer */
+
+#if STREAMS
 /* Streams have one thread that starts transfers, and a less urgent one for what follows from the end of each.
  * Both wait for a semaphore, so that wakeups do not add up. The second one can be kept waiting by the first for
  * as long as pieces wait: then they go to the chip one at a time, on one channel and the other in turn, and
@@ -21,8 +24,8 @@ static int start_semaphore, done_semaphore;     /* 0 while there is no streaming
 static struct transfer *volatile queue;         /* waiting for a channel, first to last */
 static struct transfer *volatile under_way[TRANSFER_CHANNELS];  /* up to the end of what follows */
 static volatile bool is_over[TRANSFER_CHANNELS];                /* the chip has all of it */
-static volatile bool is_lent[TRANSFER_CHANNELS];                /* somebody took the channel for longer */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
+#endif
 
 void transfers_reset(void)
 {
@@ -51,18 +54,14 @@ static int take_channel(bool for_long)
 
 s32 snd_take_transfer_channel(void) { return take_channel(true); }
 
-static void wake(int semaphore)
-{
-    if (semaphore)
-        SignalSema(semaphore);
-}
-
 void snd_give_transfer_channel(s32 channel)
 {
     channel_taken[channel] = false;
     SignalSema(channel_free);
-    if (queue)
-        wake(start_semaphore);
+#if STREAMS
+    if (queue && start_semaphore)
+        SignalSema(start_semaphore);
+#endif
 }
 
 /* It does not sleep, and less urgent threads have to wait, too, as in the original. The transfer that has the
@@ -88,8 +87,10 @@ static int transfer_arrived(int channel, void *arg)
     *(volatile bool *)arg = true;
     channel_taken[channel] = false;
     iSignalSema(channel_free);
+#if STREAMS
     if (done_semaphore)
         iSignalSema(done_semaphore);    /* pieces of streams may have waited for it */
+#endif
     return 0;
 }
 
@@ -112,6 +113,7 @@ bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 
 /* The queue for streams */
 
+#if STREAMS
 static int transfer_interrupt(int channel, void *arg)
 {
     (void)arg;
@@ -304,6 +306,7 @@ void transfer_forget(struct transfer *t)
         *link = t->next;
     interrupts_back(state);
 }
+#endif
 
 /* To the main processor. The kernel copies the list, but reads the data when their turn comes. */
 

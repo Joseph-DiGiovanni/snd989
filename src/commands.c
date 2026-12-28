@@ -61,11 +61,62 @@ static u32 call_extension(const u32 *a)
     return extension_call(a[0], a[1], (const s32 *)&a[2], &found);
 }
 
+/* Streams and reads for the game. Returns false for other commands. */
+static bool run_stream_command(u32 command, const u32 *a, u32 *result)
+{
+    switch (command) {
+    case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
+    case CMD_PLAY_STREAM: *result = play_stream(a); break;
+    case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
+    case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
+    case CMD_STOP_STREAM: snd_stop_stream(a[0]); break;
+    case CMD_STREAM_FILES_LEFT: *result = snd_stream_files_left(a[0]); break;
+    case CMD_STREAM_POSITION: *result = snd_stream_position(a[0]); break;
+    case CMD_STREAM_TIME_LEFT: *result = snd_stream_time_left(a[0]); break;
+    case CMD_STREAM_LENGTH: *result = snd_stream_length(a[0]); break;
+    case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
+    case CMD_STOP_STREAMS: snd_stop_streams(); break;
+    case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
+    case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
+    case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
+    case CMD_BREAK_READ: *result = snd_break_read(); break;
+    case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
+
+    default: return false;
+    }
+    return true;
+}
+
+/* The drive is not asked then. */
+enum { DISC_STATUS_WITHOUT_STREAMS = 32 };
+
+/* Those of them that have a result, which is 0 in a driver without streams. All it does with them is this. */
+static bool asks_streams(u32 command)
+{
+    switch (command) {
+    case CMD_START_STREAMING:
+    case CMD_PLAY_STREAM:
+    case CMD_STREAM_FILES_LEFT:
+    case CMD_STREAM_POSITION:
+    case CMD_STREAM_TIME_LEFT:
+    case CMD_STREAM_LENGTH:
+    case CMD_HAS_STREAM_BEGUN:
+    case CMD_DISC_IS_IDLE:
+    case CMD_BREAK_READ: return true;
+    default: return false;
+    }
+}
+
 /* Runs one command. A command without a result leaves *result as it is. */
 static void run_command(u32 command, const u32 *a, u32 *result)
 {
-    if (run_load(command, a, result))
+    if (run_load(command, a, result) || (STREAMS && run_stream_command(command, a, result)))
         return;
+    if (!STREAMS && asks_streams(command)) {
+        *result = 0;
+        return;
+    }
     switch (command) {
     case CMD_START:
         status_set_address(a[0]);
@@ -133,26 +184,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_GET_GLOBAL_REGISTER: *(s8 *)result = snd_get_global_register(a[0]); break;
     case CMD_SET_GLOBAL_REGISTER: snd_set_global_register(a[0], a[1]); break;
 
-    case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
-    case CMD_PLAY_STREAM: *result = play_stream(a); break;
-    case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
-    case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
-    case CMD_STOP_STREAM: snd_stop_stream(a[0]); break;
-    case CMD_STREAM_FILES_LEFT: *result = snd_stream_files_left(a[0]); break;
-    case CMD_STREAM_POSITION: *result = snd_stream_position(a[0]); break;
-    case CMD_STREAM_TIME_LEFT: *result = snd_stream_time_left(a[0]); break;
-    case CMD_STREAM_LENGTH: *result = snd_stream_length(a[0]); break;
-    case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
-    case CMD_STOP_STREAMS: snd_stop_streams(); break;
-    case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_DISC_STATUS: *result = STREAMS ? sceCdStatus() : DISC_STATUS_WITHOUT_STREAMS; break;
     case CMD_UNUSED_2B: *result = snd_function_gone(); break;
-    case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
-    case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
-    case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
-    case CMD_DISC_STATUS: *result = sceCdStatus(); break;
-    case CMD_BREAK_READ: *result = snd_break_read(); break;
-    case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
-
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;
     case CMD_SPU_ALLOC: *result = snd_spu_alloc(a[0]); break;

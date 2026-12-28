@@ -2,17 +2,20 @@
 
     make
     make MUSIC=0            # the driver without music
+    make STREAMS=1          # the driver with streams
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
-original has on its disc, `989SND.IRX`.
+original has on its disc, `989NOSTR.IRX`.
 
-With `MUSIC=0` the driver has no music: it loads, connects and unloads music banks and sequences, but plays nothing of
-them, and the result is `build/nomusic/989snd.irx`. `make size` and `make stack` take `MUSIC=0` too. The option leaves
-out whole files, `src/music.c` and `src/script.c`. What the others do for music they ask for with
-`if (MUSIC)`, a constant.
+The original of version 3.0.1 has music and no streams, and so has this driver. With `STREAMS=1` it has streams
+and reads for the game, too, and the result is `build/streams/989snd.irx`. `MUSIC=0` leaves music out, for
+`build/nomusic/989snd.irx`, and with both it is `build/nomusic/streams/989snd.irx`. `make size` and `make stack`
+take the same. The options leave out whole files: `src/music.c`, `src/script.c` and `src/tone_sound.c`; and
+`src/disc.c`, `src/feed.c`, `src/stream.c` and `src/stream_file.c`. What the others do for them they ask for
+with `if (MUSIC)` and `if (STREAMS)`, constants.
 
 ## What it needs
 
@@ -56,14 +59,17 @@ can not really happen. In bytes:
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
 | tick | 4096 | 3080 | 1016 | a script of music stops a sound; then grains, see below |
-| commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
+| commands | 4096 | 3360 | 736 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
+
+With `STREAMS=1` the thread for commands takes 3360 bytes, and there are four more threads:
+
+| Thread | Stack | Used | Left | What is deepest |
+|---|---|---|---|---|
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 408 | 1128 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 344 | 1704 | the start of a read from a ring in memory |
 | disc results | 2048 | 616 | 1432 | the header of a file whose voices are taken from others |
-
-With `MUSIC=0` the tick takes 2760 bytes. The rest is much the same.
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 296
