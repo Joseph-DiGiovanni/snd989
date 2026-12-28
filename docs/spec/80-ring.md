@@ -9,8 +9,13 @@ the data, does not know what has been written, and does not notice when the writ
 plays the old data again.
 
 There is one ring, with no handle. It is not one of the sounds of [30-sounds.md](30-sounds.md): the commands
-to stop, pause or continue sounds do not touch it. Its data is 16-bit PCM, 48,000 Hz, stereo, and it is played by the
-chip's block input of one core, fed by DMA from IOP memory in a loop.
+to stop, pause or continue sounds do not touch it, except that command 0x18 (stop everything) silences all 48
+voices, those of a ring in voice mode too. It works in one of two modes:
+
+| Mode | Chosen by | Data | Played by |
+|---|---|---|---|
+| block mode | any format but 3; the game sends 2 | 16-bit PCM, 48,000 Hz, stereo | the chip's block input of one core, fed by DMA from IOP memory in a loop |
+| voice mode | format 3; not used by the game | the chip's ADPCM, any rate, one or two channels | one or two voices that loop in SPU memory |
 
 ## Commands
 
@@ -18,15 +23,18 @@ All have words of 32 bits. "None" means that there is no result.
 
 | Command | Words | Result | Does |
 |---|---|---|---|
-| 0x3B | size, volume, pan, volume channel | IOP address of the ring, 0 = failed | opens the ring |
+| 0x3B | size, volume, pan, volume channel, format | IOP address of the ring, 0 = failed | opens the ring |
 | 0x3C | | none | stops and closes it |
 | 0x3D | | none | stops it |
-| 0x3E | three (below) | none | starts it |
+| 0x3E | five, by mode (below) | none | starts it |
 | 0x3F | | position | stops it, keeping the position |
-| 0x40 | | position in IOP memory | |
+| 0x40 | | position in IOP memory (block mode) | |
+| 0x58 | volume, pan | none | sets both |
+| 0x5A | size, place | none | voice mode: sends data to SPU memory |
+| 0x5B | | position in SPU memory (voice mode) | |
 
-None has an export, and none checks that the ring is open; without an open ring only 0x3B, 0x3D and a first 0x3C
-may be sent.
+Only 0x58 has an export ([10-module.md](10-module.md)), number 112. None of the others checks that the ring is
+open; without an open ring only 0x3B, 0x3D, 0x58 and a first 0x3C may be sent.
 
 ## Opening: 0x3B
 
@@ -36,20 +44,23 @@ at the start. In this order:
 1. A size that is not a multiple of 4 reports error 0x1E; the result is 0.
 2. The buffer is allocated (purpose 6, [40-banks.md](40-banks.md)). Failure: error 0x1F with the size, result
    0.
-3. A DMA channel of the chip is taken for as long as the ring is open: channel 0, or 1 if 0 is taken. If both
+3. Voice mode only: two voices are allocated, always two, from those the volume channel may use, with priority
+   127, so that nothing steals them ([20-voices.md](20-voices.md)). If one of them is refused: error 0x68, all
+   is given back, result 0. Then `8 * size` bytes of SPU memory are allocated: `4 * size` for each of two
+   channels, one after the other. Failure: error 0x67 with the number of bytes, all is given back, result 0.
+4. A DMA channel of the chip is taken for as long as the ring is open: channel 0, or 1 if 0 is taken. If both
    are taken, the command waits in a loop without sleeping. *The channel is also the core whose block input
    plays the ring.* Its interrupt handler is set to none (`sceSdSetTransIntrHandler(channel, 0, 0)`).
-4. `sceSdBlockTrans(channel, 0, buffer, 0x400)` is called, one write of 0x400 bytes that does not repeat, whatever
-   the size.
+5. Block mode only: the buffer is filled with zeros and `sceSdBlockTrans(channel, 0, buffer, 0x400)` is
+   called, one write of 0x400 bytes that does not repeat, whatever the size.
 
-The buffer is not cleared, so the bytes that are sent then are what the memory had. They are not heard, as the block
-input is silent until 0x3E. A replacement may clear the buffer.
+In voice mode neither the buffer nor the SPU memory is cleared.
 
-An open ring is not closed by another 0x3B: its memory and DMA channel are lost, and a third one waits
+An open ring is not closed by another 0x3B: its memory, voices and DMA channel are lost, and a third one waits
 forever for a channel *(the third: read, not run)*. A new driver should close the old ring first. While the
 ring is open, bank loads, streams and reverb have only the other DMA channel.
 
-## Playing
+## Block mode
 
 **Data.** The chip takes blocks of 0x400 bytes: 256 samples of the left channel, then 256 of the right, s16.
 So the size should be a multiple of 0x400. 0x6000 bytes, which the game uses, last 128 ms.
@@ -60,7 +71,7 @@ its write position and it:
 
     free = (position - ring address - write position - 0x400) mod size
 
-**Start, 0x3E.** Words: 0 address of the ring, 1 its size, 2 address to begin at. The driver
+**Start, 0x3E.** Words: 0 address of the ring, 1 its size, 2 address to begin at, 3 and 4 not used. The driver
 does not compare them with those of 0x3B. In this order:
 
 1. `sceSdBlockTrans(channel, 0x13, word 0, word 1, word 2)`: a write that loops over the ring and begins at
@@ -81,28 +92,180 @@ address that the DMA has reached; the high 8 bits are libsd's own. The game mask
 result, the address reached, is the command's, low 24 bits only. `MMIX` is not changed. A game goes on with
 0x3E and this address in word 2.
 
+## Voice mode
+
+The two channels lie in SPU memory at place 0 and place `4 * size` of the SPU block. Each channel loops
+through its `4 * size` bytes, for example four *slots* of *size* bytes (0x400, that is 1792 samples).
+
+**Writing.** The main processor puts one piece at the *beginning* of the IOP buffer, then sends 0x5A with the
+piece's size and its place in the SPU block:
+
+    place = slot * size + channel * 4 * size
+
+The driver calls `sceSdVoiceTrans(channel, 0, buffer, SPU block + place, size)` and waits for its end
+(`sceSdVoiceTransStatus(channel, 1)`), so the buffer is free again when the reply comes. Neither size nor
+place is checked.
+
+**The data must loop by itself**: the driver sets no loop address. The first frame of a channel's region needs
+the loop start flag and the last one the loop end and repeat flags of the chip's ADPCM.
+
+**Start, 0x3E.** Words: 0 to 2 not used, 3 the sample rate in Hz, 4 the number of channels. For the first
+voice, in this order:
+
+| Write | Value |
+|---|---|
+| `ADSR1` | 0x000F |
+| `ADSR2` | 0x1FC0 |
+| `PITCH` | rate * 4096 / 48000, unsigned, remainder dropped |
+| `SSA` | SPU block + resume place |
+| `VMIXL`, then `VMIXR` of its core | read, the voice's bit set, written |
+| `VOLL` | left volume |
+| `VOLR` | right volume with 1 channel or fewer; 0 with more |
+
+With 2 channels or more the same follows for the second voice, with SSA = SPU block + `4 * size` + resume
+place, `VOLL` = 0 and `VOLR` = right volume. Then the key-ons are queued. Both are sent in the next tick, so
+the channels begin together.
+
+The *resume place* is 0 after 0x3B. Only 0x3F changes it.
+
+The first voice's position stands for both channels. Neither the end of the voices nor their envelopes are
+watched; if the data ends them, the ring is silent but remains started.
+
+**Position, 0x5B.** The address the first voice has reached (`sceSdGetAddr` of `NAX`) less the SPU block's:
+the place in channel 0's region.
+
+**Stop, 0x3D.** The key-offs of both voices are queued for the next tick. With release rate 0 they end at once
+then. The resume place keeps its value.
+
+**Stop with position, 0x3F.** Reads the position as 0x5B does, keeps it as the resume place, queues the
+key-offs of both voices; the result is the position. The next 0x3E begins there.
+
+0x40 has no meaning in voice mode; it returns the state of the DMA channel.
+
+*Reverb (defect).* The driver does not set or clear the reverb switch of the ring's voices. They keep that of
+the last sound that used the same voice, so the ring can come out with reverb by chance.
+
 ## Volume and pan
 
-With the volume *w* and pan of 0x3B, the volume channel's volume *c*, and the terms of
+With the volume *w* and pan of 0x3B or 0x58, the volume channel's volume *c*, and the terms of
 [20-voices.md](20-voices.md):
 
     v = (w * 127) >> 10        (arithmetic shift)
-    A = 256 * v
+    A = 258 * v
 
-The pair (L, R) is made from A and the pan by the rules there, output mode and inverted rear included, with the pan
-table that is in use: constant power, linear after 0x53 with 1, or the one given with export 92. So a ring in the
-middle is quieter than one at the side. The pair before counts as (0, 0). Each side is scaled with *c* and squared as
-there, giving r, and `BVOLL` and `BVOLR` get 2 * r, but at most 0x7FFF. There is no lower limit: of a value below
--0x8000 the low 16 bits are written. With channel 7 as the volume channel the sides are neither scaled nor squared:
-`BVOLL` and `BVOLR` get 2 * the side, at most 0x7FFF.
+The pair (L, R) is made from A and the pan by the rules there, output mode and inverted rear included, always
+with the *linear* pan table, whatever command 0x53 chose. Then each side is scaled with *c* and squared as
+there, giving r. Block mode writes r to `BVOLL` and `BVOLR` as 16 bits. Voice mode writes `(r & 0xFFFF) >> 1`
+to `VOLL` and `VOLR` as above.
 
 *w* is not limited, but L and R are kept as s16: above 1024 they overflow, and 2048 is silent. A negative *w*
 turns both signs. The game sends 0 to 1024.
 
-*Defect:* a pan below -90 is not brought into the range, and the original reads in front of its table. A replacement
-takes it as an angle like any other. From 360 on it is right.
+Examples in block mode, *c* = 1024, output mode 0, given one after the other to 0x58 while the ring plays,
+after a start with volume 1024 and pan 180:
 
-Examples, with constant power, and *c* = 1024 unless it says otherwise:
+| Volume, pan | `BVOLL`, `BVOLR` |
+|---|---|
+| 1024, 200 | 0x8002, 0x4D66 |
+| 1024, -90 | 0x8002, 0x0000 |
+| 341, 45 | 0xFC81, 0xF201 |
+| 7, 0 | 0, 0 |
+| 1024, 180 | 0x8002, 0x7FFE |
+
+Newly started, volume 1024, pan 0: 0x7FFE, 0x7FFE in block mode, 0x3FFF, 0x3FFF in voice mode with one
+channel. Volume 512, pan 90: 0, 0x1F7F; with *c* = 512 also: 0, 0x07DF.
+
+The registers are written, left first (in voice mode with 2 channels: `VOLL` and `VOLR` of the first voice,
+then of the second):
+
+- at 0x3E, where the pair before counts as (0, 0) for the choice of signs;
+- by 0x58, if the ring is started; else it only stores the values for the next start;
+- by command 0x09 for the ring's volume channel, if the ring is started. The master volume does not concern
+  the ring's registers, and a change of the output mode is not applied before the next of these events.
+
+*Started* is the time from 0x3E to 0x3D or 0x3C. After 0x3F the ring still counts as started: a volume change
+writes the registers again, though nothing plays.
+
+## Closing: 0x3C
+
+1. Stops as 0x3D does, if the ring is open.
+2. Gives the DMA channel back, frees the buffer, the SPU memory and the two voices.
+
+In voice mode the voices are free at once, while their key-offs wait for the next tick.
+
+*Defects.* The driver does not forget the addresses it has freed:
+
+- A second 0x3C without a 0x3B in between, or the shutdown (which closes the ring always) after a 0x3C, frees
+  the buffer's address again. This is harmless unless the memory has gone to something else in the meantime,
+  such as a bank, which is then freed under its user.
+- The same goes for an open that failed in step 3.
+- **Once a ring in voice mode has been open, every later close frees its SPU memory again**, that of a ring in
+  block mode too. The memory list then holds the same bytes twice, and two later users can get the same SPU
+  memory. The game plays only in block mode.
+
+A new driver should free once.
+
+## Errors
+
+| Code | Values | When |
+|---|---|---|
+| 0x1E | | size not a multiple of 4 |
+| 0x1F | size | no IOP memory |
+| 0x67 | bytes asked | no SPU memory |
+| 0x68 | | fewer than two voices to be had |
+
+The game takes the ring's address as valid unless it is negative, so it goes on after a result of 0.
+
+## What the game sends
+
+| When | Command | Words |
+|---|---|---|
+| movie start | 0x3B | 0x6000, 1024, 0, 2, 2 |
+| the ring is full | 0x3E | address, 0x6000, address, 0, 0 |
+| while it plays | 0x40 | |
+| to read the sound's header again | 0x3D | |
+| end | 0x3C | |
+
+## 2.6.8
+
+The differences from "2.8.2" below:
+
+- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to
+  0x7FFF. So a side that is negative, one that "output mode 0" turns over or one that has overflowed, is always
+  0x7FFF: at its loudest, and not turned over. Volume 1024 at pan 180 gives 0x7FFF, 0x7EFA; 341 at 180 gives
+  0x7FFF, 0x0DE2; 341 at 200 gives 0x12A2, 0x7FFF; 2048 at 0 and -1024 at 0 both 0x7FFF, 0x7FFF. A replacement
+  does the same.
+- There is no 0x53, and so only the pan table of constant power; export 92 sets another, as in 2.8.2.
+- **Error 0x1F does not exist.** If there is no memory for the buffer, cause 0x1E is reported with the size as
+  its value; for a size that is not a multiple of 4 the value is 0.
+- The registers of a start or a stop are written with one call (`sceSdProcBatch`), in the same order. That is
+  free.
+
+## 2.8.2
+
+The differences from US, which is 2.9.3:
+
+- **There is only block mode.** 0x3B has four words: size, volume, pan, volume channel. There is no format, and no
+  voices or sound chip memory are taken; the errors 0x67 and 0x68 do not exist.
+- **The commands end with 0x53.** 0x58, 0x5A and 0x5B do not exist, nor does export 112.
+- **The volume is only set by 0x3E.** Neither 0x09 nor anything else changes it while the ring plays. It holds from
+  the next start on.
+- **The volume** is made with A = 256 * v and the pan table of the voices ([20-voices.md](20-voices.md)), so that a
+  ring in the middle is quieter than one at the side; the pair before counts as (0, 0). Each side is scaled with
+  *c* and squared as there, giving r, and `BVOLL` and `BVOLR` get 2 * r, but at most 0x7FFF. There is no lower
+  limit: of a value below -0x8000 the low 16 bits are written.
+- **The pan table** is the one in use when 0x3E comes: constant power, linear after 0x53 with 1, or the one given
+  with export 92.
+- **Channel 7** as the volume channel: neither scaled nor squared. `BVOLL` and `BVOLR` get 2 * the side, at most
+  0x7FFF.
+- *Pan below -90 (defect)*: with the ring such a pan is not brought into the range, and the original
+  reads in front of its table. A replacement takes it as an angle like any other. From 360 on it is right.
+- **The buffer is not cleared** by 0x3B, so the 0x400 bytes that are sent to the chip then are what the memory had.
+  They are not heard, as the block input is silent until 0x3E. A replacement may clear the buffer.
+- *A shutdown with an open ring (defect)* does not close it and never returns, as it waits for the ring's DMA channel:
+  [10-module.md](10-module.md).
+
+With table 0, and *c* = 1024 unless it says otherwise:
 
 | Output mode | Volume, pan | `BVOLL`, `BVOLR` |
 |---|---|---|
@@ -121,52 +284,5 @@ Examples, with constant power, and *c* = 1024 unless it says otherwise:
 | 1 | 1024, any | 0x7FFF, 0x7FFF |
 | 1 | 341, any | 0x1BC6, 0x1BC6 |
 
-The registers are written at 0x3E, left first. Nothing else changes the volume while the ring plays, 0x09 for its
-volume channel included: that holds from the next start on.
-
-## Closing: 0x3C
-
-1. Stops as 0x3D does, if the ring is open.
-2. Gives the DMA channel back and frees the buffer.
-
-*Defects.*
-
-- The driver does not forget the address it has freed: a second 0x3C without a 0x3B in between frees it again. This is
-  harmless unless the memory has gone to something else in the meantime, such as a bank, which is then freed under its
-  user. A new driver should free once.
-- A shutdown with an open ring does not close it and never returns, as it waits for the ring's DMA channel:
-  [10-module.md](10-module.md).
-
-## Errors
-
-| Code | Values | When |
-|---|---|---|
-| 0x1E | | size not a multiple of 4 |
-| 0x1F | size | no IOP memory |
-
-The game takes the ring's address as valid unless it is negative, so it goes on after a result of 0.
-
-## What the game sends
-
-| When | Command | Words |
-|---|---|---|
-| movie start | 0x3B | 0x6000, 1024, 0, 2 |
-| the ring is full | 0x3E | address, 0x6000, address |
-| while it plays | 0x40 | |
-| to read the sound's header again | 0x3D | |
-| end | 0x3C | |
-
-## 2.6.8
-
-The differences from 2.8.2, which the rest of this page describes:
-
-- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to
-  0x7FFF. So a side that is negative, one that "output mode 0" turns over or one that has overflowed, is always
-  0x7FFF: at its loudest, and not turned over. Volume 1024 at pan 180 gives 0x7FFF, 0x7EFA; 341 at 180 gives
-  0x7FFF, 0x0DE2; 341 at 200 gives 0x12A2, 0x7FFF; 2048 at 0 and -1024 at 0 both 0x7FFF, 0x7FFF. A replacement
-  does the same.
-- There is no 0x53, and so only the pan table of constant power; export 92 sets another, as in 2.8.2.
-- **Error 0x1F does not exist.** If there is no memory for the buffer, cause 0x1E is reported with the size as
-  its value; for a size that is not a multiple of 4 the value is 0.
-- The registers of a start or a stop are written with one call (`sceSdProcBatch`), in the same order. That is
-  free.
+All else is the same: the errors 0x1E and 0x1F, the DMA channel, the buffer that a second 0x3C frees again, positions
+and stops. `sc_streams28.py` has the scenarios.

@@ -166,6 +166,7 @@ void sceSdSetCoreAttr(u16 entry, u16 value);
 u16 sceSdNote2Pitch(u16 center_note, u16 center_fine, u16 note, s16 fine);
 int sceSdVoiceTrans(s16 channel, u16 mode, void *iop, u32 spu, u32 size);
 int sceSdBlockTrans(s16 channel, u16 mode, void *iop, u32 size, void *from);
+u32 sceSdVoiceTransStatus(s16 channel, s16 wait);
 u32 sceSdBlockTransStatus(s16 channel, s16 wait);
 int sceSdSetEffectAttr(int core, const struct sd_effect *effect);
 int sceSdClearEffectWorkArea(int core, int channel, int mode);

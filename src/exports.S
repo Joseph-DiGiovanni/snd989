@@ -121,7 +121,7 @@ exports:
         .word   snd_record_changed
         .word   snd_announce_banks              /* 110 */
         .word   snd_load_bank_main
-        .word   nothing
+        .word   snd_set_ring_volume
         .word   snd_load_bank_iop
         .word   0
 

@@ -27,7 +27,7 @@ enum snd_command {
     CMD_SPLIT_CORES,
     CMD_SET_REVERB_TYPE,
     CMD_SET_REVERB_DEPTH,
-    CMD_FADE_REVERB_DEPTH,
+    CMD_FADE_REVERB_DEPTH = 0x10,
     CMD_PLAY,
     CMD_PLAY_NO_RESULT,
     CMD_PAUSE,
@@ -43,7 +43,7 @@ enum snd_command {
     CMD_GET_NOTE,
     CMD_SET_NOTE,
     CMD_SET_BEND,
-    CMD_SET_MODIFIER,
+    CMD_SET_MODIFIER = 0x20,
     CMD_SET_SEVERAL,
     CMD_RAMP_VOLUME,
     CMD_RAMP_PAN,
@@ -59,7 +59,7 @@ enum snd_command {
     CMD_PAUSE_STREAM,
     CMD_CONTINUE_STREAM,
     CMD_STOP_STREAM,
-    CMD_STREAM_FILES_LEFT,
+    CMD_STREAM_FILES_LEFT = 0x30,
     CMD_STREAM_POSITION,
     CMD_STREAM_TIME_LEFT,
     CMD_STREAM_LENGTH,
@@ -75,7 +75,7 @@ enum snd_command {
     CMD_STOP_RING,
     CMD_START_RING,
     CMD_PAUSE_RING,
-    CMD_RING_POSITION,
+    CMD_RING_POSITION = 0x40,
     CMD_GET_TICKS,
     CMD_VOICES_IN_USE,
     CMD_LOCK_VOICES,
@@ -91,7 +91,7 @@ enum snd_command {
     CMD_BATCH,
     CMD_SET_VOICE_RANGE,
     CMD_HAS_STREAM_BEGUN,
-    CMD_SET_REVERB,
+    CMD_SET_REVERB = 0x50,
     CMD_RESERVE_REVERB,
     CMD_LOAD_ERROR,
     CMD_CHOOSE_PAN_TABLE,
@@ -99,7 +99,10 @@ enum snd_command {
     CMD_PLAY_NAMED_NO_RESULT,
     CMD_FIND_SOUND_DATA,
     CMD_LOAD_BANK_MAIN,
-    CMD_LOAD_BANK_IOP = 0x59
+    CMD_SET_RING_VOLUME,
+    CMD_LOAD_BANK_IOP,
+    CMD_SEND_RING,
+    CMD_RING_SPU_POSITION
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -175,9 +178,11 @@ enum snd_error {
     ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE, ERR_GROUP_NO_MUSIC,
     ERR_MUSIC_NOT_LOADED, ERR_MUSIC_BANK_NOT_LOADED, ERR_MUSIC_REGISTER, ERR_SPU_FREE_NOTHING,
     ERR_DATA_NO_SECTORS, ERR_UNKNOWN_GRAIN, ERR_META_EVENT, ERR_SYSTEM_EVENT, ERR_EVENT,
-    ERR_DATA_RECORD_NOT_SENT, ERR_HANDLE, ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER
+    ERR_DATA_RECORD_NOT_SENT, ERR_HANDLE, ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER, ERR_NO_RING_SPU_MEMORY,
+    ERR_RING_VOICES
 };
-_Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_UNKNOWN_GRAIN == 0x5F,
+_Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_META_EVENT == 0x60 &&
+                   ERR_RING_VOICES == 0x68,
                "the errors keep their numbers");
 
 /* The library's functions, by number. Of modifiers, bends, values of music registers and numbers of grains
@@ -288,6 +293,7 @@ u32 snd_spu_free_piece(s32 from, u32 *address);
 void snd_record_changed(const void *record);
 void snd_announce_banks(void);                                                                      /* 110 */
 s32 snd_load_bank_main(u32 address);
+void snd_set_ring_volume(s32 volume, s32 pan);
 s32 snd_load_bank_iop(u32 address);                                                                 /* 113 */
 
 #endif

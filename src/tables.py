@@ -22,7 +22,7 @@ def pan():
     power[1] = (power[1][0], 182)       # not what the formula gives, but what the original has
     linear = [(182 * (180 - i) if i > 90 else 16383, 182 * i if i < 90 else 16383) for i in range(180)]
     return (pan_table("static const struct pan_entry constant_power_pan[180]", power)
-            + pan_table("static const struct pan_entry linear_pan[180]", linear))
+            + pan_table("const struct pan_entry linear_pan[180]", linear))
 
 
 def cosine():

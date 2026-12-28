@@ -119,6 +119,7 @@
         function sceSdNote2Pitch, 13
         function sceSdVoiceTrans, 17
         function sceSdBlockTrans, 18
+        function sceSdVoiceTransStatus, 19
         function sceSdBlockTransStatus, 20
         function sceSdSetEffectAttr, 23
         function sceSdClearEffectWorkArea, 25

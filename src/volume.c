@@ -6,6 +6,7 @@
 #include "callbacks.h"
 #include "error.h"
 #include "iop.h"
+#include "ring.h"
 #include "snd989.h"
 #include "pan_tables.h"
 #include "tick.h"
@@ -46,7 +47,7 @@ static void choose_signs(struct volume_pair *pair, s32 left, s32 right, bool beh
     }
 }
 
-void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
+void volume_set_pair_with(const struct pan_entry *table, struct volume_pair *pair, s32 level, s32 angle)
 {
     const struct pan_entry *entry;
     s32 place;
@@ -57,12 +58,17 @@ void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
     }
     place = wrap_angle(angle + 90);
     if (place < 180) {
-        entry = &pan_table[place];
+        entry = &table[place];
         choose_signs(pair, level * entry->left / PAN_UNIT, level * entry->right / PAN_UNIT, false);
     } else {
-        entry = &pan_table[place - 180];
+        entry = &table[place - 180];
         choose_signs(pair, level * entry->right / PAN_UNIT, level * entry->left / PAN_UNIT, true);
     }
+}
+
+void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
+{
+    volume_set_pair_with(pan_table, pair, level, angle);
 }
 
 void snd_set_pan_table(const void *table) { pan_table = table; }
@@ -116,6 +122,7 @@ void snd_set_channel_volume(s32 channel, s32 volume)
         sceSdSetParam(SD_MVOLR | 1, master);
     } else if (channel >= 0 && channel < SOUND_CHANNELS) {
         voices_write_channel_volumes(1u << channel);
+        ring_channel_changed(channel);
     }
     voices_end_call(call);
     tick_release();

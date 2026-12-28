@@ -28,12 +28,14 @@ struct volume_pair {
 struct pan_entry {
     s16 left, right;
 };
+extern const struct pan_entry linear_pan[180];
 
 void volume_start(void);
 void volume_choose_pan_table(bool linear);
 
 /* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
+void volume_set_pair_with(const struct pan_entry *table, struct volume_pair *pair, s32 level, s32 angle);
 
 /* One side of a pair scaled with the volume of a channel, -32766 to 32766. */
 s32 volume_scale(s32 value, s32 channel);
