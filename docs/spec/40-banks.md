@@ -3,7 +3,7 @@
 This page was confirmed by running the originals in the simulator, each section with the builds it speaks of,
 except where a statement is marked *(read, not run)*. The file format was also checked by parsing all 249 banks
 of the discs of US and PAL (52 and 197); "on the discs" below means that check. For the banks of the other games
-see 2.9.5 and 2.9.13.
+see 2.9.5 and the sections from 2.9.13 on.
 
 A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
 kinds, told apart by a tag:
@@ -236,8 +236,9 @@ The data is one *sequence block* or one *group block* that contains sequence blo
 The event stream is described in [50-midi.md](50-midi.md). A new driver may keep a part's state elsewhere, but
 three things of the original's way are to be kept:
 
-- **A sequence without a group has no such room.** From +0x28 on there may be events already, which nobody may
-  write to, at loading neither. This holds for all versions with music.
+- **A sequence without a group has no such room.** From +0x28 on there may be events already, which nobody may write to,
+  at
+  loading neither. This holds for all versions with music.
 - **The kind in the handle word is data.** It is 3 in ordinary parts. In parts whose event stream is empty
   (the bytes 00 FF 2F 00) of some banks on the discs (`VHUB`, `READ`, `CRAB`) it is 0, and +6 is 0 too. Such a
   part counts as playing, but its events are never read, so it does not end; see "Silent parts" in
@@ -636,10 +637,11 @@ kind 3, two parts, part 1 at 0x18, flags 4, without names and user data. They ha
 
 Differences from 2.9.13. The scenarios are those of `sc_banks.py` and `sc_banks3.py` that name the version.
 
-- **Block banks** have a new format, with a header of 0x40 bytes, grains of 8 bytes and the grain data, see
-  "Block banks" below. Numbers 0 and 1 at +4 are refused with error 0x71 by commands 0x02, 0x03 and 0x57 and
-  their exports; the result is 0, and command 0x52 gives 0. Command 0x59 does not check it; a replacement
-  refuses there too.
+- **Block banks** have the format of 3.1.3: the header of 0x40 bytes, grains of 8 bytes and the grain data, see
+  "Block banks" there. Numbers 0 and 1 at +4 are refused with error 0x71 by commands 0x02, 0x03 and 0x57 and their
+  exports; the result is 0, and command 0x52 gives 0. Command 0x59 does not check it; a replacement refuses there
+  too. A sample's address is added once for each grain, a *defect* as there. The types 0x09 and 0x2C, and what they
+  need, are those of 3.1.3 as well.
 - **Music banks and sequences** are those of PAL, group blocks of version 1 included, and their records can be
   started, but for tone sounds.
 - **Loading in pieces** (0x6A, export 129) is not there.
@@ -651,6 +653,15 @@ Differences from 2.9.13. The scenarios are those of `sc_banks.py` and `sc_banks3
   back that it never had, and can be given out twice after that. A replacement does what 2.9.13 does: result 0 and
   error 0x12, with nothing kept.
 - **Unloading** is as in 2.9.13; music goes as in PAL.
+
+## 3.0.1
+
+As 3.0.0. Reads from the disc, for loads by sector and export 98, are made with 100 tries and `spindlctrl` 1; there
+is no queue of streams that they have to wait for.
+
+## 3.1.3
+
+Differences from 2.9.13. The scenarios are in `sc_banks3.py`; those of `sc_banks.py` that name the version hold too.
 
 ### Block banks
 
@@ -667,8 +678,8 @@ Part 1 begins with a header of 0x40 bytes:
 
 Name block and user data are as in PAL.
 
-**Sound record**, 12 bytes as in section 3, with the limit at +5 as in 2.9.13. The offset of the first grain
-counts from the grain table, whose grains are 8 bytes now; a record without grains has -8 on the discs.
+**Sound record**, 12 bytes as in section 3, with the limit at +5 as in 2.9.13. The offset of the first grain counts
+from the grain table, whose grains are 8 bytes now; a record without grains has -8 on the discs.
 
 **Grain**, 8 bytes:
 
@@ -702,10 +713,106 @@ the sound chip's memory. A replacement has to do the same.
 
 A bank of the old format, number 0 or 1, is refused with error 0x71 by commands 0x02, 0x03 and 0x57 and their
 exports: the result is 0, command 0x52 gives 0, and nothing stays allocated. This is found out before the
-samples are read. Command 0x59 does not check it, and the grains are then garbage. A replacement refuses there
-too, in the same way.
+samples are read. Command 0x59 and the load in pieces do not check it, and the grains are then garbage. A
+replacement refuses there too, in the same way.
 
-## 3.0.1
+**On the disc** of *Sly 2* there is no file system for the banks; the game reads them on its own. There are 43
+different block banks, all of format 3 with container kind 3, two parts, part 1 at 0x18 and flags 4, without names
+and user data. No music bank was found.
 
-As 3.0.0. Reads from the disc, for loads by sector and export 98, are made with 100 tries and `spindlctrl` 1; there
-is no queue of streams that they have to wait for.
+### Music banks and sequences
+
+The formats of sections 4 and 5 are unchanged but for the group block: the halfword at +4 must be 2 or above
+(signed). A group with a lower one, as on the older discs, is refused after it has been read: error 0x79 is
+reported, its memory is freed, and command 0x52 gives the new reason **0x107**. If it came with a bank, error 0x13
+follows and the bank is unloaded again. The bank hook hears nothing of such a bank, neither of its load nor of this
+unload. Data that begin with neither `MID ` nor `MMID` are taken without a word, but no record finds them:
+command 0x08 reports error 0x5A.
+
+Otherwise music banks load, are linked and are unloaded as in 2.9.13, and nothing of them can be started
+([50-midi.md](50-midi.md)).
+
+### Loading
+
+- Commands 0x02 to 0x05, 0x57 and 0x59 have the same words, results, reads and transfers.
+- The values of error 0x54, for a wrong container kind, mean nothing.
+- Errors 0x0E and 0x11 now have a value: what command 0x52 gives.
+- If the main processor's memory can not be fetched, 0x57 fails: error 0x0E or 0x11 with 0x101, result 0, and
+  the memory in the sound chip is given back if the first piece of the samples failed.
+- *Defect:* 0x59 without enough SPU memory for the samples never comes back: it waits for a transfer that was
+  not begun. A replacement does what 2.9.13 does.
+- With both DMA channels taken, a load looks for one in a loop again, and gets it as soon as it is given back.
+- The end of a transfer is waited for asleep, as in 2.9.13. Before each transfer to the sound chip, when the
+  channel has been taken, the driver empties this semaphore: it calls PollSema until that finds nothing, as a
+  rule once. The answer has no other effect. It is the same for all loads. On the console it can not be noticed;
+  in the simulator it is a call that takes 10 µs.
+
+*Defect:* SPU memory is lost as in US if a later piece of the samples can not be read or sent. That happens when
+the buffer for them is smaller than part 2. A replacement gives it back.
+
+### Loading in pieces: command 0x6A
+
+The game hands over the file of a bank piece by piece, in IOP memory. The command waits until the piece has been
+used, so the next one may be put in the same place.
+
+| | Words |
+|---|---|
+| command 0x6A | 0: address of the piece in IOP memory; 1: its size |
+| the same on the loading service | also 2: address in the sound chip's memory; 3: size there; 0 for none |
+| export 129 | the same four |
+
+Place and size are as for the other loads (see PAL). They count with the piece that brings the first bytes of the
+samples; those given before are not looked at. Later pieces must bring the same ones or 0. *Defect:* if they do
+not, the rest of the samples goes to the new place, which has not been allocated, and the unload frees the wrong
+memory. A replacement does not look at them either.
+
+| Result | Meaning |
+|---|---|
+| 0 | failed; everything is freed, and the next piece is the first of a new load |
+| 1 | more is wanted |
+| 2 | more is wanted, and the samples have begun |
+| 3, 4 | more is wanted: the header of the sequences, their data |
+| other | the handle: the bank is loaded |
+
+- An address of 0 gives up a load that has begun and frees all of it. The result is 0.
+- There is one load in pieces at a time for the whole driver. A piece is always taken for the next of the load
+  that has begun, whichever service or export it comes to.
+- The first piece must hold the container table and what lies between it and part 1. With less, the driver reads
+  what lies behind the piece. A replacement reports error 0x54, gives 0, and command 0x52 gives 0x107.
+- Bytes after the end of the file, in the last piece, are ignored.
+- The samples are sent to the sound chip as they come, each piece with one transfer.
+- Errors are reported as for the other loads. Command 0x52 gives the reason, but a load in pieces **does not
+  set it back to 0**.
+- **The bank hook is not called** when the load is complete. It is when the bank is unloaded.
+
+**Where a piece may end.** In part 1 anywhere. Among the samples a piece whose end is not at a multiple of 16 bytes
+from their start leaves a rest, which waits for the next one:
+
+- If the next piece brings exactly the bytes that are missing to 16, all is well.
+- If it brings more, it fills up the 16 bytes, and **what comes after them in the same piece is lost**. The result
+  is 2. The load then wants the lost bytes once more, and is complete when they have come. A replacement has to do
+  the same.
+- *Defect:* if it brings fewer, the driver takes the missing bytes from the memory behind the piece. A replacement
+  waits for more.
+
+The 16 bytes that were filled up are sent from a buffer of the driver's own, in a transfer of 16 bytes. The sound
+chip takes 64 at a time, so 48 more bytes behind that buffer get into its memory, which are the driver's and not
+the bank's. The next piece writes over them. If a voice that dies away still plays there, from a bank unloaded
+before, it plays them until then, and can end by a mark in them. This is not to be copied: what the bytes are
+depends on where a driver keeps its variables. So with every transfer whose size is not a multiple of 64.
+
+*Defect:* among the sequences of a music bank a piece must not end right after the 16 bytes of their header, or
+within the 15 bytes after them: their data then come to a wrong place in memory, partly outside their own. A
+replacement takes pieces that end there.
+
+A group of sequences in the old format gives the result 0 with error 0x79 alone, without 0x13, and command 0x52
+gives 0x107. *Defect:* the load is not freed then. Every later piece, of another bank too, gives 0 until the load
+is given up with address 0, and the bank's memory on the IOP is lost even so. A replacement frees everything at
+once, and the next piece begins a new load.
+
+A bank with an empty part 2 has the result 1 after its last byte, and is loaded with one more piece, which may have
+size 0. A replacement has to do the same.
+
+### Unloading
+
+As in PAL, with its defect for an empty part 2 with a size at +0x2C, for which PAL says what a new driver does.

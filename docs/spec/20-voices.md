@@ -177,25 +177,25 @@ the ticks.
 
 **Calls of other modules** that take the lock themselves (a start, a stop, a pause, a volume) wait while it is held,
 by 0x43 or by export 71, until it is released. If several wait, the thread of the highest priority goes first, and
-among equals the one that has waited longest. Calls that do not take the lock go on at once meanwhile: exports 25
-and 35, a ramp with ticks, one with a stale handle, the load of a bank. A replacement does the same; that commands
-of the main processor go on after 0x43 changes nothing for the modules: such a command, a 0x1B for instance, goes
-through at once in a replacement, in front of the modules' calls that wait, and these go on after the release.
+among equals the one that has waited longest. Calls that do not take the lock go on at once meanwhile: exports 25 and
+35, a ramp with ticks, one with a stale handle, the load of a bank. A replacement does the same; that commands of the
+main processor go on after 0x43 changes nothing for the modules: such a command, a 0x1B for instance, goes through at
+once in a replacement, in front of the modules' calls that wait, and these go on after the release. This is so up to
+3.0.1; for later versions see "The lock" under 3.1.3.
 
-*Defect:* a thread that has the lock from export 71 and then calls a function that takes it (a volume, a stop,
-unloading a bank that plays) waits for ever. A replacement lets it go on. No scenario shows this.
+*Defect:* a thread that has the lock from export 71 and then calls a function that takes it (a volume, a stop, unloading
+a bank that plays) waits for ever. A replacement lets it go on. No scenario shows this.
 
-**What else the lock holds back.** All the work of the tick stands still, so a stream that plays reads and transfers
-nothing new until the release, and its position stays. Loads of banks go on and end. The shutdown:
+**What else the lock holds back, up to 3.0.1.** All the work of the tick stands still, so a stream that plays reads and
+transfers nothing new until the release, and its position stays. Loads of banks go on and end. The shutdown:
 
 - With no voice to stop it goes through after 0x43, by command 0x01 and by export 5.
 - *Defect:* with a sound or a stream that plays, 0x01 after 0x43 waits for ever. A replacement shuts down as if the
   lock were free. Calls of modules that wait for the lock then come back, too, without changing anything: nobody may
   be left to release it. A start gives 0 then, and so does an export 71 that waits; it does not have the lock. No
   scenario shows this.
-- While another module has the lock by export 71, such a shutdown waits for the release and then ends as usual. So
-  does export 5, called by a module, after 0x43. Calls that wait beside it come back as well. A replacement does the
-  same.
+- While another module has the lock by export 71, such a shutdown waits for the release and then ends as usual. So does
+  export 5, called by a module, after 0x43. Calls that wait beside it come back as well. A replacement does the same.
 
 ## Key on, key off, end of a voice
 
@@ -743,7 +743,7 @@ export 90 are not there. Only plain tone sounds (types 1 to 3) are gone, as in P
 
 Everything else on this page, the pan tables and reverb sizes included, is the same.
 
-### Ducking (PAL only)
+### Ducking
 
 Up to four *duckers* turn channels down while another channel has voices. Command 0x60 (export 119, which
 takes the number and a pointer to the rest) sets one:
@@ -828,21 +828,20 @@ faults named there only the last one is left, in part. In every fourth tick, if 
 5. The voices of the channels whose factor has changed are written, also those of paused sounds, and nothing else. A
    voice of volume 0 is written too: the factor decides, not the volume.
 
-Because of 3, and because nothing happens when no ducker is on, the channels of a ducker that is switched off or
-set anew stay low until a ducker that is on, the one set anew included, is triggered or comes back. A
-replacement has to do the same.
+Because of 3, and because nothing happens when no ducker is on, the channels of a ducker that is switched off or set
+anew stay low until a ducker that is on, the one set anew included, is triggered or comes back. A replacement has to
+do the same. From 3.1.3 on they come back in the next fourth tick.
 
 ## 3.0.0
 
 Differences from 2.9.13. The scenarios are those of `sc_voices.py`, `sc_voices3.py` and `sc_reverb.py` that name the
 version, and `sc_v300.py`.
 
-- **A voice is silent as soon as it is taken**, whoever takes it: a tone, a stream, the ring or command 0x44. The driver
-  writes `VOLL` = 0, `VOLR` = 0, then reads `NON` (switch 0x1400) of the core and writes it back without the voice's
-  bit. Starting a tone writes after that: `VOLL`, `VOLR`, `VMIXL`, `VMIXR`, `NON` without the voice's bit once more,
-  `PITCH`, **`LSAX` = 0x5000**, `SSA`, `ADSR1`, `ADSR2`. The tone's own data set it anew when they
-  are played, so it can not be heard. A tone of noise has neither of the three. 3.0.1 does not do this.
-- **Noise.** A tone with flag 8 takes its voice from the noise generator ("Noise" in [60-blocks.md](60-blocks.md)).
+- **A voice is silent as soon as it is taken**, as "Taking a voice" says for 3.1.3. The writes of a start are those
+  of 3.1.3, with one more: **`LSAX` = 0x5000** between `PITCH` and `SSA`. The tone's own data set it anew when they
+  are played, so it can not be heard. A tone of noise has neither of the three. Only 3.0.0 does this.
+- **Noise.** A tone with flag 8 takes its voice from the noise generator, as in 3.1.3 ("Noise" in
+  [60-blocks.md](60-blocks.md)). The flags 0x10 and 0x20 of that version are not read.
 - **Command 0x09** writes every time again, also with the volume that the channel has, and calls the hook. It does
   not write to the voices of a **paused** sound; the volume counts when the sound goes on. For the voices of
   **streams** see below. 0x0A gives 1024 for channel 15.
@@ -869,9 +868,11 @@ version, and `sc_v300.py`.
     stream is still paused, or a 0x09 or a change of its channel's factor by the ducking after that one has gone on. A
     ducker
     that has come to rest in the meantime writes nothing.
-  - *Defect:* after 0x35 a voice that still dies away names a place whose memory has been given back. What the original
-    finds there is free, and no check expects anything. A replacement keeps the voices as they were until the next 0x2A,
-    and from then on counts them as not paused.
+  - *Defect:* after 0x35 a voice that still dies away names a place whose memory has been given back, as under "Voices
+    that
+    a stream has let go" for 3.1.3. What the original finds there is free, and no check expects anything. A replacement
+    does
+    what is said there: it keeps the voices as they were until the next 0x2A, and from then on counts them as not paused.
 
   A replacement has to do the same.
 - The volumes are multiplied and the product is squared, as in 2.9.13. So the volumes at the registers are those of
@@ -902,3 +903,163 @@ paused.
 As 3.0.0, but `LSAX` is not written. **Tone sounds** are back: "Tone sounds" above holds, with the volumes, channels
 and ranges of the later versions, that is with 15 channels that are all scaled. The choice of the voices, and that a
 voice is silent when it is taken, are as for block sounds here.
+
+## 3.1.3
+
+Differences from 2.9.13. The scenarios are in `sc_voices3.py`; those of `sc_voices.py` and `sc_reverb.py` that name
+the version hold too.
+
+### Taking a voice
+
+- **A voice is silent as soon as it is taken**, whoever takes it: a tone, a stream, the ring or command 0x44. The
+  driver writes `VOLL` = 0, `VOLR` = 0, then reads `NON` (switch 0x1400) of the core and writes it back without
+  the voice's bit. So what a stolen voice played is not heard on until the new key on.
+- The choice is as in PAL, reserved voices included. A tone can protect its voice from theft, and one kind of
+  tone takes its voice from the noise generator: see "Tone flags" and "Noise" in [60-blocks.md](60-blocks.md).
+- **A voice that a stream has let go** cannot be stolen until it is silent and free. In PAL such voices were
+  stolen first. It still has priority 0, but it is treated like a voice whose tone has flag 0x20: it is passed
+  over, and if it is the first of the channel's range, nothing is stolen. This begins with the tick after the
+  stop; until then it has the stream's 127. When a VPK ends by itself it begins at once, before the next file of
+  its queue asks for a voice ([70-streams.md](70-streams.md), "Queues"). A replacement has to do the same.
+- **Priorities below 0.** The priority that falls with the volume ([60-blocks.md](60-blocks.md), "Priority rule")
+  is cut to a signed byte. Only a game volume *g* below 0 makes that matter: a tone of 125 with flags 6 gets 122
+  at *g* = -1024, 112 at -1100, 90 at -1267 and -1 at -10. If the result is below 0, the tone steals no voice, and
+  its own voice is not stolen and not counted as the lowest. This is so in PAL as well. A replacement has to do
+  the same.
+- **A priority of 127 by the volume.** The same cut makes -129 into 127, and then the voice is lost as with a tone
+  of priority 127 ("How the end is found"): when its sound has ended the voice stays taken, silent. A tone with
+  flags 6 and priority *p* gets there at a *g* for which *p* * *g* / 950, rounded towards 0, is -129: for 126 from
+  -973 to -980, for 125 from -981 to -987, for 120 from -1022 on. What counts is the priority when the sound ends.
+  No stop gives the voice back, neither 0x18 nor 0x34, 0x35 or unloading the bank. Only 0x45 with its number does,
+  which the game was never told, and a shutdown with a new start. *Here a replacement must not do the same*,
+  because voices would be lost for good: while the tone sounds its priority is 127 and it cannot be stolen, but
+  its voice is freed like any other. This is so in PAL as well. No check expects it. With *p* up to 119 it cannot
+  happen down to -1024, with *p* up to 81 not down to -1500. *g* gets below 0 only at a start, or with a base
+  volume below 0; 0x1B and the like turn a negative volume round.
+- Starting a tone writes, after the three writes above: `VOLL`, `VOLR`, `VMIXL`, `VMIXR`, `NON` without the
+  voice's bit once more, `PITCH`, `SSA`, `ADSR1`, `ADSR2`. A tone flag can take the voice out of `VMIXL` and
+  `VMIXR` instead of putting it in.
+
+### The lock
+
+The lock belongs to the thread that has taken it.
+
+- Taking it again in the same thread gives 1 at once. All commands come through one thread, so a second 0x43
+  gives 1, not 0, and after 0x43 other commands go on as usual: nothing waits for ever any more.
+- It does not count. The first release frees it, whoever sends it, and **a command that uses the lock itself
+  releases it at its end**. A replacement has to do the same. So after 0x43 the ticks stand still only until the
+  next of these commands; then they are all made up for:
+
+  | Releases the lock | |
+  |---|---|
+  | 0x11, 0x5C, 0x2C, 0x13 to 0x18, 0x61, 0x34, 0x35 | start, stop, pause and continue |
+  | 0x1B, 0x1E to 0x21 | new values of a sound |
+  | 0x22 to 0x25 with ticks 0 | the same at once; with ticks they only begin a ramp and do not release |
+  | 0x09 | a channel's volume |
+  | 0x06 | unloading a bank |
+
+  It must have something to change: 0x06 for a bank of which nothing plays, a start that gives 0 because the bank
+  has no such index, a stale handle, 0x16 or 0x61 for channels without sounds, and 0x17 when none is paused do not
+  release it. 0x09 always does, and 0x13 for a sound that is paused already does too. For a stream only these
+  count: its start, 0x15, 0x18, 0x61, 0x1B, 0x21, 0x22 and 0x23 with ticks 0, and 0x34 and 0x35 while one plays.
+  0x13, 0x14, 0x16, 0x17, 0x1E, 0x1F and 0x20 for a stream do not. 0x44, 0x45, the commands of the reverb and the
+  ducking, loads and all that only ask do not release it.
+- Another thread on the IOP gets 0 from export 71 without waiting, or sleeps until the release. Any thread may
+  release.
+- While a thread of another module has the lock, exactly these same commands, in the same cases, wait for it, and
+  shutdown. 0x43 does not wait and gives 0, and all others go on as long as none of them waits (next point).
+- **Several calls that wait.** A function that holds the tick ([10-module.md](10-module.md)) keeps it while it waits
+  for the lock. So the first call keeps its place: it goes first when the lock is released, whatever its priority.
+  Of those that came after it the thread of the highest priority goes next, among equals the one that came first. In
+  this line stand also the calls that do not take the lock but hold the tick: export 35, a ramp with ticks, and any
+  with a stale handle. Exports 25 and 26, 71 without a wait, 0x41, 0x4A and the load of a bank go on at once. A
+  replacement keeps the order of the calls that take the lock. It may let the others pass, for the thread that has
+  the lock may be waiting for one of them.
+- *Defect:* if the thread that has the lock calls a function that holds the tick while another thread waits for the
+  lock in this way, the two wait for each other for ever. The game does that with 0x43 and then 0x1B while a
+  module's call waits, or with 0x01. A replacement does not hang: the call of the thread that has the lock goes
+  through, and the other goes on when the lock is released, or comes back without changing anything after a
+  shutdown, with 0 for a start or an export 71, as up to 3.0.1. No scenario shows this.
+- Export 71 with a wait and interrupts off reports error 0x7C with its second argument, and takes the lock all the
+  same if it is free. If another thread has it, it never returns; a replacement returns 0.
+- The defect of a release in an interrupt handler is still there: the lock stays taken for all other threads until a
+  thread releases it once more, and the driver's own commands hang. A replacement frees it properly.
+
+### Volume
+
+**Each volume is squared by itself** before the volumes are multiplied, and the pair is not squared any more. With
+q(x) = trunc(x * x / 127), where x is from 0 to 127, but for the factor made from the game's volume, which can lie
+outside:
+
+```
+A = trunc(258 * q(v1) * q(v2) / 127), and for each further volume v:  A = trunc(A * q(v) / 127)
+```
+
+The volumes and their order are on the pages of [block sounds](60-blocks.md) (four) and
+[streams](70-streams.md) (three). The [ring](80-ring.md) squares nothing: A = 258 * v as before. The pan angles
+are summed, and the pair made from A, as in PAL, signs included. A is not limited: above 32767 the numbers of the
+pair are cut to 16 bits, and the sound turns over.
+
+**From the pair to the register**, for the volume channels 0 to 14, with *c* the channel's volume (0 to 1024) and
+*d* its factor from the ducking (0 to 0x10000):
+
+```
+e = floor(d * d / 65536), but d itself if d is 0x10000
+g = floor(floor(c * c / 1024) * e / 65536)
+r = trunc(min(value, 32766) * g / 1024), the low 16 bits of it
+register = r >> 1
+```
+
+Channel 15 leaves the value as it is. For a voice at full volume nothing but this has changed: 127, 127 and 1024
+in the middle now give 0x2D40 where 2.9.13 gave 0x1FFE, because the pan's part is not squared any more.
+
+| Tone, record, game volume | *c* | pan | `VOLL`, `VOLR` |
+|---|---|---|---|
+| 127, 127, 1024 | 1024 | 0 | 0x2D40, 0x2D40 |
+| 127, 127, 1024 | 1024 | 180 | 0x52C0, 0x2D40 |
+| 127, 127, 1024 | 512 | 0 | 0x0B50, 0x0B50 |
+| 127, 127, 512 | 1024 | 0 | 0x0B0B, 0x0B0B |
+
+**Paused sounds.** A change of a channel's volume does not write to the voices of a paused sound any more. It
+counts when the sound goes on.
+
+**Voices that a stream has let go** and that still die away belong to the stream's *place* in the driver's
+table, bits 16 to 23 of its handle. While no other stream has the place, they go by how the stream was at its
+end: if it was paused, or cued and not let go, 0x09 and the ducking do not write to them, and they trigger no
+ducker; else they do both. When a new stream gets the place, they go by whether that one is paused. Before 3.0.0
+they are always written, and trigger; in 3.0.0 they always trigger, and "Which stream's pause counts" there says when
+they
+are written. A replacement has to do the same.
+
+After 0x35 the original goes on looking at the table, whose memory it has given back. What comes of it depends
+on who has used that memory, so it is free, and no check expects anything. A replacement looks at nothing it has
+given back. It keeps the voices as they were, and from the next 0x2A on counts all of them as not paused: that
+is what the original does while nobody else has used the memory.
+
+The master and the limits of 0x09 are as in PAL. So is that 0x09 with the volume the channel has writes again, and
+that 0x0A gives 1024 for channel 15.
+
+### Ducking
+
+Command 0x60 and the arithmetic of the levels are as in PAL. All three faults named there are gone. In every
+fourth tick:
+
+1. A channel counts as triggered when a voice of it in state 1 or 4 belongs to a sound or stream that is not
+   paused. Voices that are releasing count until they are free, also when their sound has been stopped; for those
+   of a stream see "Voices that a stream has let go".
+2. The present level of each ducker that is on moves towards its target if it is triggered, and back to 0x10000
+   if not, by its step.
+3. Each channel's factor is the lowest present level of the duckers whose mask has it, 0x10000 if there is none.
+   Duckers that rest count like those that move.
+4. The voices of the channels whose factor has changed are written again, all at the end.
+
+So switching a ducker off gives its channels back at once, in the next fourth tick.
+
+### Reverb
+
+Types, sizes, memory, depth, its changes over time and the ten ticks are as in PAL, with their faults. While both
+DMA channels are busy, step 8 of setting the type sleeps for 33,333 µs and looks again; bank loads, streams and the
+other service go on in that time.
+
+A fresh driver has type -1 for both cores, so 0x0E with -1 is then a type the core has already:
+`sceSdSetEffectAttr` is called with it, and nothing else happens. PAL does this too.

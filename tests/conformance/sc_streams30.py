@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""What 3.0.0 does with streams unlike 2.9.13 (docs/spec/70-streams.md, "3.0.0")."""
+"""What 3.0.0 does with streams unlike the versions beside it (docs/spec/70-streams.md, "3.0.0").
+
+Files from a ring are checked in sc_streams3.py too, where the scenarios for 3.1.3 do without functions and semaphore."""
 import harness
 import makebank
 import sc_streams as old
 from grains import bank, sound, tone, wait
 from sc_streams import CUED, FILES, H, HEADER, LOOP, SECTOR, call, errors, finish, play, setup, vag
-from sc_streams3 import (IN_IOP, PRELOAD_NOT, RING_EE, TWO_VOICES, Source, base, causes, key_ons, mark, new_scenario, pieces, since,
+from sc_streams3 import (IN_EE, IN_IOP, PRELOAD_NOT, RING_EE, TWO_VOICES, Source, base, causes, key_ons, mark, new_scenario, pieces, since,
                          start_source, writes)
 
 ONLY = dict(versions=("3.0.0",))
-RING_EE_BLOCK, RING_IOP = 0x8000, 0x10000       # two more flags
+RING_EE_BLOCK, RING_IOP = 0x8000, 0x10000       # 3.1.3's flags
 
 
 @new_scenario(**ONLY)
@@ -231,6 +233,18 @@ def refused(offset, *wanted):
     return run
 
 
+@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"), options=dict(other_fault=0x400000))
+def file_in_main_memory_that_can_not_be_read(d):
+    """The stream ends with cause 0x6E."""
+    setup(d)
+    errors(d)
+    at = d.ee_data(FILES["two"][1])
+    handle = play(d, at, flags=IN_EE)
+    d.ticks(4)
+    d.check("ended", d.cmd(0x4F, handle), -1)
+    d.check("causes", causes(d), [(0x6E, 0)])
+
+
 # Driver.ee_data gives out the main processor's memory from its fifth megabyte on: first the ring, then the block.
 _RING, _BLOCK = 0x400000, 0x40C000
 for _name, _at, _causes in (("block", _BLOCK, [(0x72, 0), (0x6E, 0)]), ("header", _RING, [(0x6E, 0)]),
@@ -260,7 +274,7 @@ def paused_streams_are_written(d):
         d.check(f"{name}, ducker", [(r, v) for r, w, v in writes(d, start, "VOLL", "VOLR") if w == 0][:2],
                 [("VOLL", 8190 // 16), ("VOLR", 8190 // 16)])
         d.cmd(0x15, other)
-        d.cmd(0x61, 0)
+        d.cmd(0x60, 0, -1)
         d.ticks(10)
 
     handle = play(d, "long", flags=CUED)

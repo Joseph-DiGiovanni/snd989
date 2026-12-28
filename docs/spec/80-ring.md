@@ -232,16 +232,15 @@ The US game takes the ring's address as valid unless it is negative, so it goes 
 
 The differences from "2.8.2" below:
 
-- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to
-  0x7FFF. So a side that is negative, one that "output mode 0" turns over or one that has overflowed, is always
-  0x7FFF: at its loudest, and not turned over. Volume 1024 at pan 180 gives 0x7FFF, 0x7EFA; 341 at 180 gives
-  0x7FFF, 0x0DE2; 341 at 200 gives 0x12A2, 0x7FFF; 2048 at 0 and -1024 at 0 both 0x7FFF, 0x7FFF. A replacement
-  does the same.
+- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to 0x7FFF. So a
+  side
+  that is negative, one that "output mode 0" turns over or one that has overflowed, is always 0x7FFF: at its loudest, and
+  not turned over. Volume 1024 at pan 180 gives 0x7FFF, 0x7EFA; 341 at 180 gives 0x7FFF, 0x0DE2; 341 at 200 gives 0x12A2,
+  0x7FFF; 2048 at 0 and -1024 at 0 both 0x7FFF, 0x7FFF. A replacement does the same.
 - There is no 0x53, and so only the pan table of constant power; export 92 sets another, as in 2.8.2.
-- **Error 0x1F does not exist.** If there is no memory for the buffer, cause 0x1E is reported with the size as
-  its value; for a size that is not a multiple of 4 the value is 0.
-- The registers of a start or a stop are written with one call (`sceSdProcBatch`), in the same order. That is
-  free.
+- **Error 0x1F does not exist.** If there is no memory for the buffer, cause 0x1E is reported with the size as its value;
+  for a size that is not a multiple of 4 the value is 0.
+- The registers of a start or a stop are written with one call (`sceSdProcBatch`), in the same order. That is free.
 
 ## 2.8.2
 
@@ -306,7 +305,31 @@ In block mode the word is not looked at. All else is as in US; the ring's voices
 
 ## 2.9.13
 
-As in PAL, with these differences. The checks are those of `sc_ring.py` and `sc_ring3.py` that name the version.
+As in PAL, with these differences, which are all in 3.1.3 too. The checks are those of `sc_ring.py` and
+`sc_ring3.py` that name the version.
+
+- **One ring only**, and **after a failed open** the next one is refused until 0x3C: both as described under
+  3.1.3, with what is said there of the original's 0x3C and of a replacement.
+- A second 0x3C does not free the buffer again; the sound memory of voice mode is freed at each later close, as
+  there.
+
+The volumes are PAL's: 512 at pan 90 gives 0, 0x1F7F in block mode and half of it for the voices. Nothing is
+written to the voices when they are taken.
+
+## 3.0.0
+
+As in 2.9.13, with one difference that 3.1.3 has too: in voice mode VOLL, VOLR and the bit in NON of each voice are
+written with 0 as soon as it is taken. The volumes are those of PAL.
+
+## 3.0.1
+
+As in 3.0.0, both modes: the ring works in this build, though it has no streams. The scenarios are the same.
+
+## 3.1.3
+
+As in PAL, with these differences. No command has been removed. The checks are in
+`tests/conformance/sc_ring3.py`; those of `sc_ring.py` hold too, but for the one of refusals. All of this
+section was run on the original.
 
 - **One ring only.** 0x3B while a ring is open reports error 0x70 with no value, the result is 0, and the open
   ring is left as it is. 0x3C makes room for the next one.
@@ -317,12 +340,11 @@ As in PAL, with these differences. The checks are those of `sc_ring.py` and `sc_
 - A second 0x3C does not free the buffer again. The defect with the sound memory is still there: once a ring in
   voice mode has been open, each later close frees its place again, and 0x4A reports so much more each time. A
   new driver must free it once.
+- **Volume.** v and A are made as before. The pair is scaled with the square of the channel's volume *c*, but
+  not squared itself ([20-voices.md](20-voices.md)). So the ring's own volume works in a straight line: at c =
+  1024, 512 and pan 90 give 0, 0x3F7E in block mode; 1024 and pan 0 give 0x7FFE, 0x7FFE, and with c = 512
+  0x1FFF, 0x1FFF. In voice mode half of it, as before.
+- When the two voices are taken, VOLL, VOLR and their bits in NON are written with 0
+  ([20-voices.md](20-voices.md)).
 
-## 3.0.0
-
-As in 2.9.13, with one difference: in voice mode VOLL, VOLR and the bit in NON of each voice are written with 0
-as soon as it is taken. The volumes are those of PAL.
-
-## 3.0.1
-
-As in 3.0.0, both modes: the ring works in this build, though it has no streams. The scenarios are the same.
+What *Sly 2* sends for its movies is not known.

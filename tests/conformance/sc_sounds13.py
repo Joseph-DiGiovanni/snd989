@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""What 2.9.13 does and no version before it (the sections "2.9.13" of 20-voices.md, 30-sounds.md, 40-banks.md and
-60-blocks.md). More is in sc_sounds3.py and sc_grains3.py."""
+"""What 2.9.13 does and no other version (the sections "2.9.13" of 20-voices.md, 30-sounds.md, 40-banks.md and
+60-blocks.md). What it has in common with those from 3.1.3 on is in sc_sounds3.py and sc_grains3.py."""
 import harness
 import makebank
 from grains import *  # noqa: F403

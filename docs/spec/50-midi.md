@@ -571,3 +571,9 @@ is as in PAL. What is different comes from the rest of the driver:
 ## 3.0.1
 
 As in 3.0.0. Beside music **tone sounds** play, as in US: see [30-sounds.md](30-sounds.md).
+
+## 3.1.3
+
+As 2.9.13, with one difference: a music bank with sequences, or a sequence file, loads only if its group block has
+version 2 or above (the s16 at +4). The banks of the older games have 1: error 0x79, and for a bank also 0x13; the
+result is 0 and nothing stays loaded.

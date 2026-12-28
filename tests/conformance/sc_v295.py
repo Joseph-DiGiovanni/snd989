@@ -89,7 +89,7 @@ def ring_region(d):
 @any_scenario()
 def random_registers_with_high_below_low(d):
     """The count of numbers is then below 0, and its sign has no effect. Grain 0x1A with a number below
-    -1 is the same."""
+    -1 is the same up to 2.9.13; from 3.1.3 on that number has no sign and is a very large one."""
     from grains import goto_random, grain, mark, random_register, sound, tone, wait
     from sc_blocks_grains import show_all
     d.start()

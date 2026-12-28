@@ -404,7 +404,7 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_parent_with_a_voice_on_core_1(d):
     """The end of its child leaves it alone. The US original forgets it, which is a fault not to be copied."""
     d.start()
@@ -440,7 +440,7 @@ def a_parent_can_wait_for_ever(d):
         alive(d, "stopped", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_waiting_parent_and_a_stopped_child(d):
     """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
     it; one that has grains left does not."""
@@ -579,7 +579,7 @@ def release_part_at_a_stop(d):
         alive(d, "over", h, False)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def stopped_again_in_the_release_part(d):
     """The voices of the first are let go, and it runs again; stopping all ends it."""
     d.start()
@@ -887,13 +887,13 @@ def a_full_house_and_a_release_part(d):
 
 @scenario(versions=SINCE_282)
 def a_waiting_parent_and_a_release_voice(d):
-    """The only child fails and fades away with its release voice; its parent ends with it. In 2.9.13 the parent does not wait for
+    """The only child fails and fades away with its release voice; its parent ends with it. From 2.9.13 to 3.0.1 the parent does not wait for
     it, because the child is stopped."""
     d.start()
     b = d.bank(bank(sound([child(1)]), sound([tone(volume=30), end(delay=5), release_part(), tone(ONE_SHOT, volume=60)])))
     h = play(d, b, 0)
     d.ticks(20)
-    alive(d, "waits", h, d.version < "2.9.13")
+    alive(d, "waits", h, d.version < "2.9.13" or d.version >= "3.1.3")
     d.ticks(160)
     alive(d, "over", h, False)
 
@@ -906,7 +906,7 @@ def one_grain(d):
     """Export 87 plays one grain by itself."""
     d.start()
     b = d.bank(bank(sound([tone(SHORT), tone(volume=60, pan=90), set_register(0, 3), set_register(0, 4, delay=9)], volume=90, pan=45), sound([])))
-    if d.version >= "3.0.0":      # these play from the bank of the last sound in the same place
+    if "3.0.0" <= d.version < "3.1.3":      # these play from the bank of the last sound in the same place
         stop(d, play(d, b, 0))
     for index, grain_number, want in (0, 0, True), (0, 1, True), (0, 3, False), (1, 0, False):
         h = d.sim.call("snd989", 87, b, index, grain_number)
@@ -920,7 +920,7 @@ def one_grain(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_changed_record(d):
     """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
     d.start()
@@ -972,7 +972,7 @@ def reverb_fades_cut_short(d):
 # ---- PAL ----
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def registers_from_outside(d):
     """Commands 0x5C to 0x5F: registers given at the start, read and set; bad numbers and handles."""
     d.start()
@@ -999,7 +999,7 @@ def registers_from_outside(d):
     d.check("stopped", d.reply[1], 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def children_by_name(d):
     """In any bank, also stopped by name; an unknown name starts nothing after its random numbers are drawn."""
     d.start()
@@ -1027,7 +1027,7 @@ def children_by_name(d):
     d.ticks(15)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), skip=("callback",))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"), skip=("callback",))
 def a_grain_calls_a_plug_in(d):
     """Grain 0x07: the function's result is more delay, or below 0 the end; without a plug-in it is 0.
 

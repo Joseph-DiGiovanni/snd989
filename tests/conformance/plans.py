@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The plans of fuzz.py for all versions: random banks and music, a disc with streams, and random commands.
+"""The plans of fuzz.py for the versions before 3.1.3: random banks and music, a disc with streams, and random commands.
 
 A plan keeps away from what docs/spec asks a replacement to do differently, and only from that:
 
@@ -266,7 +266,7 @@ def block_bank(seed, version):
 
 def music_tone(r, low=0, high=127, fast=False):
     adsr1, adsr2 = envelope(r)
-    if fast:        # no slow release: a stream that gets the voice would leave it dying after 0x35,
+    if fast:        # no slow release: a stream that gets the voice would leave it dying after 0x35 (20-voices.md, 3.1.3),
                     # and in 2.8.2 music loaded later could key off a voice of music that is unloaded (50-midi.md)
         adsr2 = adsr2 & ~0x3F | min(adsr2 & 0x1F, 10)
     return mb.tone(r.randrange(6), r.randint(20, 127), r.choice([0, r.randint(0, 359)]), r.randint(0, 126),

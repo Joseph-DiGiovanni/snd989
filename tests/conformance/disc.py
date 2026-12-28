@@ -172,7 +172,7 @@ def register_values(data, count):
 
 def setup(d):
     d.start()
-    buffers = 10 if d.version >= "3" else 1      # files have up to 5 channels then
+    buffers = 10 if d.version >= "3" else 1      # as many as Sly 2 has: its files have up to 5 channels
     d.check("disc access", d.cmd(0x2A, buffers, 0x2000, 1, 1))
     # A bank is read in pieces as large as there is memory for. Before the buffers of streams have been taken, a part
     # of what is left could be in a gap that only one of the drivers has.
@@ -329,7 +329,7 @@ def job(name, items, a):
     else:
         data = content(a.iso, items[0])
         left_out, registers = without_a_table(data, items[0].count), register_values(data, items[0].count)
-        if a.version >= "3.0.0":
+        if "3.0.0" <= a.version < "3.1.3":
             left_out |= NEVER_END.get((items[0].sector, items[0].count), set())
         function = lambda d: play_bank(d, items[0], a.seconds, times, left_out, registers)
         if left_out:
@@ -360,7 +360,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.1")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.3")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

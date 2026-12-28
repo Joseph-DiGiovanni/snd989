@@ -761,13 +761,14 @@ def ragged_file_that_fills_half_0(d):
 
 @stream_scenario()
 def ragged_file_that_fills_half_1(d):
-    """The voice leaves the buffer at the end of the half, and that ends the file. What is queued behind it follows."""
+    """The voice leaves the buffer at the end of the half, and that ends the file. What is queued behind it follows in the
+    versions before 3.1.3, and ends with it from there on."""
     setup(d, 2)
     handle = play(d, "ragged 4")
     d.ticks(200)
     play(d, "two", behind=handle, what="queued")
     d.ticks(80)
-    d.check("goes on", d.cmd(0x19, handle) == handle, True)
+    d.check("goes on", d.cmd(0x19, handle) == handle, d.version < "3.1.3")
     finish(d, handle)
 
 
@@ -941,7 +942,7 @@ def queued_file_answers_for_the_first(d):
 @stream_scenario()
 def ramp_goes_on_after_a_stop(d):
     """Steps between the stop and the end start from 0: a falling ramp is at its goal at once, a rising one climbs while a
-    read holds up the end. In 2.9.13 the voice is
+    read holds up the end. 3.1.3 ends the ramp, and from 2.9.13 on the voice is
     muted once more before its key-off."""
     setup(d, 4)
     last = 0x79 if d.version < "2.9.3" else 0x7A
@@ -957,12 +958,12 @@ def ramp_goes_on_after_a_stop(d):
             d.cmd(command, *([] if command == 0x34 else [handle]))
             d.ticks(30)
             d.check(f"{command:x}: {start} to {goal}, after {wait}", [r.value for r in d.sim.trace()[before:] if r.register == "VOLL" and r.where == 0],
-                    [0] + steps * True + [0] * (d.version >= "2.9.13"))
+                    [0] + steps * (d.version < "3.1.3") + [0] * (d.version >= "2.9.13"))
 
 
 @stream_scenario()
 def goal_of_a_ramp_goes_by_the_start(d):
-    """Started with 300 and sent to 100, a stream comes to 100 * 37 / 1024 = 3."""
+    """Before 3.1.3: started with 300 and sent to 100, a stream comes to 100 * 37 / 1024 = 3."""
     setup(d)
     up, down = (689, 72) if d.version < "2.9.3" else (695, 73)
     for volume, goal, old, new in ((300, 100, 4, 91), (300, 1024, up, 0x2D40), (1024, 100, down, 91)):
@@ -970,21 +971,21 @@ def goal_of_a_ramp_goes_by_the_start(d):
         d.ticks(40)
         d.cmd(0x22, handle, goal, 20, 0)
         d.ticks(40)
-        d.check(f"{volume} to {goal}", d.voice(0)["volume_left"], old)
+        d.check(f"{volume} to {goal}", d.voice(0)["volume_left"], old if d.version < "3.1.3" else new)
         d.cmd(0x2F, handle)
         finish(d, handle)
 
 
 @stream_scenario()
 def loop_address_after_a_piece_of_a_vpk(d):
-    """Once for each voice."""
+    """Once for each voice; from 3.1.3 on twice in a row."""
     setup(d, 4)
     handle = play(d, "vpk")
     d.ticks(60)
     before = len(d.sim.trace())
     d.ticks(40)
     d.check("voices", [r.where for r in d.sim.trace()[before:] if r.register == "LSAX"],
-            [0, 1])
+            [0, 0, 1, 1] if d.version >= "3.1.3" else [0, 1])
     d.cmd(0x2F, handle)
     finish(d, handle)
 
@@ -995,12 +996,15 @@ def kept_volume_is_limited(d):
     setup(d)
     handle = play(d, "long", volume=1300)
     d.ticks(60)
-    full, before = (0x1FBE, 0x3304) if d.version < "2.9.3" else (0x1FFE, 0x336A)
+    if d.version < "3.1.3":
+        full, before = (0x1FBE, 0x3304) if d.version < "2.9.3" else (0x1FFE, 0x336A)
+    else:
+        full, before = 0x2D40, 0x48AF
     d.check("before", d.voice(0)["volume_left"], before)
     d.cmd(0x1B, handle, 0x7FFFFFFF, -1)
     d.ticks(2)
     level = d.voice(0)["volume_left"]
-    d.check("after", 0x8000 - level if level & 0x4000 else level, full)
+    d.check("after", 0x8000 - level if level & 0x4000 else level, full)     # 3.1.3 keeps the sign of the overflow
 
 
 # ---- disc errors ----
@@ -1225,8 +1229,10 @@ def drive_refuses_reads(d):
 
 @stream_scenario(options={"cd_seek": 0.05})
 def waiting_read_broken_off(d):
-    """0x37 for a data read that waits behind a stream's read: it does not wait for the others in the queue. More
-    than the end of the drive's read brings its end. 0x35 is left out for 2.8.2, which does not wait for data reads."""
+    """0x37 for a data read that waits behind a stream's read: it does not wait for the others in the queue. Up to 2.9.13 more
+    than the end of the drive's read brings its end; from 3.1.3 on a header and the first piece are one read. 0x35 is left out for
+    2.8.2, which does not wait for data reads."""
+    old = d.version < "3.1.3"
 
     def times(kind, at):
         return [r.tick for r in d.sim.trace()[at:] if r.kind == kind]
@@ -1254,8 +1260,8 @@ def waiting_read_broken_off(d):
         data_read(at)
         d.cmd(0x37)
         end = ended(at)
-        d.check(f"header, {second}", (end - times("cd_done", at)[0], d.status()[1]), (0, 0))
-        d.check("66", call(d, 66), 0)
+        d.check(f"header, {second}", (end - times("cd_done", at)[0 if old else 1], d.status()[1]), (0, 0 if old else 1))
+        d.check("66", call(d, 66), 0 if old else 1)
         d.ticks(80)
         d.cmd(0x34)
         d.cmd(0x35)
@@ -1286,9 +1292,9 @@ def waiting_read_broken_off(d):
         elif what == "close":
             d.cmd(0x35)
         end = ended(at)
-        early = what in ("start", "stop")
+        early = old and what in ("start", "stop")
         d.check(what, end - (now if early else times("cd_done", at)[0]), 0)
-        d.check("error", d.status()[1], 0)
+        d.check("error", d.status()[1], 0 if old else 1)
         if what != "close":
             d.ticks(60)
             d.cmd(0x34)
@@ -1545,7 +1551,8 @@ def stream_beside_ring_and_reverb(d):
 
 @stream_scenario(music=True)
 def stream_beside_a_bank_load(d):
-    """The transfer of a large bank holds the only channel when a half is due to be sent."""
+    """The transfer of a large bank holds the only channel when a half is due to be sent. In 3.1.3 the original does not
+     send it afterwards, which a new driver must not copy."""
     setup(d, 2)
     errors(d)
     d.check("other channel", call(d, 88), 0)
@@ -1640,7 +1647,7 @@ def stream_loop_with_largest_right_offset(d):
 # ---- only in PAL ----
 
 PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
-pal = dict(versions=("2.9.8", "2.9.13", "3.0.0"))
+pal = dict(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 
 
 @stream_scenario(**pal)
@@ -1649,7 +1656,7 @@ def pal_unsupported_command(d):
     d.check("result", d.cmd(0x2B))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def pal_two_voices(d):
     setup(d)
     handle = play(d, "middle", flags=TWO_VOICES, pan=30)
@@ -1709,7 +1716,7 @@ def pal_volumes_by_tag_of_others(d):
     voices(d, "plain")
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def pal_queue_flags(d):
     setup(d, 2)
     d.check("only behind", play(d, "short", behind=0x84000077, flags=ONLY_BEHIND, what="nothing to queue behind"))
@@ -1724,7 +1731,7 @@ def pal_queue_flags(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def pal_only_behind(d):
     """Flag 0x10 with no handle, a stale one and one of a stream that plays."""
     setup(d, 2)
@@ -1860,7 +1867,8 @@ def pal_file_in_main_memory(d):
 
 @stream_scenario()
 def volume_before_the_header(d):
-    """0x1B and 0x22 go by the file whose header was last read into the buffer; from 2.9.8 on 0x2A forgets it. 2.9.13 writes nothing."""
+    """0x1B and 0x22 go by the file whose header was last read into the buffer; from 2.9.8 on 0x2A forgets it. 2.9.13 and
+    the versions from 3.1.3 on write nothing."""
     silent = d.version >= "2.9.13" and d.version != "3.0.0"
     half, full = (0x1FBE, 0x3F80) if d.version < "2.9.3" else (0x1FFE, 0x3FFF)
 
@@ -2016,7 +2024,7 @@ def retail_stream_and_data(d):
     d.check("stopped", begun(d, handle))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def pal_vpk_with_two_voices(d):
     """A VPK has a voice for each channel, whatever the flag says."""
     setup(d, 2)
@@ -2026,15 +2034,3 @@ def pal_vpk_with_two_voices(d):
     state(d, handle)
     d.check("voices", len(d.playing()))
     finish(d, handle)
-
-
-@stream_scenario(versions=("2.9.8", "2.9.13", "3.0.0"), options=dict(other_fault=0x400000))
-def file_in_main_memory_that_can_not_be_read(d):
-    """The stream ends with cause 0x6E."""
-    setup(d)
-    errors(d)
-    at = d.ee_data(FILES["two"][1])
-    handle = play(d, at, flags=IN_EE)
-    d.ticks(4)
-    d.check("ended", d.cmd(0x4F, handle), -1)
-    d.check("causes", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x6E, 0)])

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Streams as versions from 2.9.13 on play them (docs/spec/70-streams.md, the sections at its end).
+"""Streams as versions 2.9.13 and 3.1.3 play them (docs/spec/70-streams.md, the sections at its end).
 
 The files and commands are those of sc_streams.py. What a scenario expects is worked out from the specification, not
 taken from a run."""
@@ -8,17 +8,17 @@ import sc_streams as old
 from grains import bank, sound, tone, wait
 from harness import scenario
 from sc_streams import (CUED, EE, FILES, H, HEADER, LOOP, REVERB, SECTOR, call, disc, errors, finish, play, read_data,
-                        setup, state, vag)
-
-SINCE_2913 = ("2.9.13", "3.0.0")
-SINCE_300 = ("3.0.0",)
-NOT_300 = ("2.9.13",)          # what 3.0.0 does as PAL
+                        setup, state, vag, voices)
+NEW = ("3.1.3",)
+SINCE_2913 = ("2.9.13", "3.0.0", "3.1.3")
+SINCE_300 = ("3.0.0", "3.1.3")
+NOT_300 = ("2.9.13", "3.1.3")          # what 3.0.0 does as PAL
 PRELOAD_NOT, TWO_VOICES, OWN_VOLUME, IN_IOP, IN_EE = 8, 0x20, 0x40, 0x800, 0x2000
 RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000     # the last one is not used
 
 
 def new_scenario(**options):
-    return scenario(**{"iso": disc, "versions": SINCE_2913, "streams": True, **options})
+    return scenario(**{"iso": disc, "versions": NEW, "streams": True, **options})
 
 
 # Records that hold addresses in the IOP's memory, which are others with a driver of another size. The checks of
@@ -101,7 +101,7 @@ def voice_is_cleared_when_taken(d):
     finish(d, c)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def loop_address_only_for_two_halves(d):
     """A file that fits in one half leaves LSAX alone after the start."""
     setup(d)
@@ -111,7 +111,7 @@ def loop_address_only_for_two_halves(d):
         d.check(name, len(writes(d, start, "LSAX")), 1 + more)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def stopped_voices_are_muted(d):
     """VOLL, VOLR and PITCH are 0 before the key-off, in the tick in which a stopped stream ends; not at a file's own end."""
     setup(d, 2)
@@ -129,7 +129,7 @@ def stopped_voices_are_muted(d):
     d.check("ended", writes(d, start, "VOLL", "VOLR", "PITCH", "KOFF")[:1], [("KOFF", 0, 1)])
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def volumes_over_1024(d):
     """The values overflow."""
     setup(d)
@@ -143,7 +143,7 @@ def volumes_over_1024(d):
             finish(d, handle)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def commands_while_it_loads(d):
     """Which of them write to the voice of a stream whose first file does not play yet."""
     setup(d)
@@ -213,7 +213,7 @@ def very_short_file_ends_its_queue(d):
     d.check("reads", {s for s, _ in disc_reads(d)}, {FILES["two blocks"][0]})
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def pair_starts_with_its_right_side(d):
     """Files that fit in one half: both voices start when the second file is in the chip."""
     setup(d, 2)
@@ -227,7 +227,7 @@ def pair_starts_with_its_right_side(d):
         finish(d, handle)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def times_of_a_loop(d):
     """What is left of a looping file: 0, also while it loads."""
     setup(d)
@@ -242,7 +242,7 @@ def times_of_a_loop(d):
     d.check("stale", [d.cmd(n, handle) for n in (0x31, 0x32, 0x33)], [0, 0, 0])
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def drive_speed_before_streaming(d):
     """Exports 62 and 64 without streaming: spindlctrl is 1 until 0x2A has set it."""
     d.start()
@@ -257,9 +257,9 @@ def drive_speed_before_streaming(d):
     d.check("after it", read(), 3)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def read_of_nothing(d):
-    """Export 62 with 0 sectors and no streaming."""
+    """Export 62 with 0 sectors reads from the drive without streaming, and with it nothing."""
     d.start()
     at = d.sim.alloc(SECTOR)
     start = mark(d)
@@ -273,9 +273,25 @@ def read_of_nothing(d):
     d.check("reads then", disc_reads(d, start), [])
 
 
+@new_scenario()
+def vpk_without_voices(d):
+    """Too few voices for the channels: the stream ends, and all is given back."""
+    setup(d, 3)
+    errors(d)
+    d.cmd(0x4E, 3, 30, 31)
+    handle = play(d, "vpk three", channel=3)
+    d.ticks(20)
+    d.check("ended", d.cmd(0x4F, handle), -1)
+    d.check("cause", causes(d), [(0x7A, 3)])
+    d.check("voices", (d.cmd(0x42, 0), d.cmd(0x42, 1)), (0, 0))
+    start = mark(d)
+    finish(d, play(d, "vpk short", channel=3))
+    d.check("two are enough", [w[2] for w in writes(d, start, "KON") if w[2]], [0xC0])
+
+
 # ---- queues ----
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def queue_waits_for_the_first_header(d):
     """The next file is given its buffers at once."""
     setup(d, 2)
@@ -288,7 +304,7 @@ def queue_waits_for_the_first_header(d):
     finish(d, handle)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def pair_with_a_queue(d):
     """Pairs of more than one piece behind a pair, and a short one that is not loaded ahead."""
     setup(d, 4)
@@ -310,7 +326,7 @@ def key_ons(d, start=0):
     return [w[2] for w in writes(d, start, "KON") if w[2]]
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def short_pair_loaded_ahead(d):
     """It starts the present pair's voices again: what is in half 0 is repeated if all of that pair is in the chip."""
     setup(d, 4)
@@ -356,10 +372,11 @@ def short_pair_behind_a_long_one(ticks, half):
     return run
 
 
-new_scenario(name="short pair behind a long one in half 1")(short_pair_behind_a_long_one(110, 1))
+for _ticks, _half in ((80, 0), (110, 1)):
+    new_scenario(name=f"short pair behind a long one in half {_half}", versions=SINCE_2913 if _half else NEW)(short_pair_behind_a_long_one(_ticks, _half))
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def list_without_room_for_a_pair(d):
     """A pair takes two of the 64 entries or none."""
     setup(d, 2)
@@ -386,7 +403,7 @@ def started_with(d, start=0):
     return out
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def short_pair_and_the_own_volume(d):
     """The present pair is started again with its own volume."""
     setup(d, 4)
@@ -452,9 +469,14 @@ def stopped_by_marks(channels, marks, cause, ticks, size=60000, beside=False):
 
 for _name, _channels, _marks, _cause, _ticks in (
         ("just behind a change", 2, [(1, 3 * 256 + 10)], 0x36, 118),
-        ("in the last of five", 5, [(4, 3 * 256 + 10)], 0x36, 118)):
+        ("in the last of five", 5, [(4, 3 * 256 + 10)], 0x36, 118),
+        ("in the first channel", 2, [(0, 3 * 256 + 10)], 0x37, 144),
+        ("in the middle", 2, [(1, 3 * 256 + 128)], 0x37, 508),
+        ("in three pieces", 2, [(1, n * 256 + 40) for n in (2, 4, 6)], 0x37, 119),
+        ("in every piece", 2, [(1, n * 256 + 60) for n in range(1, 14)], 0x37, 53)):
     for _beside in (False, True):
-        new_scenario(name=f"marks {_name}" + (", another stream" if _beside else ""))(
+        new_scenario(name=f"marks {_name}" + (", another stream" if _beside else ""),
+                     versions=SINCE_2913 if _cause == 0x36 else NEW)(
             stopped_by_marks(_channels, _marks, _cause, _ticks, beside=_beside))
 
 
@@ -501,7 +523,7 @@ def later_channel_is_outside_from_the_start(d):
         d.ticks(20)
 
 
-@new_scenario(options={"crc_to_end": 1})
+@new_scenario(versions=SINCE_2913, options={"crc_to_end": 1})
 def later_channel_runs_out_of_its_half(d):
     """The first channel is early, so that the last piece comes under the second voice: it runs on from half 0, and from
     half 1 it is outside."""
@@ -512,7 +534,7 @@ def later_channel_runs_out_of_its_half(d):
         d.check(f"{size} bytes", run_until_the_end(d, [contents]), wanted)
 
 
-@new_scenario(options={"crc_to_end": 1})
+@new_scenario(versions=SINCE_2913, options={"crc_to_end": 1})
 def pair_with_a_short_piece_at_its_seam(d):
     """The right voice's early changes are counted over the rounds: cause 0x36."""
     setup(d, 4)
@@ -526,7 +548,7 @@ def pair_with_a_short_piece_at_its_seam(d):
     d.check("cause and ticks", [(r.a0, r.tick - started) for r in since(d) if r.kind == "callback"], [(0x36, 438)])
 
 
-@new_scenario(options={"cd_seek": 0.0001})
+@new_scenario(versions=SINCE_2913, options={"cd_seek": 0.0001})
 def halves_that_are_too_short(d):
     """0x20 makes the voices so fast that all changes come too early: a pair and a VPK end with the ninth, a mono file plays on."""
     setup(d, 2)
@@ -544,7 +566,7 @@ def halves_that_are_too_short(d):
         d.ticks(5)
 
 
-@new_scenario(options={"cd_seek": 0.02})
+@new_scenario(versions=SINCE_2913, options={"cd_seek": 0.02})
 def short_pairs_wait_for_both_files(d):
     """The key-on comes in the tick after the last of the two pieces, and 0x4F is 0 until then. Older versions do not wait, which
     is a defect."""
@@ -564,7 +586,7 @@ def short_pairs_wait_for_both_files(d):
         d.ticks(3)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def vpk_on_two_voices(d):
     """The second voice is given back at once and can be one of the VPK's."""
     setup(d, 3)
@@ -577,7 +599,7 @@ def vpk_on_two_voices(d):
     d.check("key-offs", [w[2] for w in writes(d, 0, "KOFF") if w[2]], [0xC0])
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def cued_file_counts_until_the_tick(d):
     """0x30 after 0x2E."""
     setup(d)
@@ -590,7 +612,7 @@ def cued_file_counts_until_the_tick(d):
     finish(d, handle)
 
 
-@new_scenario(options={"cd_seek": 0.03})
+@new_scenario(versions=SINCE_2913, options={"cd_seek": 0.03})
 def stopped_while_a_piece_is_read(d):
     """Until the read is done the stream still plays for 0x4F, and 0x33 keeps its answer; 0x31 stands still."""
     setup(d, 2)
@@ -607,7 +629,7 @@ def stopped_while_a_piece_is_read(d):
     finish(d, handle, 40)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def last_block_of_a_vpk(d):
     """A last piece of 16 bytes: the block is moved for the first channel only, the others' gets flag 1 where it is."""
     setup(d, 2)
@@ -622,7 +644,7 @@ def last_block_of_a_vpk(d):
     d.check("second channel", second[:16] == wanted[H:H + 1] + b"\1" + wanted[H + 2:H + 16], True)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def two_short_pairs_behind_a_long_one(d):
     """The second one makes the first one play; 0x31 goes two halves ahead when the long one is started again."""
     setup(d, 6)
@@ -647,7 +669,7 @@ def two_short_pairs_behind_a_long_one(d):
 
 # ---- files in the IOP's memory ----
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def vpk_in_iop_memory(d):
     """Sent from where it lies, all channels in one transfer; with a loop from there too."""
     setup(d, 2)
@@ -668,7 +690,7 @@ def vpk_in_iop_memory(d):
     d.check("no errors", causes(d), [])
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def command_without_a_function(d):
     """0x2B and export 120."""
     d.start()
@@ -684,7 +706,8 @@ class Source:
     processor's memory, block and data."""
 
     def __init__(self, d, data, size=0xC000, block_in_ee=False, data_in_ee=False, before=0, after=0, semaphore=-1, place=0):
-        block_in_ee = data_in_ee = True
+        if d.version < "3.1.3":             # the only place there is
+            block_in_ee = data_in_ee = True
         self.d, self.data, self.size, self.block_in_ee = d, bytes(place) + data, size, block_in_ee
         self.memory = d.sim.ee if data_in_ee else d.sim.ram
         self.control = d.sim.ee if block_in_ee else d.sim.ram
@@ -724,7 +747,7 @@ class Source:
 def start_source(d, source, flags=RING_IOP, second=None, **more):
     words = dict(volume=1024, pan=0, channel=2, behind=0, offset=0, tag=0)
     words.update(more)
-    if flags & RING_IOP:
+    if d.version < "3.1.3" and flags & RING_IOP:
         flags ^= RING_IOP | RING_EE
     handle = d.cmd(0x2C, source.at, second.at if second else 0, words["volume"] << 16 | words["offset"],
                    (words["pan"] & 0xFFFF) << 16, words["channel"], words["behind"], words["tag"], flags)
@@ -764,7 +787,7 @@ def ring_source_of_the_main_processor(d):
     """The block is fetched once, 64 bytes, and sent back after each piece with zeros behind its four words."""
     setup(d, 2)
     data = FILES["two"][1]
-    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1]:
+    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1 if d.version < "3.1.3" else 2]:
         source = Source(d, data, block_in_ee=True, data_in_ee=in_ee)
         start = mark(d)
         handle = start_source(d, source, flag)
@@ -828,7 +851,7 @@ def ring_source_without_functions(d):
     setup(d, 2)
     errors(d)
     function = d.sim.callback(5, 1, 3)
-    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1]:
+    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1 if d.version < "3.1.3" else 2]:
         finish(d, start_source(d, Source(d, FILES["two"][1], 0xC000, True, in_ee, function, function, 77), flag))
     d.check("no calls, no errors", [r for r in since(d) if r.kind == "callback"], [])
 
@@ -850,9 +873,7 @@ def ring_source_waits_for_the_drive(d):
     d.ticks(5)
 
 
-# ---- reads that fail ----
-
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def read_errors_left_alone(d):
     """Flag 0x1000: a piece that can not be read does not end the stream."""
     setup(d)
@@ -866,11 +887,18 @@ def read_errors_left_alone(d):
         finish(d, play(d, "middle"))        # so that no fault is left over
 
 
+# ---- files of the games' discs ----
+
+# A VAG and a VPK with two channels.
+RETAIL = {"3.1.3": (1206343, 351520)}
+
+
 # ---- several things at once ----
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def ramps_of_quiet_streams(d):
-    """The goal of 0x22 goes by the volume at the start."""
+    """From 3.1.3 on the goal of 0x22 is a volume of the game's, however loud the stream was started; so is one above 1024. In
+    2.9.13 it goes by the volume at the start."""
     setup(d, 4)
     for volume in (300, 498, 1500):
         for goal in (100, 757, 1024, 2000):
@@ -883,7 +911,7 @@ def ramps_of_quiet_streams(d):
             d.ticks(20)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def own_volume_above_full(d):
     """A file's own volume is a signed byte, and a ramp goes from there."""
     setup(d, 4)
@@ -898,9 +926,9 @@ def own_volume_above_full(d):
         d.ticks(20)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def part_of_a_vpk_in_a_ramp(d):
-    """0x63 sets a part, and is a 0x1B that keeps volume and pan as well."""
+    """0x63 sets a part, and is a 0x1B that keeps volume and pan as well: from 3.1.3 on it ends the ramp."""
     setup(d, 8)
     for volume in (300, 1300):
         for ramp in (0, 1):
@@ -949,7 +977,7 @@ def commands_to_a_stream_that_fails(d):
                     d.sim.free(s.at)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def short_pair_when_the_present_one_ends(d):
     """The present pair's sound is over in the tick of its new key-on: the short one has its turn and does not start."""
     for present in ("H + 16", "= H"):
@@ -972,7 +1000,7 @@ def short_pair_when_the_present_one_ends(d):
         d.cmd(0x35)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def several_short_pairs(d):
     """The one behind a pair that has lost its start by the one before gives it back."""
     d.start()
@@ -987,9 +1015,9 @@ def several_short_pairs(d):
         d.cmd(0x35)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def stop_in_a_ramp(d):
-    """Also while a read of the stream holds up its end."""
+    """Also while a read of the stream holds up its end. From 3.1.3 on it ends the ramp."""
     setup(d, 4)
     for wait in range(1, 37, 3):
         handle = play(d, "long", "long2")
@@ -1000,7 +1028,7 @@ def stop_in_a_ramp(d):
         d.ticks(30)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def voices_of_a_stopped_stream_are_kept(d):
     """They die away as slowly as the sound that had them before, and nobody gets them in that time."""
     setup(d, 4)
@@ -1024,10 +1052,10 @@ def voices_of_a_stopped_stream_are_kept(d):
         d.ticks(400)
 
 
-@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0"))
+@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def voices_let_go_go_by_the_place_of_their_stream(d):
     """Whether 0x09 writes to a voice that dies away, and whether it triggers a ducker: by the pause of the stream that had it, or
-    of the one that has its place in the table by now. Here always."""
+    of the one that has its place in the table by now. Before 3.1.3 always."""
     for ended in ("plays", "cued", "paused"):
         cued = ended != "plays"
         for new in (None, 0, CUED):
@@ -1047,17 +1075,18 @@ def voices_let_go_go_by_the_place_of_their_stream(d):
                 handle = play(d, "long", channel=2, flags=new)
                 d.check("the place", handle >> 16 & 0xFF, old >> 16 & 0xFF)
                 d.ticks(3)
+            counts = d.version < "3.1.3" or not (cued if new is None else new)
             name = f"{ended} {new}"
             d.check(f"{name}: dies away", d.cmd(0x42, 0) & 1, 1)
             start = mark(d)
             d.cmd(0x09, 1, 700)
-            d.check(f"{name}: written", bool(writes(d, start, "VOLL")), True)
+            d.check(f"{name}: written", bool(writes(d, start, "VOLL")), counts)
             d.cmd(0x09, 1, 1024)
             d.cmd(0x11, b, 1, 1024, 0, 0, 0)
             d.ticks(4)
             d.cmd(0x60, 0, 1, 1 << 4, 0, 0, 0, 0)           # channel 1 turns channel 4 down to 0
             d.ticks(8)
-            d.check(f"{name}: triggers", d.voice(20)["volume_left"] == 0, True)
+            d.check(f"{name}: triggers", d.voice(20)["volume_left"] == 0, counts)
             d.cmd(0x60, 0, -1, 0, 0, 0, 0, 0)
             d.cmd(0x18)
             d.ticks(400)
@@ -1065,7 +1094,7 @@ def voices_let_go_go_by_the_place_of_their_stream(d):
             d.cmd(0x0D, 0, 0)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def closing_waits_for_data_first(d):
     """The streams go on until the data read is done."""
     setup(d, 4, for_data=1)
@@ -1121,7 +1150,7 @@ def far_from_the_rule(d, handle, start, buffers, rate, ticks, events=None):
     return out
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def position_with_short_halves(d):
     """A change of halves that comes 10 ticks or less after the last one gets the distance of the halves into it."""
     setup(d, 4)
@@ -1137,7 +1166,7 @@ def position_with_short_halves(d):
         d.ticks(4)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def position_of_a_pair_started_again(d):
     """By one or more short pairs behind it, in either half, and 10 ticks or less after a change."""
     def behind(handle):
@@ -1155,7 +1184,7 @@ def position_of_a_pair_started_again(d):
         d.ticks(4)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def pair_with_a_larger_offset_on_the_right(d):
     """The left file fits in one half, the right one does not: its second piece goes over the first."""
     setup(d, 2)
@@ -1175,7 +1204,7 @@ def pair_with_a_larger_offset_on_the_right(d):
         d.check("no error", causes(d, start), [])
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def last_block_of_a_pair_that_loops(d):
     """It is sent with flag 0, though it is not played, also where it lies behind the end of the right file."""
     setup(d, 2)
@@ -1194,7 +1223,7 @@ def last_block_of_a_pair_that_loops(d):
     finish(d, handle)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def late_read_ends_the_next_stream(d):
     """One for the next file, a header's or a piece's, that is not done when its stream is gone."""
     setup(d, 6)
@@ -1221,7 +1250,7 @@ def late_read_ends_the_next_stream(d):
             d.ticks(30)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def values_that_stay_in_a_buffer(d):
     """A VPK whose run of buffers begins elsewhere takes volume and pan from the first one of that run."""
     def start():
@@ -1256,12 +1285,12 @@ def values_that_stay_in_a_buffer(d):
     d.ticks(60)
     begin = mark(d)
     a, b, handle = start()
-    d.check("after another file", values(begin), (3904, 0))        # volume 500, and the first part is on the left
+    d.check("after another file", values(begin), (3870 if d.version >= "3.1.3" else 3904, 0))        # volume 500, and the first part is on the left
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def many_pieces_at_once(d):
-    """Eight pieces from IOP memory: one is sent at a time after the first two."""
+    """Eight pieces from IOP memory: one goes at a time after the first two."""
     setup(d, 8)
     at = [d.sim.alloc(0x8000) for _ in range(4)]
     for i, place in enumerate(at):
@@ -1309,7 +1338,7 @@ def idle_ticks_that_stay_in_a_buffer(d):
         d.ticks(30)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def outside_with_all_in_the_chip(d):
     """A pair that has had no piece to come may leave its halves: started again just at the end of its half, it goes to
     0x5000, the LSAX of the start. There is no 0x35."""
@@ -1337,7 +1366,7 @@ def outside_with_all_in_the_chip(d):
     d.check("one was outside", seen > 0, True)
 
 
-@new_scenario()
+@new_scenario(versions=SINCE_2913)
 def rounds_of_a_vpk_while_others_read(d):
     """The request that is left behind the file's end is still on the list when the next round begins: 0x49. For half 0
     the VPK goes on, for half 1 the stream ends."""

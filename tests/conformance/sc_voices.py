@@ -323,7 +323,7 @@ def reserved_stealing(d):
     expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1] if us else [-1, -1, -1])
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def reserved_first(d):
     """PAL: a reserved voice at the start of the range stands in the way of voices that are not weaker than it."""
     d.start()
@@ -524,7 +524,7 @@ def slow_attack(d):
     expect(d, "voices", voices_of(busy(d)), [1])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def release(d):
     """After a stop the sound has ended, but the voice is taken until the release is over. Channel volume still
     reaches it, the sound's own does not."""
@@ -549,7 +549,7 @@ def release(d):
     d.check("released", 10 < ticks < 2000)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def lock(d):
     """Commands 0x43 and 0x46: no tick while the lock is held, all of them after it."""
     d.start()
@@ -601,7 +601,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -649,7 +649,7 @@ def end_in_a_pause(d):
     expect(d, "first and last", (log[0], log[-1]), ((True, True, [0, 1]), (True, False, [0])))
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def pause_reaches_an_old_voice(d):
     """A releasing voice belongs to the entry of its sound: when a new sound gets the entry, its pause and going on
     take the old voice along."""
@@ -725,7 +725,7 @@ def pan_circle(d):
             d.ticks(3)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def pan_jumps(d):
     """Jumps between front and rear in every order keep the signs by the rule; volume 0 forgets them."""
     d.start()
@@ -764,7 +764,7 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
 def volume_hook(d):
     """The game's function for volume channels: called with the limited value, before the writes, not for the refused
     channel."""
@@ -783,7 +783,7 @@ def volume_hook(d):
             ["callback"] * 3 + pair + ["callback"] if d.version < "2.9.8" else ["callback"] * (3 if d.version == "2.9.13" else 4) + pair)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def volume_product(d):
     """Tone, sound and channel volumes: one product with a fraction dropped at every step, then squared."""
     d.start()
@@ -801,7 +801,7 @@ def volume_product(d):
                 d.ticks(2)
 
 
-@scenario(streams=True)
+@scenario(streams=True, versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def channel_volume(d):
     """Command 0x09: the limits, the master, the channel that is refused, and whom a change reaches."""
     d.start()
@@ -854,7 +854,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -1012,7 +1012,7 @@ def tone_sounds_few_voices(d):
     expect(d, "no voice", play(d, bank, 0), 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
 def tone_sounds_gone(d):
     """PAL starts no plain tone sounds."""
     d.start()

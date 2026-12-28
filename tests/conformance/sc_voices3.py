@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
-"""Voices of the versions from 2.9.13 on where they differ from 2.9.8.
+"""Voices of the versions from 3.1.3 on where they differ from 2.9.8: volumes, theft, the lock, noise, reverb.
 
 As in sc_voices.py, values that docs/spec/20-voices.md gives by a rule are compared with that rule."""
 import random
-
 import sc_streams3 as streams
 import sc_voices as old
 from harness import scenario
 from sc_voices import FREE, effect_bank, expect, mark, plain, play, registers, trunc, writes
-FROM_13 = ("2.9.13",)
+
+NEW = ("3.1.3",)
+FROM_13 = ("2.9.13", "3.1.3")
 FULL = 0x10000
 CURVE = old.NEW_CURVE
 
@@ -40,7 +41,7 @@ def pair(a, pan=0, channel_volume=0x400, factor=FULL, **options):
     return tuple(register(x, channel_volume, factor) for x in pan_pair(a, pan, **options))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def ducked_voices_are_written_once(d):
     """Two duckers that move in the same run: each voice gets its volumes once, in every fourth tick."""
     d.start()
@@ -60,10 +61,11 @@ def next_run(d):
     d.ticks(4 - d.cmd(0x41) % 4)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def duckers_at_random(d):
-    """Which voices are written in each run and with what: each channel's lowest level, if its factor has changed,
-    and only if a ducker that is on was triggered or on its way back."""
+    """Which voices are written in each run and with what: each channel's lowest level, if its factor has changed. In
+    2.9.13 to 3.0.1 only if a ducker that is on was triggered or on its way back, and in the last two not without a voice."""
+    old_rule = d.version < "3.1.3"
     d.start()
     bank = d.bank(effect_bank(*(plain(c) for c in range(7))))
     for seed in range(6):
@@ -95,16 +97,16 @@ def duckers_at_random(d):
             d.ticks(3)
             start, active = mark(d), False
             d.ticks(1)
-            for ducker in filter(None, duckers):
+            for ducker in filter(None, duckers if sounds or not d.version.startswith("3.0") else ()):
                 trigger, _, target, down, up, now = ducker
                 if any(c == trigger for _, c in sounds):
                     active, ducker[5] = True, max(target, now - down)
                 elif now != FULL:
                     active, ducker[5] = True, min(FULL, now + up)
             after = factors
-            if active:
+            if active or not old_rule:
                 after = [min([x[5] for x in duckers if x and x[1] >> c & 1], default=FULL) for c in range(7)]
-            value = lambda c: old.register(23168, volumes[c] * after[c] >> 16)
+            value = lambda c: old.register(23168, volumes[c] * after[c] >> 16) if old_rule else pair(32766, 0, volumes[c], after[c])[0]
             wanted.append(sorted(value(c) for _, c in sounds if after[c] != factors[c]))
             got.append(sorted(v for _, name, v in writes(d, start) if name.startswith("VOLL")))
             factors = after
@@ -185,10 +187,11 @@ def pauses_and_duckers(d):
 
 # ---- taking a voice ----
 
-@scenario(versions=("3.0.0", "3.0.1"))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
 def silent_when_taken(d):
     """A voice is silent from the moment it is taken, whoever takes it, and what it played is not heard on."""
     d.start()
+    full = 0x1FFE if d.version < "3.1.3" else 0x2D40
     bank = d.bank(effect_bank(plain(priority=20), plain(priority=30)))
     d.cmd(0x4E, 0, 0, 0)
     first = play(d, bank)
@@ -202,12 +205,12 @@ def silent_when_taken(d):
     m = mark(d)
     play(d, bank, 1)
     expect(d, "start", [w[1:] for w in writes(d, m)],
-           [("VOLL[0]", 0), ("VOLR[0]", 0), ("NON[0]", 0), ("VOLL[0]", 0x1FFE), ("VOLR[0]", 0x1FFE),
+           [("VOLL[0]", 0), ("VOLR[0]", 0), ("NON[0]", 0), ("VOLL[0]", full), ("VOLR[0]", full),
             ("VMIXL[0]", 0xFFFFFF), ("VMIXR[0]", 0xFFFFFF), ("NON[0]", 0), ("PITCH[0]", 0x1000),
             *[("LSAX[0]", 0x5000)] * (d.version == "3.0.0"), ("SSA[0]", 0x5040), ("ADSR1[0]", 0xF), ("ADSR2[0]", FREE)])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def split(d):
     """Command 0x0D as before; reserving the voices leaves them silent. Without reverb the mixer stays as it is."""
     d.start()
@@ -221,7 +224,7 @@ def split(d):
     expect(d, "whole", [d.cmd(0x44, c, 126) for c in (1, 0)], [2, 3])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def priority_of_a_byte(d):
     """With a game volume below 0 the priority that falls with it goes round below -128, and one below 0 neither steals nor
     is stolen."""
@@ -246,7 +249,7 @@ def priority_of_a_byte(d):
     expect(d, "of two", (d.sim.call("snd989", 72, 0, 60), d.cmd(0x19, other)), (1, 0))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def lock_of_another_thread(d):
     """Export 71 fails while another thread has the lock. Anyone can release it."""
     d.start()
@@ -262,7 +265,7 @@ def lock_of_another_thread(d):
     expect(d, "now", call(71, 0, 0), int(True))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def exports(d):
     """States of voices, keys by hand and the pan of MIDI."""
     d.start()
@@ -300,7 +303,7 @@ def reverb_writes(d, since=0):
     return out
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def reverb_type_of_a_fresh_driver(d):
     """No type at all, -1, is what a core has after the start: it is passed on and changes nothing."""
     d.start()

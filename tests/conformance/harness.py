@@ -75,7 +75,7 @@ class Version(str):
 
 MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1")
 NO_STREAMS = ("3.0.1",)
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1")))
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
@@ -138,7 +138,7 @@ def set_formats(version):
     """Lets makebank make the banks that a version takes."""
     makebank.driver = version
     makebank.block_version = 1 if version < "3.0.0" else 3
-    makebank.music_version = 1
+    makebank.music_version = 1 if version < "3.1.3" else 2
 
 
 class Driver:

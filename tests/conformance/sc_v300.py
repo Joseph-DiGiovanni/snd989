@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""What version 3.0.0 does otherwise than 2.9.13: duckers, channel volumes, the writes of a tone, tone sounds and stops by
-channel (sections "3.0.0" of docs/spec/20-voices.md and 30-sounds.md)."""
+"""What versions 3.0.0 and 3.0.1 do otherwise than 2.9.13: duckers, channel volumes, the writes of a tone, tone sounds and stops by
+channel (sections "3.0.0" and "3.0.1" of docs/spec/20-voices.md and 30-sounds.md)."""
 from grains import bank, child, play, sound, tone, wait
 from harness import scenario
 import sc_sounds as sounds
@@ -113,7 +113,7 @@ def a_family_on_the_channels_that_are_stopped(d):
 
 @scenario(versions=BOTH)
 def which_records_of_a_music_bank_play(d):
-    """Tone sounds do not."""
+    """3.0.1 plays tone sounds, 3.0.0 does not."""
     d.start()
     b = d.bank(sounds.tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [sounds.tone()]))
     tones = d.version == "3.0.1"

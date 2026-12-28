@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Banks from version 2.9.13 on where they differ from 2.9.8 (docs/spec/40-banks.md)."""
+"""Banks of the versions from 3.1.3 on where they differ from 2.9.8 (docs/spec/40-banks.md): block banks of format 3, loads
+in pieces, and what is left of music banks."""
 import atexit
 import os
 import struct
@@ -8,9 +9,12 @@ import tempfile
 import harness
 import makebank as mb
 from harness import scenario
-from sc_banks import effects, patched, play, sound_memory, state
+from sc_banks import effects, name, patched, play, sound_memory, state
 
-FROM_13 = ("2.9.13",)
+NEW = ("3.1.3",)
+FROM_13 = ("2.9.13", "3.1.3")
+# Sectors of banks of effects
+DISC = {"3.1.3": (340384, 359232)}
 
 
 def group(parts, id="SONG", version=2):
@@ -85,7 +89,7 @@ def disc():
 
 # ---- the format ----
 
-@scenario(versions=("3.0.0", "3.0.1"))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
 def format_number(d):
     """The number after "SBlk": below 2 is refused before the samples are read; others are not told apart."""
     d.start()
@@ -108,7 +112,7 @@ def format_number(d):
         errors(d, "no errors")
 
 
-@scenario(versions=("3.0.0", "3.0.1"))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
 def grain_data(d):
     """The tone of a grain lies where its argument says, and gets the address of its sample. The upper half of the delay
     is not read."""
@@ -132,7 +136,7 @@ def grain_data(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0"))
+@scenario(versions=("2.9.13", "3.0.0", "3.1.3"))
 def tones_do_not_play(d):
     """A music bank without sequences loads; its records start nothing."""
     d.start()
@@ -147,7 +151,7 @@ def tones_do_not_play(d):
 
 # ---- from the disc, and what goes wrong ----
 
-@scenario(versions=("3.0.0", "3.0.1"), iso=disc, skip=("callback",))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3"), iso=disc, skip=("callback",))
 def loads_from_sectors(d):
     """Commands 0x03 and 0x05, export 10 with a place, and the hook after a load and by export 110."""
     d.start()
@@ -163,12 +167,18 @@ def loads_from_sectors(d):
     d.check("hook", calls, [(True, False, 1), (False, True, 1)] * 2)
     d.seen = len(d.sim.trace("callback"))
     music = d.cmd(3, 40, 0)
+    if d.version == "3.1.3":
+        d.check("music", music != 0, True)
+        sequences = d.load(5, 60, 0)
+        d.check("sequences", sequences != 0, True)
+        errors(d, "no errors")
+        d.cmd(7, sequences)
     d.check("reads", [(r.sector, r.count) for r in d.sim.trace("cd_read")])
     d.cmd(6, music)
     d.cmd(1)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def waits_for_a_channel(d):
     """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""
     d.start()

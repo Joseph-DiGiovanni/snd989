@@ -126,7 +126,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.1",
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.3",
                    help="which build the reference is")
     a = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="cost-") as tempfile.tempdir:

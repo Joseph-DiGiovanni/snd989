@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Streams in version 2.9.13 (docs/spec/70-streams.md, "2.9.13")."""
+"""What 2.9.13, and mostly 3.0.0, does with streams and no other version (docs/spec/70-streams.md, "2.9.13", "Only here")."""
 import sc_streams as old
 from sc_streams import CUED, FILES, H, HEADER, SECTOR, errors, finish, play, setup
 from sc_streams3 import (IN_IOP, OWN_VOLUME, PRELOAD_NOT, base, causes, key_ons, mark, new_scenario, pieces, run_until_the_end,

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""The module from version 2.9.13 on where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
+"""The module in versions 2.9.13 and 3.1.3 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
 exports that are new, changed or gone."""
 import harness
 import sc_library as library
 from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1")
+
+NEW = ("3.1.3",)
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
 EE = 0x300000
 
 
@@ -63,7 +65,7 @@ def shutdown(d):
     d.cmd(1)
     d.check("order", registers(d, since)[-19:])
     ends = {r.register: r.time for r in d.sim.trace("set_switch", "set_param") if r.time >= since}
-    d.check("33 ms between KOFF and VMIXL", ends["VMIXL"] - ends["KOFF"] > 0.0329, True)
+    d.check("33 ms between KOFF and VMIXL", ends["VMIXL"] - ends["KOFF"] > 0.0329, d.version < "3.1.3")
     d.run(0.01)
     d.check("silence", d.playing(), [])
     d.check("threads", sorted(t.priority for t in d.sim.threads()), [58, 59])
@@ -91,13 +93,13 @@ def shutdown_with(command, silenced):
     return run
 
 
-SILENT = ("2.9.13", "3.0.0", "3.0.1")
+SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
                                    ("is being stopped", 0x15, ())):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
     d.start()
@@ -165,8 +167,8 @@ def exports_gone(d):
     d.check("results", {n: export(d, n, 0, 0, 0) for n in gone}, gone)
     for number in (44, 81, 82, 83, 85, 86):
         export(d, number, 0, 0, 0)
-    errors(d, "errors", *[0x6C] * True)
-    d.check("one more", len(d.sim.exports("snd989")), 126)
+    errors(d, "errors", 0x6C)
+    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130}[d.version])
 
 
 @scenario(versions=SINCE_2913)
@@ -182,4 +184,4 @@ def exports_that_stay(d):
     d.check("error", export(d, 103), 0)
     d.check("started", export(d, 6), 1)
     d.check("free pieces", [export(d, 108, i, 0) for i in (128, 129, 1000)], [0, 0, 0])
-    d.check("module's version", d.sim.modules[0].version, 0x300 if d.version >= "3.0.0" else 0x209)
+    d.check("module's version", d.sim.modules[0].version, 0x301 if d.version >= "3.1.3" else 0x300 if d.version >= "3.0.0" else 0x209)

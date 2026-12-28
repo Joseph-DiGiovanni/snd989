@@ -2,7 +2,7 @@
 """What is left of music and tone sounds from 2.9.13 on in builds without music (50-midi.md, "2.9.13")."""
 import makebank as mb
 from grains import bank, play, sound, tone, wait
-from sc_grains3 import errors, errors_so_far, scenario
+from sc_grains3 import FROM_13, errors, errors_so_far, scenario
 
 
 def music(records=None, **more):
@@ -17,13 +17,14 @@ def version_1(data):
     return data[:at] + b"\1" + data[at + 1:]
 
 
-@scenario(music=False)
+@scenario(FROM_13, music=False)
 def music_banks_load(d):
-    """Without sequences they do. With them 2.9.13 loads the banks of the older games, too."""
+    """Without sequences they do. With them 2.9.13 loads the banks of the older games; 3.1.3 refuses the whole bank if the group is of version 1, as those of the older
+    games are; the later ones report error 130 for any and load the bank without them."""
     d.start()
     errors(d)
     for source in "ee", "iop":
-        for name, data, loads, codes in (("records", music(tone_records()), True, []), ("group 1", version_1(music()), True, []),
+        for name, data, loads, codes in (("records", music(tone_records()), True, []), ("group 1", version_1(music()), d.version != "3.1.3", [121, 19] if d.version == "3.1.3" else []),
                                          ("group 2", music(), True, [])):
             b = d.bank(data, source, link=False)
             d.check(f"{name} from {source}", (b != 0, [c for c, _ in errors_so_far(d)]), (loads, codes))
@@ -41,7 +42,7 @@ def tone_records():
             mb.music_record(4, "NONE"), mb.music_record(4, "NONE", repeat=1), mb.music_record(5, "NONE")]
 
 
-@scenario(music=False)
+@scenario(FROM_13, music=False)
 def records_answer_but_do_not_play(d):
     """A music bank from the IOP's memory, 0x59, still loads. 0x1A and 0x1C answer for its records; starting one gives 0."""
     d.start()
@@ -60,7 +61,7 @@ def records_answer_but_do_not_play(d):
     d.ticks(2)
 
 
-@scenario(music=False)
+@scenario(FROM_13, music=False)
 def sequences_do_not_play(d):
     """Also when they are loaded: records of kind 4 and 5 give 0 without an error."""
     d.start()
@@ -75,7 +76,7 @@ def sequences_do_not_play(d):
     d.check("unloaded", errors_so_far(d), [])
 
 
-@scenario(music=False)
+@scenario(FROM_13, music=False)
 def registers_of_music_are_gone(d):
     """0x28 gives 0 and 0x29 does nothing, without an error for any number; 0x5D to 0x5F know block sounds only."""
     d.start()
@@ -93,7 +94,7 @@ def registers_of_music_are_gone(d):
     d.check("the sound's own", d.cmd(0x5D, h, 3), 0)
 
 
-@scenario(music=False)
+@scenario(FROM_13, music=False)
 def functions_for_music_by_hand_do_nothing(d):
     """Exports 81 to 83, 85 and 86; 84 still gives a MIDI pan in degrees."""
     d.start()

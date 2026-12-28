@@ -137,9 +137,9 @@ comes due there runs there, with all that it does, and the function goes on afte
 
 | Command (exports) | Versions | The parts, each held by itself |
 |---|---|---|
-| `21` | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
+| `21` (126) | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
 | `11`, `12`, `54`, `55`, `5C` (24, 105, 114) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
-| the same | all | the stop of a sound that gives way to a limit (from 2.9.13 on); each tone, those of children as well |
+| the same | up to 3.0.1 | the stop of a sound that gives way to a limit (from 2.9.13 on); each tone, those of children as well |
 | `4D`, several commands in one call | all | each command, as it does alone; a tick can run between any two |
 | `06` (11) for a block bank | all | the stop of all its sounds; then the bank is taken out |
 | `06` (11) for a bank of music that plays | 2.9.3 | the stop of each piece. The other versions with music stop all in one |
@@ -149,12 +149,15 @@ comes due there runs there, with all that it does, and the function goes on afte
 | `35` (56), the end of streaming | all | the stops, as in `34`. The waits and the taking down are not held |
 | `18` (31) with streams | all | muting and marking all of them; then the key-offs and the wait, without a hold |
 
-**A replacement may hold the tick over the whole** of each command, but not while `34`, `35` or `18` wait: the hold
-keeps off only the tick there, and if no tick happens to come due in between, the original does the same. Between
-two commands of a `4D` it lets go.
+**From 3.1.3 on a replacement lets go where the original does**, but for what is said of streams below. Up to 3.0.1
+**it may hold the tick over the whole** of each command, but not while `34`, `35` or `18` wait: the hold keeps off
+only the tick there, and if no tick happens to come due in between, the original does the same. Between two commands
+of a `4D` it lets go in all versions.
 
-**A start can thus be torn**: if a tick runs between two tones, the first is keyed on in that tick and the second in
-the next. With a child, the tones of the family can be split in the same way.
+**A start up to 3.0.1** can thus be torn: if a tick runs between two tones, the first is keyed on in that tick and
+the second in the next. With a child, the tones of the family can be split in the same way. From 3.1.3 on all tones
+of a start are keyed on in one tick, and a sound that gives way to a limit is keyed off in that tick, too. Only the
+stop because of flag 2 can still come a tick earlier than the new sound.
 
 **If the sound ends between two parts of `21`**, the parts that are left do nothing, as for a stale handle. The
 result is the handle all the same.
@@ -165,8 +168,8 @@ stands behind the command that does the same.
 | Command (export) | The tick |
 |---|---|
 | `00` (4) | does not run before the driver has started |
-| `01` (5) | held to the end |
-| `02` to `05`, `57`, `59` (9, 10, 12, 13, 111, 113), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
+| `01` (5) | up to 3.0.1 held to the end; from 3.1.3 on held only while sounds are stopped, and the tick goes on until the timer is ended |
+| `02` to `05`, `57`, `59`, `6A` (9, 10, 12, 13, 111, 113, 129), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
 | `0A` to `0F`, `10`, `4E`, `50`, `51`, `53`, `60`, `64` (17 to 23, 96, 101, 102, 119, 123); 84, 92 | not held |
@@ -175,11 +178,11 @@ stands behind the command that does the same.
 | `16`, `17`, `61` (67, 68); 30 | held, once for all sounds |
 | `18` (31) | held, once for all sounds; with streams see the table above |
 | `19`, `1A`, `1C` (25, 26, 34); `41`, `42` (70); 69 | not held |
-| `21` | see the table above |
+| `21` (126) | see the table above |
 | `26`, `27`, `28` (47, 46, 45) | not held |
 | `29` (44) | held, for a piece of music |
 | 81, 82, 83, 85; 86 | held; not held |
-| `2A`, `36`, `37`, `38`, `4F`, `62`, `65` (48, 61, 65, 63, 99, 121); 62, 64, 66 | not held |
+| `2A`, `36`, `37`, `38`, `4F`, `62`, `65`, `69` (48, 61, 65, 63, 99, 121, 127); 62, 64, 66 | not held |
 | `2C` to `2F`, `30`, `31`, `33`, `63` (49, 50, 52, 55, 53, 58, 60, 122); 54 | held; `2C` with a pair and a VPK, too |
 | 51 | see the table above |
 | `32`, `34`, `35` (59, 57, 56) | see the table above |
@@ -188,18 +191,25 @@ stands behind the command that does the same.
 | `39`, `3A`, `47` to `4B` (75 to 79); 97, 104, 108 | not held |
 | `43`, `46` (71, 74) | not held, but between them the voice lock does the same |
 | `44`, `45` (72, 73); 88 to 91 | not held |
-| `4C` (93, 94, 95) | not held; what the extension does is its own matter |
+| `4C`, `68` (93, 94, 95) | not held; what the extension does is its own matter |
 | `4D` | see the table above |
 | `56` (106) | not held |
-| `5D`, `5E`, `5F` (115, 116, 117); 87, 109 | held; 109 once for all sounds that play the record |
-| `66`, `67` (124, 125); 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110, 120; `2B` | not held |
+| `5D`, `5E`, `5F` (115, 116, 117); 87, 109, 128 | held; 109 once for all sounds that play the record |
+| `66`, `67` (124, 125); 0, 1, 2, 3, 6, 7, 80, 100, 107, 110, 120; `2B` | not held |
+| 8 | not held; from 3.1.3 on the ticks stand still after it, see "Holding the tick" there |
 
-**Other threads.** The hold keeps off the tick alone: another thread on the IOP is not kept out by it, and can have
-its turn within a function that holds the tick. Only what takes the voice lock waits for it.
+**Streams.** A replacement may hold the tick over the whole of `32`, over all the marks of `34` and over all of 51,
+as no result is known that a game relies on. **It must not hold it while `34`, `35` or `18` wait**, since the
+streams end in the tick.
+
+**Other threads.** Up to 3.0.1 the hold keeps off the tick alone: another thread on the IOP is not kept out by it,
+and can have its turn within a function that holds the tick. Only what takes the voice lock waits for it. From 3.1.3
+on another thread waits, too, see "Holding the tick" under "3.1.3"; between two parts it gets its turn, if it is of
+higher priority.
 
 What a function does that has to wait for the voice lock, and in which order such functions go on:
 [20-voices.md](20-voices.md). `sc_holds.py` lets a tick come due at one point after another of `1B`, `13`, `09` and
-`15`. For the others the holds themselves were watched.
+`15` in all versions, and in 3.1.3 of `11`, `21` and `61`, too. For the others the holds themselves were watched.
 
 ### One run
 
@@ -598,8 +608,9 @@ Everything goes by sceSifSetDmaIntr, one transfer at a time per thread: it is qu
 suspended, and the thread sleeps on a semaphore, signaled when a transfer ends, until sceSifDmaStat says it
 is over. Sizes are multiples of 16 and addresses on the main processor must be too.
 
-*Suspected defect (read, not run):* one semaphore serves all threads, so that a thread can take the signal
-meant for another, which then sleeps until the next transfer of anyone ends.
+*Defect:* one semaphore serves all threads, so that a thread can take the signal meant for another, which then
+sleeps until the next transfer of anyone ends. In 3.1.3 this was seen to hang the driver, with a bank load that
+waits for a data read ([70-streams.md](70-streams.md), "Who does what, and when").
 
 ### The status packet
 
@@ -964,9 +975,9 @@ of one tone (1204), 186 for its `1B` (198).
 
 ## 2.8.2
 
-The differences from US, which is 2.9.3. The version of a prototype of *Sly Cooper*, of May 19, 2002; it has
-music. `sc_v282.py` checks what this version alone does, and nearly all scenarios of `sc_module.py` and
-`sc_library.py` hold for it too.
+The differences from US, which is 2.9.3. The version of a prototype of *Sly Cooper*, of May 19, 2002; it has music.
+`sc_v282.py` checks what this version alone does, and nearly all scenarios of
+`sc_module.py` and `sc_library.py` hold for it too.
 
 **The module.** Module version 2.8 (`0x0208`); the library `snd989` has version 1.8. The banner names the
 version, 2.8.2, and the libraries' revision, 2.4.3, but no date and no prerelease number. In memory it takes
@@ -1175,11 +1186,11 @@ multiple of 4, the *ducking* set by command `60`: some volume channels are lower
 
 ## 2.9.13
 
-The version of *Ratchet & Clank: Going Commando*, built September 21, 2003, after PAL. The banner gives the
-version, says that it is special version 13 for the studio, that it has no MIDI and is for banks and streams
-only, and names the library's revision. Then two addresses in the IOP's memory are printed. All of this is free
-text. What is not named here is as in PAL: arguments and defaults, services and buffers, tick and timer, stacks,
-priorities, memory, status packet, extensions and callbacks. The scenarios are those of `sc_module.py`,
+The version of *Ratchet & Clank: Going Commando*, built September 21, 2003, between PAL and 3.1.3. The banner
+gives the version, says that it is special version 13 for the studio, that it has no MIDI and is for banks and
+streams only, and names the library's revision. Then two addresses in the IOP's memory are printed. All of this
+is free text. What is not named here is as in PAL: arguments and defaults, services and buffers, tick and timer,
+stacks, priorities, memory, status packet, extensions and callbacks. The scenarios are those of `sc_module.py`,
 `sc_library.py` and `sc_module3.py` that name the version, and `sc_module13.py`.
 
 The module's version is 2.9 (`0x0209`), the library's 1.8. It asks for thbase 1.2, sysmem 1.1, timrman 1.3 and
@@ -1286,11 +1297,11 @@ PAL ([music by hand](#music-by-hand)).
 
 **Transfers and the voice lock.** A load waits for the sound chip in a loop, as in PAL, and not asleep
 ([40-banks.md](40-banks.md)). The interrupt handler of a transfer wakes no load. Data to the main processor go
-as in 2.9.13, with the defect of the one semaphore. That it hangs the driver was not seen; nothing rules it out
-*(read, not run)*.
+as in 2.9.13, with the defect of the one semaphore. That it hangs the driver was only seen from 3.1.3 on;
+nothing in 3.0.0 rules it out *(read, not run)*.
 
 **Errors.** `1C`, `1D`, `4E`, `59`, `5C`, `60`, `61`, `62` and `68` for music are back. New is `71`, a block
-bank of version 0 or 1. `42` for the memory of streams has the size 80 where 2.9.13 has 84
+bank of version 0 or 1, as in 3.1.3. `42` for the memory of streams has the size 80 where 2.9.13 has 84
 ([70-streams.md](70-streams.md)).
 
 **Costs.** In instructions of the simulator: 384 in a tick without sounds (2.9.13: 417), 1431 to start an effect
@@ -1321,3 +1332,156 @@ type 4 are stale. The start parameter `stream_priority` is read and not used.
 (28, 37, 15), ordinal 14 from `sysclib` and ordinal 25 from `thbase`.
 
 **Costs.** 382 instructions in a tick without sounds, 1513 to start an effect of one tone, 226 for its `1B`.
+
+## 3.1.3
+
+The version of *Sly 2: Band of Thieves*, built March 22, 2004. The banner has the version as 3.1.3a and says
+that there is no MIDI in it. It is without music and tone sounds, and with a new bank format. This section gives
+the differences from PAL; those that 2.9.13 has already are named in both. What is not named here is as in PAL:
+arguments and defaults, both services and their buffers, the batch
+command, tick rate, stacks, priorities, memory kinds, `limit_2meg`, the sound chip's memory with its defects,
+the status packet and the extensions.
+
+The module's version is 3.1 (`0x0301`), the library's still 1.8. It asks for thbase 1.2, sysmem 1.2, timrman
+1.3 and sysclib 1.4, and also takes sceCdSearchFile and sceCdStatus from cdvdman. A library function that is
+called with interrupts off comes back with them off.
+
+**Startup** (`0x00`, export 4). The flags have three more bits. Bits 0 and 1 are as in PAL.
+
+| Bit | Meaning |
+|---|---|
+| 2 (4) | leave the sound chip alone: no sceSdInit and none of the writes of step 5, only the master volume of step 6. For a game that has set up the chip itself |
+| 3 (8) | the digital output says that the medium is a DVD: `0x800` in the mode below |
+| 4 (`0x10`) | the digital output may be copied: `0x80` is left out of the mode below |
+
+Step 5 of the startup now writes the core attribute SPDIF mode with `0x80`, plus or minus these bits, in place
+of 0, and after it the attribute effect enable = 0 for core 0 **and core 1**. The rest is the same in value
+and order. The driver's voices are silent when they are taken ([voices](20-voices.md)).
+
+**Shutdown** (`0x01`, export 5). The tick goes on until step 7: banks, reverb, ring and streams are ended while
+it runs, and only then is it held and removed. So a shutdown with streams that play does not take ten seconds
+any more. Steps 6 and 7 have changed places: `KOFF` is written after the timer has ended, 33 ms after the reverb's
+writes, right before `VMIXL` and the rest. The registers, values and their order are those of PAL. *Defects*
+that are left: a shutdown when the driver has not started, or a second one, waits forever, as does one less
+than 10 ticks after a reverb type was set. A replacement does what is said of them above.
+
+### Holding the tick
+
+The hold count and the voice lock belong to a **thread** now. This matters to modules on the IOP that use the
+library, and to a game that uses command `0x43`.
+
+- Only one thread at a time can be inside a function that holds the tick: those that take the handle of a sound
+  or stream, those that start and stop sounds, and unloading a bank. Another one sleeps until it is done. Such a
+  function may be called from within another one, in the same thread (for example in the callback of a stream).
+- These functions must not be called in an interrupt handler or with interrupts off: some lines are printed, and
+  the processor stops for good. A replacement does nothing but report error `0x7C` with the value 0, and returns
+  0.
+- While the tick is held or the voice lock taken, ticks are owed as before. After every 480 ticks owed in a row
+  (2 seconds) a message of several lines says that the tick is being held, also when messages are off. Its text
+  is free.
+- The voice lock: [voices](20-voices.md).
+- **After export 8 the ticks stand still until the driver is started again.** Export 7 makes a new timer and thread
+  and returns 0, but no tick is run: in PAL it brought them back. This holds back the ticks only: commands and
+  library functions go on as usual, in any thread, before export 7 and after it, and the driver can be shut down and
+  started after export 7. After export 8 alone, the first function that holds the tick reports error `0xBB8`; a
+  replacement does not.
+
+**The waits of 33 ms** are 33,000 µs, but for the one for a transfer channel in `0E` and `50`, which is 33,333 µs.
+
+### Commands
+
+There are 107, up to `0x6A`. In this table "PAL" means that arguments and result are PAL's; what the function
+does may have changed on the page named.
+
+| No. | In 3.1.3 | Page |
+|---|---|---|
+| `00` | the flags above | this |
+| `01` | above | this |
+| `02`, `03`, `06`, `08`, `52`, `57`, `59` | PAL; block banks have a new format | [40](40-banks.md) |
+| `04`, `05`, `07` | PAL, but the sequences can not be played, and a group of the old format is refused | 40 |
+| `09` to `0D`, `42`, `44`, `45`, `4E`, `53`, `60`, `64` | PAL | [20](20-voices.md) |
+| `0E` to `10`, `50`, `51` | PAL; while no transfer channel is free, `0E` and `50` sleep and look again every 33,333 µs | 20 |
+| `11`, `12`, `5C` | PAL, for block sounds only: a sound of a music bank gives 0. Bank -1 is the first *block* bank | [30](30-sounds.md) |
+| `13` to `1A`, `1C` to `20`, `23` to `25` | PAL | 30 |
+| `1B`, `21`, `22` | PAL; volumes of block sounds have another scale | 30 |
+| `26`, `27` | PAL: the number is kept and given back, and nothing reads it | [50](50-midi.md) |
+| `28` | **removed**: 0, without an error | |
+| `29` | **removed**: nothing, no result | |
+| `2A`, `2D` to `38`, `4F`, `62`, `63` | PAL | [70](70-streams.md) |
+| `2B` | PAL: error `0x6C`; 0 | |
+| `2C` | PAL; new flags for files from a ring in memory | 70 |
+| `39` to `3A`, `41`, `47` to `4D` | PAL | this |
+| `3B` to `40`, `58`, `5A`, `5B` | PAL; `3B` is refused while a ring is open | [80](80-ring.md) |
+| `43`, `46` | PAL; `43` gives 1 again if a command has the lock already | 20 |
+| `54`, `55` | PAL: 0; nothing | |
+| `56` | PAL | 30 |
+| `5D` to `5F` | PAL, for block sounds only | [60](60-blocks.md) |
+| `61` | **changed**: *stops* the sounds of the volume channels in the mask, no result | 30 |
+
+These are new:
+
+| No. | What it does | Arguments | Result | Page |
+|---|---|---|---|---|
+| `65` | the state of the disc drive | | sceCdStatus's result | this |
+| `66` | get a global register of block sounds | number, 1 to 32 | the register, s8. Only the lowest byte of the reply word is written; a replacement has to do the same | 60 |
+| `67` | set a global register | number, 1 to 32; value, low s8 of the word | none | 60 |
+| `68` | call an [extension](#extensions) with a block of data | extension's number; function number; one word, by custom the size of the data; the data | the function's result, or 0 | this |
+| `69` | find a file of the disc | address there; path | 1, or 0 | 70 |
+| `6A` | load a bank in pieces | address in IOP memory; bytes | bank, a number below 5, or 0 | 40 |
+
+Command `68` calls `int f(int word, void *data, 0, 0, 0)`; the data is where the call has put it, so the
+function has to copy what it needs later. Errors `0x03` and `0x04` are as for `4C`.
+
+**The loading service** (`0x123457`) serves `6A` too, there with two more arguments: a place and a size in the
+sound chip's memory, 0 for the bank's own.
+
+### Exports
+
+There are 130, 0 to 129. As in PAL are 0 to 38, 40 to 43, 46 to 80, 84, 87 to 119 and 121 to 123, with what
+the table of commands says of those that do the same as a command. Differences:
+
+| Ord. | Now | Page |
+|---|---|---|
+| 39 | 0, as before | |
+| 44 | nothing (was `29`) | |
+| 45 | 0 (was `28`) | |
+| 71 | take the voice lock: (nonzero to wait for it, a number of one's own choice that error `0x7C` shows); 1 or 0 | 20 |
+| 81, 82, 83, 85, 86 | nothing (were for [music by hand](#music-by-hand)) | |
+| 120 | error `0x6C`; 0, as before | |
+
+New:
+
+| Ord. | Function | Page |
+|---|---|---|
+| 124 | `66`: (number); here the whole word is the register, sign-extended, or 0 for a number that is not 1 to 32 | 60 |
+| 125 | `67`: (number, value); does nothing for other numbers | 60 |
+| 126 | `21`: (handle, mask, volume, pan, s16 pitch modifier, s16 pitch bend) | 30 |
+| 127 | `69`: (address in IOP memory for the answer, path); 1 or 0 | 70 |
+| 128 | end the grains of a block sound: (handle) | 60 |
+| 129 | `6A`: (address, bytes, place, size) | 40 |
+
+Export 108 returns 0 for a place from 129 on. One below 0 reads other memory *(read, not run)*; a replacement
+returns 0 for it.
+
+### Errors
+
+Codes that are not used any more *(read)*: `1C`, `1D`, `4E`, `4F`, `51`, `59`, `5C` and `60` to `62`. In `0E` and
+`11` the first number is now the reason that command `52` gives. In `54` the numbers mean nothing; a replacement
+gives 0. New:
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `37` | a stream's voice went back within its half | handle | 70 |
+| `70` | ring: there is one already | | 80 |
+| `71` | block bank of the old format | | 40 |
+| `72` | a stream's control block could not be fetched from the main processor (then `6E`) | | 70 |
+| `73` | a semaphore for loading could not be made at startup; the driver then hangs *(read, not run)*. A replacement gives up the startup with -1 | | this |
+| `74` | a sound is missing from the list of its parent *(read, not run)* | | 60 |
+| `75` | a sound can not become a child of itself, or of a second parent | | 60 |
+| `78` | a sound that is freed still has children; they are freed too | | 60 |
+| `79` | a group of sequences of the old format | | 40 |
+| `7A` | multichannel file without voices | number of channels | 70 |
+| `7B` | the tick is released by a thread that does not hold it *(read, not run)* | | this |
+| `7C` | wait for the voice lock with interrupts off (in place of `4F`) | second argument of export 71 | 20 |
+| `7D` | a stream's data function refused, or its data could not be fetched | the result | 70 |
+| `3E8` to `FA3` | a wait for a semaphore failed; the number says where *(read, not run)*. A replacement needs none of them | | |

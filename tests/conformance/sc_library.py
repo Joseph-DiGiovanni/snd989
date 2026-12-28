@@ -198,9 +198,9 @@ def what_goes_on_while_a_call_waits_for_the_lock(d):
 
 @scenario()
 def order_of_calls_that_wait_for_the_lock(d):
-    """Three threads set a volume while a fourth has the lock. The most urgent goes first, and among equals the one that
-    came first. A driver fails that lets them go in another order, and one that does not let them wait at all
-    (a_call_waits_for_the_lock)."""
+    """Three threads set a volume while a fourth has the lock. Up to 3.0.1 the most urgent goes first, later the one that
+    came first, and only then the most urgent. A driver fails that lets them go in another order, and one that does not
+    let them wait at all (a_call_waits_for_the_lock)."""
     d.start()
     data = grains.bank(grains.sound([grains.tone(), grains.wait()]))
     bank = d.bank(data)
@@ -208,8 +208,9 @@ def order_of_calls_that_wait_for_the_lock(d):
     d.ticks(3)
     lock, volume, unlock = (d.sim.function("snd989", n) for n in (LOCK, 32, UNLOCK))
     keep = caller(d, (lock, 1), (d.sim.function("thbase", 33), 20000), (unlock, 0))
-    for level, priorities, came, went in ((300, (10, 20, 30), (2, 1, 0), (0, 1, 2)),
-                                          (400, (30, 20, 10), (0, 1, 2), (2, 1, 0)),
+    late = d.version >= "3.1.3"
+    for level, priorities, came, went in ((300, (10, 20, 30), (2, 1, 0), (2, 0, 1) if late else (0, 1, 2)),
+                                          (400, (30, 20, 10), (0, 1, 2), (0, 2, 1) if late else (2, 1, 0)),
                                           (500, (20, 20, 20), (2, 0, 1), (2, 0, 1))):
         holder = d.sim.start_call(keep, priority=5)
         d.run(1 / 2400)
@@ -255,7 +256,7 @@ def an_interrupt_handler_releases_the_lock(d):
     errors(d, "errors", [])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def the_lock_with_interrupts_off(d):
     """Taking and releasing it when nobody waits."""
     d.start()
@@ -271,7 +272,7 @@ def the_lock_with_interrupts_off(d):
     d.check("ticks go on", d.cmd(0x41) > 0, True)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def waiting_with_interrupts_off(d):
     """It is reported, and the thread waits like any other."""
     d.start()
@@ -360,7 +361,7 @@ def music_note_off_by_hand(d):
     d.check("one key only, of one channel", [v.number for v in d.sim.voices() if v.phase != "release"], [1, 2])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def music_bend_by_hand(d):
     d.start()
     q = part_of(d, [events(0, 0x90, 60, 100, 0, 0x91, 60, 100, 0, 0xE0, 0, 64, *LATER, 5, 100, 0, 0xFF, 0x2F, 0)])
@@ -385,7 +386,7 @@ def music_pedal_by_hand(d):
     d.check("then", [v.number for v in d.sim.voices() if v.phase != "release"], [2])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def music_channels_reset_by_hand(d):
     d.start()
     programs = [makebank.program([makebank.tone(prio=50, vol=v, bend_up=12)]) for v in (127, 40)]
@@ -412,7 +413,7 @@ def script_in_music_without_a_group(d):
     d.check("plays", d.cmd(0x19, h) != 0, True)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), music=True)
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"), music=True)
 def register_16_of_no_music(d):
     d.start()
     catch_errors(d)
@@ -422,7 +423,7 @@ def register_16_of_no_music(d):
     errors(d, "errors", [[0x5C, 16, 0xFFFFFFFF, 0], [0x5C, 0xFFFFFFFF, 7, 0]])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), music=True)
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"), music=True)
 def register_16_of_music(d):
     """The error is all that happens to what can be seen."""
     d.start()
@@ -558,7 +559,7 @@ def loaded_twice(d):
     d.ticks(5)
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def first_core_into_reverb_alone(d):
     """Command 0x64 leaves the voices of the channels alone, which 0x0D gives back to all."""
     d.start()
@@ -631,7 +632,7 @@ CUTS = (("cut in two", 0x48, 0x20000, 0x1000), ("again", 0x48, 0x40000, 0x1000),
         ("and lower", 0x48, 0x10000, 0x1000))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def places_in_the_list_of_free_memory(d):
     free_list(d, *CUTS, ("beginning", 0x48, 0x41000, 0x1000), ("end", 0x48, 0x1F000, 0x1000),
               ("all of a piece", 0x48, 0x11000, 0xE000), ("joined to what is after", 0x49, 0x40000, 0x2000),
@@ -640,7 +641,7 @@ def places_in_the_list_of_free_memory(d):
               ("and once more", 0x49, 0x18200, 0x8E00))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_piece_that_grows_moves_to_an_empty_place(d):
     free_list(d, *CUTS, ("end", 0x48, 0x1F000, 0x1000), ("second place empty", 0x48, 0x21000, 0x1F000),
               ("joined to what is before", 0x49, 0x1F000, 0x1000), ("end", 0x48, 0x5040, 0xAFC0),

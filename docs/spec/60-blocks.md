@@ -151,11 +151,11 @@ grains of that type in the banks of *Sly Cooper*; the US and PAL discs have the 
 | `0x04` | 74 | oscillator, @8 to @23 | sets up or stops an oscillator, section 8 |
 | `0x05` | 15 | s32 volume @8, s32 pan @12, s32 index @20 | starts a child sound of the same bank, section 7 |
 | `0x06` | 0 | s32 index @20 | stops every sound **after this one in the chain** that was made from that record of the same bank, section 7 |
-| `0x07`-`0x13` | 0 | | fails: error 95, all arguments 0 |
+| `0x07`-`0x13` | 0 | | fails: error 0x5F, all arguments 0 |
 | `0x14` | 28 | not read | nothing; used for its delay |
 | `0x15` | 19 | not read | start of a loop; does nothing itself |
-| `0x16` | 19 | not read | goes to the nearest `0x15` before it; its delay counts each time round. None: fails, error 8. Loops do not nest properly: an outer `0x16` finds the inner `0x15` if that is nearer |
-| `0x17` | 0 | not read | leaves the loop: goes to the grain after the next `0x16`. None: fails, error 9 |
+| `0x16` | 19 | not read | goes to the nearest `0x15` before it; its delay counts each time round. None: fails, error 0x08. Loops do not nest properly: an outer `0x16` finds the inner `0x15` if that is nearer |
+| `0x17` | 0 | not read | leaves the loop: goes to the grain after the next `0x16`. None: fails, error 0x09 |
 | `0x18` | 1 | | ends the sound. Fails without a message |
 | `0x19` | 218 | s16 choices @8, s16 size @10, s16 last @12 | random choice, below |
 | `0x1A` | 122 | s16 most @8 | gives `rand() mod (most + 1)` extra ticks, so 0 to `most` before the next grain |
@@ -168,8 +168,8 @@ grains of that type in the banks of *Sly Cooper*; the US and PAL discs have the 
 | `0x21` | 0 | s16 register @8 | register - 1, at least -128 |
 | `0x22` | 0 | s16 register @8, s16 test @10, s16 value @12 | skips the next grain when the test is false. Tests: 0 register < value, 1 register = value, 2 register > value; any other number never skips. Comparison is signed |
 | `0x23` | 0 | s16 mark @8 | a marker; does nothing itself |
-| `0x24` | 0 | s16 mark @8 | goes to the first marker of the sound (from grain 0) with that number. None: fails, error 11 |
-| `0x25` | 0 | s16 low @8, s16 high @10 | the same with the number `low + rand() mod (high - low + 1)`. None: fails, error 12, first argument the number |
+| `0x24` | 0 | s16 mark @8 | goes to the first marker of the sound (from grain 0) with that number. None: fails, error 0x0B |
+| `0x25` | 0 | s16 low @8, s16 high @10 | the same with the number `low + rand() mod (high - low + 1)`. None: fails, error 0x0C, first argument the number |
 | `0x26` | 3 | not read | waits until the sound has no voice: while it has one, this grain stays the next one, with 1 extra tick (so it tests again every delay + 1 ticks, or every tick with delay 0). Later sounds in the chain do not count |
 | `0x27` | 0 | s16 choices @8, s16 size @10, s16 next @12 | choice in turn, below |
 | `0x28` | 0 | s16 amount @8, s16 register @10 | register + amount, clamped to -128 to 127. The register is the *second* argument |
@@ -189,14 +189,15 @@ after all the runs, *i* + 1 + `choices` x `size`.
   choice), also over different sounds of that record, and the run after the last one is twice as likely as the
   others. All files have `last` = 0, so the very first pick is never run 0 if there are more.
 - `0x27`: *c* = `next`; then `next` + 1, and 0 when that equals `choices`.
-- A choice inside a running choice fails: `0x19` with error 10 (arguments: the word at +12 of the bank header,
-  the index of the sound, the index of the grain + 1, 0), `0x27` with error 13 (arguments 0).
+- A choice inside a running choice fails: `0x19` with error 0x0A (arguments: the word at +12 of the bank header,
+  the index of the sound, the index of the grain + 1, 0), `0x27` with error 0x0D (arguments 0).
 
 **Random numbers with *high* below *low*.** The count `high - low + 1` in `0x1F` and `0x25` is then below 0. Its
 sign has no effect: the remainder is that of a division by the count without it, never below 0, and is added to
-*low*. So 12 to 10 always gives 12, 12 to 9 gives 12 or 13, 3 to -3 gives 3 to 7, and 100 to 0 gives 100 to 198,
-of which the register keeps the low 8 bits as s8. A bank of *Ratchet & Clank* has such a grain. `0x1A` with
-*most* below -1 is the same: -5 gives 0 to 3 ticks. This holds in all versions. For a count of 0 see section 13.
+*low*. So 12 to 10 always gives 12, 12 to 9 gives 12 or 13, 3 to -3 gives 3 to 7, and 100 to 0 gives 100 to 198, of
+which the register keeps the low 8 bits as s8. A bank of *Ratchet & Clank* has such a grain. `0x1A` with *most*
+below -1 is the same: -5 gives 0 to 3 ticks. This holds in all versions, for `0x1A` up to 2.9.13: from 3.0.0 on its
+number has no sign. For a count of 0 see section 13.
 
 **Bend.** These set the *game bend*, as command `0x1F` does, so they replace what the game set and the game
 replaces what they set. When the sound is first in its chain, all later sounds of the chain get the same
@@ -518,8 +519,8 @@ does not refresh the sound. So:
 - a tone started after it in the same pass has the first LFO volume and pan, as those are computed at each
   tone;
 - it does not have the first LFO bend or pitch offset, which come in only with the next change of value or the
-  next pitch call. A square wave on the bend is not heard until its first flip (but see "Values wider than 16
-  bits" below);
+  next pitch call. A square wave on the bend is not heard until its first flip (but see "Values wider than
+  16 bits" below);
 - voices already playing are not touched until the value next changes.
 
 ### Value
@@ -647,7 +648,7 @@ is what is asked of it:
 
 | In the grains | Original | Replacement |
 |---|---|---|
-| type below 0 or above `0x2B` | jumps to a wild address | fail as `0x07` does, with error 95 |
+| type below 0 or above `0x2B` | jumps to a wild address | fail as `0x07` does, with error 0x5F |
 | register outside 0 to 3, in any grain | reads or writes other state of the sound | read 0, write nothing |
 | oscillator above 3 (@8, or @10 for targets 5 and 6) | writes into the next sound's memory | do nothing |
 | shape above 5 | jumps to a wild address | as shape 0 |
@@ -669,24 +670,24 @@ them left; only streams may have to be waited for ([70-streams.md](70-streams.md
 ## 2.6.8
 
 The differences from 2.8.2, the section behind this one. `sc_sounds26.py` and the older scenarios that name the
-version check it. Oscillators, random numbers, choices, loops, registers, the release part and the own volume
-are as there.
+version check it. Oscillators, random numbers, choices, loops, registers, the release part and the own volume are as
+there.
 
 **No children.** There are no grains that start or stop another sound. The types 0x05 to 0x13 are not known: the
 original jumps to address 0 for each of them. A replacement fails as 0x07 does in 2.8.2; error 0x5F, which this
-version does not know otherwise, may be reported or not, and no scenario asks for it. No sound has another
-before or after it, so sections 5 and 7 come to this: a sound is stopped alone; it ends when its grains run out
-and it has no voice, or when its last voice leaves it after that; and nothing waits for anything else.
+version does not know otherwise, may be reported or not, and no scenario asks for it. No sound has another before or
+after it, so sections 5 and 7 come to this: a sound is stopped alone; it ends when its grains run out and it has no
+voice, or when its last voice leaves it after that; and nothing waits for anything else.
 
 **Tones** take volume and pan from the grain as they are:
 
-- Registers and random numbers are not used, and nothing is drawn. A volume below 0 is a volume below 0: the
-  phase is reversed, and -60 is as loud as 60.
+- Registers and random numbers are not used, and nothing is drawn. A volume below 0 is a volume below 0: the phase
+  is reversed, and -60 is as loud as 60.
 - A pan below 0 is added as it is; below -90 for the whole sum see [20-voices.md](20-voices.md).
 - **There is no narrow pan.** Flag 4 of the record is not read.
 
-**The pitch offset of the start** goes into the tones until the effective bend and pitch offset are computed
-again (section 2). The game pitch offset that is counted from then on is 0, until 0x20 sets one.
+**The pitch offset of the start** goes into the tones until the effective bend and pitch offset are computed again
+(section 2). The game pitch offset that is counted from then on is 0, until 0x20 sets one.
 
 **In a pause** new volumes and pitches, from commands and oscillators, are written to the voices at once
 ([20-voices.md](20-voices.md)).
@@ -759,14 +760,14 @@ reverb fade are the same, except:
   after it, no voice, no position, not stopping), but it no longer has to be the first of the chain. The other
   fault stays: a last child that ends without losing a voice leaves the first sound active for ever.
 - *Defect:* **families of more than two.** If the sound that is freed along with its child has one before it in
-  turn, the original does not take it out of the chain. It is a child that starts others and runs out of grains
-  in its own start without a voice; one that has a voice, or whose grains run out later, leaves the chain as it
-  should. The one before it goes on naming a place that is free. A first sound that only waits then waits until
-  it is stopped, silent, and its handle stays valid. Worse, as soon as a new sound has that place, a volume,
-  bend, pause or stop of the first one reaches the new sound, which has nothing to do with it. This was run in
-  2.9.8 and 2.9.13; in 2.9.5 and before no other sound is reached. **A replacement must not copy it**: it takes
-  the sound out of the chain. In this version the first sound may wait on until it is stopped, as with the other
-  fault, but it reaches no other sound.
+  turn, the original does not take it out of the chain. It is a child that starts others and runs out of grains in
+  its own start without a voice; one that has a voice, or whose grains run out later, leaves the chain as it
+  should. The one before it goes on naming a place that is free. A first sound that only waits then waits until it
+  is stopped, silent, and its handle stays valid. Worse, as soon as a new sound has that place, a volume, bend,
+  pause or stop of the first one reaches the new sound, which has nothing to do with it. This was run in 2.9.8,
+  2.9.13, 3.0.0 and 3.0.1; in 2.9.5 and before, and from 3.1.3 on, no other sound is reached. **A replacement must
+  not copy it**: it takes the sound out of the chain. In this version the first sound may wait on until it is
+  stopped, as with the other fault, but it reaches no other sound.
 - Rule 2 there counts the voices of both cores.
 - When a sound is taken out of a chain, the driver checks that its neighbors really point to it, and prints a
   line if the one before does not, leaving that one as it is *(read, not run)*.
@@ -778,7 +779,7 @@ reverb fade are the same, except:
 - **Grain `0x07`** calls a function of a plug-in driver, as command `0x4C` does: s32 driver id @8, s32
   function number @12. The function gets the handle of the sound, the address of the 24 bytes @16, the address
   of the driver's record of the sound, 0 and 0. Its result is the grain's: negative ends the sound, else it is
-  the number of extra ticks. An unknown driver or function prints error 3 or 4 and counts as 0. Types `0x08`
+  the number of extra ticks. An unknown driver or function prints error 0x03 or 0x04 and counts as 0. Types `0x08`
   to `0x13` fail as before.
 - **Every start** with a valid index sets bit `0x4000` in the flags of the record in memory, also when it then
   fails because there are no grains or no free sound. Playback does not use the bit.
@@ -861,15 +862,15 @@ delay.
 
 ### Ending
 
-- **A sound that only waits ends in its next turn** if it has no voice and no later sound in its chain,
-  whichever way it lost them. It ends as under "End", so its release part is played. So no first sound waits for
-  ever, and the first fault under "Fading away" is gone. In the original this fails for families of more than
-  two, by the defect that "PAL" names, and the first sound keeps its place until it is stopped. **A replacement
-  must not copy that**: there, too, the first sound ends in its next turn. A sound that is stopping is left out:
-  it goes with its last voice.
+- **A sound that only waits ends in its next turn** if it has no voice and no later sound in its chain, whichever
+  way it lost them. It ends as under "End", so its release part is played. So no first sound waits for ever, and
+  the first fault under "Fading away" is gone. In the original this fails for families of more than two, by the
+  defect that "PAL" names, and the first sound keeps its place until it is stopped. **A replacement must not copy
+  that**: there, too, the first sound ends in its next turn. A sound that is stopping is left out: it goes with
+  its last voice.
 - A child that is stopped, or fails, is out of the chain at once, also if its release part has a voice. In PAL the
   first sound waits all the same, until it is told of the end of that voice. Here it does not: it ends in its next
-  turn while the release voice of the child sounds on. This is so in 2.9.13 alone.
+  turn while the release voice of the child sounds on. This is so in 2.9.13, 3.0.0 and 3.0.1 only.
 - **With silence no release part runs**: "stop all", unloading, and export 30 with silence. Step 2 of "Stopping" is
   passed over; the voices are silenced and the sound is freed.
 - A stop without silence of a sound whose release part plays runs the part again, as before.
@@ -901,13 +902,17 @@ global registers.
 Differences from 2.9.13. The scenarios are those of `sc_blocks_grains.py`, `sc_blocks_sounds.py`, `sc_grains3.py`
 and `sc_sounds13.py` that name the version.
 
-**Grains are 8 bytes**, see below, and:
+**Grains are 8 bytes**, in the format of 3.1.3: its section "Grains are 8 bytes" holds with its table, but for
+these:
 
 - `0x08` works as in 2.9.13.
 - `0x16` has no pace: a loop without a delay never ends, as in section 13. So for the original; a replacement ends
   the sound there.
-- `0x0A` to `0x13` fail with error 0x5F, and a type above 0x2C is not caught, as in 2.9.13. A replacement treats
-  it as 0x5F.
+- `0x0A` to `0x13` fail with error 0x5F, and a type above 0x2C is not caught, as in 3.1.3 and 2.9.13. A replacement
+  treats it as 0x5F.
+
+What "3.1.3" says after that table of volume, tone flags, turns, children and ending does not hold here, with one
+exception:
 
 **Play one grain** (export 87) needs the bank now, for a tone's data too, but still does not set it. *Defect:* the
 grain is looked for in the bank of the sound that had the place in memory last, or in low memory if there was none.
@@ -917,8 +922,21 @@ A replacement takes the bank that the function is given.
 30 of the bank at sector 682858 of *Jak II*, of 31 sounds. Each start of them keeps one of the 64 places in the
 original. In a replacement they end, and `disc.py` leaves them out.
 
+**Noise** is as there, with tone flag 8. As the flags 0x10 and 0x20 are not read, a core takes a new noise whenever
+the tone's priority is higher than that of the noise it has.
+
 All else is as in 2.9.13: the volume with its product and square, the priority rule, "keep" and the negative
 volumes, the chain of a family, limits, `0x08` and its volume, endings and release parts, and oscillators.
+
+## 3.0.1
+
+As 3.0.0.
+
+## 3.1.3
+
+The version of *Sly 2: Band of Thieves*. Only the differences from 2.9.13 are given here; the scenarios are in
+`sc_grains3.py`, those about limits, ramps and stops in `sc_sounds3.py`. Sections 8 (oscillators, but for the
+volume), 9 (random numbers, with the same first state) and 11 (reverb fades) hold as they are.
 
 ### Grains are 8 bytes
 
@@ -931,10 +949,12 @@ there, "@20" is @12, and so on. For type 0x1A they are one number. For all other
 
 | Type | What is new |
 |---|---|
-| `0x01`, `0x09` | the same handler: a tone. 0x09 stands for noise on the disc, but the tone's flag 8 decides, not the type. The sample offset of 0x09 is not turned into an address at loading, which does not matter with that flag. The tone's flag 8 is under "Noise" |
-| `0x05`, `0x06` | s32 volume @0, s32 pan @4, s32 index @12, name @16; the meaning is as before |
+| `0x01`, `0x09` | the same handler: a tone. 0x09 stands for noise on the disc, but the tone's flag 8 decides, not the type. The sample offset of 0x09 is not turned into an address at loading, which does not matter with that flag. The tone's new flags are below |
+| `0x05`, `0x06` | s32 volume @0, s32 pan @4, s32 index @12, name @16; the meaning is under "Children" |
 | `0x07` | s32 extension @0, s32 function @4, 24 bytes for it @8; as in PAL |
-| `0x08` | s32 index @12, name @16; it works as in 2.9.13 |
+| `0x08` | s32 index @12, name @16; the meaning is under "A turn" |
+| `0x0A` to `0x13` | fail with error 0x5F, all values 0 |
+| `0x16` | the pace of loops, below |
 | `0x19`, `0x27` | choices *a*, size *b*, last or next *c*, which is kept in the bank |
 | `0x1A` | the most is a number of 24 bits without a sign. What it draws is still at most 65535, and the sum with the next delay is cut to s16, so that from 32768 on the grain comes at once |
 | `0x1B` | percent *a* |
@@ -946,34 +966,270 @@ there, "@20" is @12, and so on. For type 0x1A they are one number. For all other
 | `0x28` | amount *a*, register *b* (also a global one) |
 | `0x2C` | copies register *a* to register *b*; each may be a global one |
 
-**Global registers** are those of 2.9.13, but the numbers in the grains are bytes: *n* is named by -*n* as
-before, and the values -6 to -37 of a volume or pan stand for the same registers.
+A type above 0x2C is not caught *(read, not run)*.
 
-### Noise
+**Global registers** are those of 2.9.13, but the numbers in the grains are bytes: *n* is named by -*n* as before,
+and the values -6 to -37 of a volume or pan stand for the same registers.
 
-A tone with flag 8 takes its voice from the core's noise generator. The sample address and the pitch registers
-are not written.
+### Volume
+
+The level of a tone is now a product of four factors from 0 to 127, **each of them squared**. With *q*(*x*) =
+*x* x *x* / 127 and
+
+- *b* the base volume (the record's, or what the parent gave), *t* the tone's volume,
+- *l* = 127 + LFO volume, clamped to 0 to 127,
+- *g* = (game volume x 127) shifted right by 10,
+
+every division dropping its remainder, in this order:
+
+    level = 258 x q(b) x q(t) / 127
+    level = level x q(l) / 127
+    level = level x q(g) / 127
+
+The pair is then made from the level and the pan by the pan table and the output mode
+([20-voices.md](20-voices.md)). A level of 0 gives the pair 0, 0, and the signs of the old pair are forgotten
+with it.
+
+- The game volume has no upper limit: above 1024 a sound plays **louder than the bank**. Nothing in this
+  version stops the numbers of the pair from passing 32767. They are cut to 16 bits with a sign, so a tone
+  that passes this turns over: its phase is reversed and it is quieter than wanted. A tone at 127 in a record
+  at 127 does so in mono from game volume 1033 on, at a pan that shares the level between the sides later.
+  From about 23000 on the last product also passes 32 bits; its low 32 bits, with a sign, are then divided by
+  127. A replacement has to do the same.
+- A game volume below 0 at the start is as loud as the positive one, or a hair louder, because *g* is rounded
+  down; it is not silent any more.
+- The oscillators' volume is a factor of its own and not a sum, so its range is the same at any game volume.
+  It is *R* as in section 8, from the record's volume.
+- The *base volume* never goes into anything but the level, and the volume a sound gives its children.
+
+A tone's volume from a register, below 0, is 0 as in 2.9.13, and its pan is brought into 0 to 359 first. The narrow
+pan goes by the game volume as before.
+
+**Setting the volume** (command `0x1B`): a negative volume -*v* now means game volume *v*, on the scale of
+1024, not of 127. Any volume but "keep" is written to all voices even if nothing has changed, and one from 0
+up ends the sound's volume ramp ([30-sounds.md](30-sounds.md)). With "keep", nothing is written, and nothing
+is passed on, if the pan and the factor *l* are what they were. It is the clamped *l* that is compared, also
+after a step of an oscillator, so a deep one writes nothing while its LFO volume is below -127. If the pan is
+new, the children get their volume as well as the pan. Each sound passes game volume x base volume / 127 *of
+its own* on to its own children, and these to theirs, so every volume on the way counts.
+
+### Tone flags
+
+| Flag | Meaning |
+|---|---|
+| 1, 2, 4 | as before |
+| 8 | noise, below |
+| 0x10 | the voice is not in the dry mix: its bits in `VMIXL` and `VMIXR` are cleared instead of set. With flag 1 it is heard through the reverb alone |
+| 0x20 | the voice can not be stolen as long as it is taken |
+| others | not read |
+
+**Center note -128.** The number that `sceSdNote2Pitch` gets for the center note
+([20-voices.md](20-voices.md)) is made positive within 8 bits, so -128 stays what it is and is passed as
+0xFF80, not as 128. PAL does the same. A replacement has to do the same.
+
+*Flag 0x20:* the search for a voice to steal begins with the first voice of the channel's range as its choice,
+and passes over marked voices after it. An unmarked one replaces the choice only by a lower priority, or the
+same priority and an earlier start. If the choice is a marked voice in the end, no voice is stolen. So a
+marked voice at the beginning of the range protects all others whose priority is not lower than its own. A
+replacement has to do the same.
+
+**Noise.** A tone with flag 8 takes its voice from the core's noise generator. The sample address and the
+pitch registers are not written.
 
 1. Each core has a place for one noise. Core 0 is tried first, if the channel's voices begin on it; then core 1,
-   if they end on it. A core takes the new tone if its place is empty, or has a lower priority. An equal
-   priority is not enough. What counts for the noise that has the place is the priority it **started** with: a
-   new volume changes the priority of its voice, by the priority rule, but not this one. A tone whose priority
-   is below 0 is not even taken by an empty place, so it gets no voice, unlike a tone without flag 8. Such a
-   priority comes from the bank, where it is an s8, or from the priority rule for a sound started with a volume
-   below 0, which counts there as it is: with -60, flags 14 and priority 50 give -3.
-2. A voice is then asked for as for any tone, but on that core only. The noise that was there is not stopped: it
-   sounds on, unless it was the one stolen, but at the new clock, since the chip has one clock for each core.
+   if they end on it. A core takes the new tone if its place is empty, or has a lower priority and not flag
+   0x20. An equal priority is not enough. What counts for the noise that has the place is the priority it
+   **started** with: a new volume changes the priority of its voice, by the priority rule, but not this one. A
+   tone whose priority is below 0 is not even taken by an empty place, so it gets no voice, unlike a tone
+   without flag 8. Such a priority comes from the bank, where it is an s8, or from the priority rule for a sound
+   started with a volume below 0, which counts there as it is: with -60, flags 14 and priority 50 give -3.
+2. A voice is then asked for as for any tone, but on that core only. The noise that was there is not stopped:
+   it sounds on, unless it was the one stolen, but at the new clock, since the chip has one clock for each
+   core.
 3. If no core gives a voice, the grain does nothing, as when a tone gets none.
 4. The voice is set up in three steps, all at once: as for any tone, `VOLL` and `VOLR` become 0 and `NON` is
-   written without its bit; then `VOLL` and `VOLR` are written as 0 again and `NON` with the bit; then the tone
-   starts as usual, and writes its volumes and `NON` with the bit once more. The core's noise clock (attribute
-   `NOISE_CLOCK`) becomes *center note* + (effective bend x 32) / 32767, clamped to 0 to 63. The divisions drop
-   the remainder; the bend ranges are not used.
+   written without its bit; then `VOLL` and `VOLR` are written as 0 again and `NON` with the bit; then the
+   tone starts as usual, and writes its volumes and `NON` with the bit once more. The core's noise clock
+   (attribute `NOISE_CLOCK`) becomes *center note* + (effective bend x 32) / 32767, clamped to 0 to 63. The
+   divisions drop the remainder; the bend ranges are not used.
 
-A new bend sets the clock again, and a new note or pitch offset writes the same clock again; the pitch is never
-written, except by continuing after a pause, where it can not be heard. The place is empty again when the voice
-of its last noise is free. Any voice given to a tone without the flag has its `NON` bit cleared.
+A new bend sets the clock again, and a new note or pitch offset writes the same clock again; the pitch is
+never written, except by continuing after a pause, where it can not be heard. The place is empty again when
+the voice of its last noise is free. Any voice given to a tone without the flag has its `NON` bit cleared.
 
-## 3.0.1
+### Oscillators
 
-As 3.0.0.
+What section 8 comes to with great depths. A replacement has to do the same:
+
+- **Steps below 0.** Target 5 with a depth above 1024 can make the other's step negative. Its position then
+  goes down, and is **not** brought back into the period below 0; see "Great steps" in section 8 for what the
+  shapes do there. Triangle and saw are below -32767 soon. If the step turns positive again the position
+  climbs back from where it is. Past the lowest number it wraps to the highest; at 2048 and above one period
+  is still taken off once in each evaluation.
+
+### A turn
+
+As before, the grains run at the start only go on while the countdown is exactly 0; a delay below 0 waits for
+the first tick, and is none in a later turn.
+
+**Loops need no delay.** The first `0x16` that jumps back in a turn (the grains run at one start, or in one
+tick) does so as before; each further one, of whichever loop, adds 1 tick to the delay of the `0x15` it goes
+to. A loop without any delay thus runs two rounds in each turn and hangs nothing. `0x26` with a voice sounding
+also hangs a release part, except in a choice: it counts for the choice each time it runs, and when the count
+is used up the choice's skip moves the position on from the grain `0x26` itself. If the skip is 0, in the last
+run, it hangs. A replacement has to do the same where the original does not hang. Jumps to a mark, a sound
+that goes on as itself (`0x08`) and loops in a release part, where delays are ignored, still hang the driver
+if they have no end.
+
+**`0x08`** goes on as another sound as in 2.9.13, but:
+
+- The volumes are as above, and the old voices go in the way that this version silences voices.
+- The *base volume* is the new record's. The factor *l* that "keep" compares with becomes the new record's volume,
+  whatever the old one was, until the next tone or the next change of volume or pan works it out again. So if that
+  volume is not the present *l* (127 without an oscillator), a `0x1B` with "keep" and the same pan in between
+  counts as a change, and is passed on. A replacement has to do the same.
+- One that gives way because of the limit is stopped as "Giving way" says.
+
+### Children
+
+Sounds and the ones they start form a **tree**, not a row: a child belongs to the sound whose grain started
+it. Volume, pan, bend and pitch offset go from any sound to all below it, not only from the first one, and
+stops, pauses and continuing too. The grains 0x1B to 0x1D reach what is below their sound.
+
+**Order.** A sound's children are kept in the order in which they were started, and all of this goes through
+them **from the oldest to the newest**, each with everything below it before the next one, and does the sound
+itself **last**. That is the order of the writes to the chip, and of the random numbers that release parts
+draw. `0x06` looks for each child from the oldest on, too. When a sound ends and the one above takes its
+children over, they go behind the children that are there, in their own order.
+
+`0x05`:
+
+- The arguments for volume and pan, and the registers the child begins with, are as in 2.9.13.
+- The grain does nothing in a sound that gives way (below), and draws nothing then.
+- A child that is not above its limit starts as in section 3; a name that is not found starts nothing, as in
+  PAL.
+
+`0x06` stops the sound's own children that play that record, with all that is below them, one after another
+until there is none. It does not look further down. *Fault:* a child that stays active for its release part is
+still found, and so stopped a second time: its release part is not heard. A replacement
+has to do the same.
+
+### Ending
+
+- **Grains run out**: a sound with no voice and no children ends at once; one that has either waits.
+- **A waiting sound ends in its next turn** in any case if it has neither voices nor children, as in 2.9.13. But a
+  child that is stopped and has a release voice, or a child of its own, stays with the sound above, which waits
+  for it.
+- When a sound has run its grains and loses its last voice, it ends at that moment if it has no children, or
+  if there is a sound above it, which then takes the children over. The one above ends with it if it has no
+  child, no voice and no grains left. This holds also when the last voice is lost by a stop: stopping a child
+  that only waits for its voice takes a parent that only waits for the child along, in the same call. If the
+  child still had grains to run, the parent ends in its next turn. As before, the release part is not played on
+  this way. It is if the sound ends in its own turn.
+- **End** (section 5: a failing grain, or grains that run out with nothing left) now stops all sounds below as
+  well.
+
+**Stopping** one sound: it counts as stopping from now on. Then all below it are stopped, each in the same
+way; then the numbered steps below.
+
+So the sounds above are stopping already while the release part of one below runs, but a sibling that has not
+had its turn is not. That matters if the part goes over with `0x08` to a record with a limit that a sound
+above plays. That one still counts; if it is chosen it is stopped the second time, so its own release part is not
+played, and the fault of `0x08` below comes on top.
+
+1. If silence is asked for ("stop all", unloading, export 30 with silence), **the release part does not run**.
+   The oscillators are unlinked and the voices silenced. As this holds for all sounds below too, none of them
+   is left, and the sound is freed.
+2. Otherwise, with a release part: the voices are keyed off and let go, and the part runs as in section 5. If
+   it leaves a voice *or a child*, the sound stays active until these are gone, and its oscillators go on.
+   With neither, the sound is freed.
+3. Without one: the oscillators are unlinked, the voices are keyed off, or silenced if the sound is paused,
+   and the sound is freed.
+4. In 3 a sound that still has a child, because that one plays its release part, stays active and waits for
+   it. Its oscillators are gone all the same, and its voices are then keyed off, also if it is paused.
+
+A sound **that is already stopping** and is stopped again: all below it are stopped, its voices are keyed off,
+or **silenced if it is paused**, and let go, no part runs, and it is freed. If a child stays active all the
+same, for its own release part, the sound above takes it over; without a sound above there is the fault with
+error 0x78 below. So a second stop command cuts a release part. The same happens in the turn after a release
+part that ended by failing: the grain fails again, and the sound is stopped the second time, before its voices
+are keyed on. Such a part is not heard, but nothing hangs. A replacement has to do the same.
+
+**Giving way.** When a sound is stopped because of flag 2 or a limit, its release part runs, but in it the
+grains 0x01, 0x09 and 0x05 do nothing. That holds also for the sounds that are below it at that moment, and
+for each as long as it lasts; not for one that joins them later.
+
+**A sound that ends in its own start** joins the active sounds before it is stopped, so before any child that
+its release part starts *(read, not run)*. If it has a voice from its release part it is not forgotten: it
+keeps its place, and is freed when the voice ends, or by "stop all". The start gives 0. "Voices without a
+sound" (section 5) do not happen any more.
+
+A chain is not cut any more either.
+
+**A starter that stops itself.** If a grain `0x05` starts a sound for which its own sound has to go, because
+of flag 2 or a limit, the starter is stopped before the child begins. The child takes the free place with the
+lowest number.
+
+- If that is **the starter's own place**, the driver takes the child for the starter for the rest of the turn.
+  A replacement has to do the same: error 0x75 is reported (values 0), and the child belongs to nobody. The
+  grain that the child would have run next is passed over, and counts for a choice that runs in the child
+  *(the choice: read, not run)*; with no grain after it, the child has run its grains. The one after it gets
+  its delay, and if that is 0 or less it runs now, with those that follow. The child has no other turn in this
+  tick, **and neither has any sound that became active after the starter**.
+- If it is another place, or the child does not come to be, the original goes on with the starter although it
+  is gone, reads from low memory, and the child hangs on it, out of the reach of "stop all", which then waits.
+  A replacement runs nothing more of the starter, and the child belongs to nobody. It has its first turn as
+  section 4 says.
+
+Faults that a replacement must not copy, because they hang the driver or lose a place or a voice for good:
+
+- "Stop all" passes over sounds that are stopping and over children, and then waits. If a sound is stopping
+  and waits for a child that is not (one its release part has started), nothing stops the child: the voices
+  are silenced, but the command returns only when the child's grains have run out, which can be never. A
+  replacement stops every sound.
+- If a sound with none above it, whose release part has started a child, is stopped again, and the child then
+  stays active for its own release part, error 0x78 is reported and both are freed, though the child's voices
+  sound. Nobody owns those voices any more. A replacement frees the first sound and lets the child end as a sound
+  of its own; nothing else is to be heard.
+- `0x08` in a child, if the limit of the new record chooses a sound above it: that sound is stopped with all
+  below it, so also the one that runs the grain. The original goes on with it all the same: one of the 64
+  places is lost for ever, and a tone may play without a sound. In a replacement the sound has ended, and runs
+  nothing more.
+
+### Section 13 in this version
+
+As before, except: a loop without a delay hangs only in a release part; volumes and pans from -6 to -37 are
+registers; a failing release part is stopped (above); `0x08` to itself without a delay never ends; error 0x0A
+for a choice inside a choice has the same values as before.
+
+### Exported functions
+
+**Play one grain** (export 87) knows the bank now, so grains with data and names work. The sound's volumes are
+the record's and 1024. Registers, choice and oscillators are still what the last user of the place left, so
+only grains that use none of them can be relied on. **Record changed** (export 109) works on sounds without a
+parent and passes the volume down the tree; the fault with oscillator 0 is still there, and a replacement has
+to do the same.
+
+**End the grains** (export 128: handle): keys off the voices of a sound and lets go of them, and runs no more of
+its grains. The sound's children go on, and it with them. If it has none it ends in its next
+turn, and its release part, if it has one, is played then. A sound that has run its grains already and only
+waits loses its voices as if they had ended: without children, or with a sound above it, it is gone in the
+call, without its release part, and a parent that only waits for it too.
+
+### What the disc uses
+
+43 different block banks, with 12,995 sounds and 100,677 grains:
+
+| Types | Grains |
+|---|---|
+| `0x01`; `0x09` | 65,493; 64 |
+| `0x04`; `0x05` | 5,022; 77 |
+| `0x14`; `0x15` and `0x16`; `0x17`; `0x18` | 882; 466 each; 1; 75 |
+| `0x19`; `0x27` | 10,734; 596 |
+| `0x1A`; `0x1B`; `0x1D` | 5,525; 10,968; 45 |
+| `0x1E`; `0x1F` | 13; 249 |
+| `0x2B` | 1 |
+
+Tone flags 1, 2, 4, 8 and 0x10; volumes -1, -2, -4 and -5; pan -5; registers 0, 1 and 3; volume channels 0 and
+3; record flags 1, 2, 4, 8, 0x10 and 0x20 with limits from 1 to 5. A few tones have a center note from 0 up.
+No bank has names or global registers.

@@ -9,8 +9,8 @@ bank. A sample is named by its place in the bank's list of samples: SAMPLES, a l
 short one-shot (1), unless a list is given.
 
 Block banks have two formats: 1, of the drivers before 3.0.0, and 3, of those from 3.0.0 on. A scenario's
-driver sets block_version to the one it takes, and block_bank makes that one unless told otherwise.
-music_version is that of the groups and sequences."""
+driver sets block_version to the one it takes, and block_bank makes that one unless told otherwise. In the same
+way music_version is 1 for the groups and sequences of 2.9.x, and 2 for those from 3.1.3 on."""
 import struct
 
 block_version = music_version = 1

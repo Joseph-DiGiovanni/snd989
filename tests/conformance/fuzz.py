@@ -12,7 +12,8 @@ must be the same, in the same order and the same tick (but see align), or, which
 another tick because they come less than 2 ms sooner or later. The first difference is shown, and with
 --shrink the plan is cut down to the commands it needs and written to a file that --plan runs again.
 
-What a plan keeps away from, because docs/spec asks a replacement to do it differently, is said in plans.py. Some of that depends on too much for a rule: a
+What a plan keeps away from, because docs/spec asks a replacement to do it differently, is said in plans.py for
+the versions before 3.1.3 and in plans3.py for 3.1.3. Some of that depends on too much for a rule: a
 plan ends before the operation in which the original faults, hangs, or reports one of the errors that a
 replacement must not come to. The summary counts these plans.
 """
@@ -29,12 +30,18 @@ import time
 
 import harness
 import plans
+import plans3
+
+
+def maker(version):
+    return plans3 if version >= "3.1.3" else plans
 
 
 def run(plan, module, strict=False, other=None):
-    options = {"clear_memory": 1, "crc_to_end": 1, "clear_filler": 1, **plans.options_of(plan), **(other or {})}
-    entry = harness.Scenario("plan", plans.Player(plan), True, (plan["version"],), (), options, ())
-    return harness.run_scenario(entry, module, plan["version"], plans.image_of(plan), strict)
+    made = maker(plan["version"])
+    options = {"clear_memory": 1, "crc_to_end": 1, "clear_filler": 1, **made.options_of(plan), **(other or {})}
+    entry = harness.Scenario("plan", made.Player(plan), True, (plan["version"],), (), options, ())
+    return harness.run_scenario(entry, module, plan["version"], made.image_of(plan), strict)
 
 
 def operation_at(plan, checks):
@@ -52,8 +59,8 @@ def survived(plan, reference):
     if there is one; what happened; and the run of what is left."""
     trouble, a = "", run(plan, reference)
     while plan["operations"]:
-        fault = plans.ruled_out(plan, a)
-        since = plans.hangs_since(plan, a)
+        fault = maker(plan["version"]).ruled_out(plan, a)
+        since = maker(plan["version"]).hangs_since(plan, a)
         if not a.error and not fault and since is None:
             break
         checks = [c for c in a.checks if c.name.startswith("operation ")]
@@ -164,7 +171,7 @@ def differences(plan, reference, module, other=None):
     if b.error:
         return ["the module: " + b.error], "module: " + form(b.error), a
     shift = late(a, b)
-    align(a, b, plans.NEAR)
+    align(a, b, maker(plan["version"]).NEAR)
     lines = harness.compare(a, b, exact=True)
     if lines and shift is not None:
         a.notes.append(shift)
@@ -199,7 +206,7 @@ def shrink(plan, reference, module, seconds):
     wanted, limit = differences(plan, reference, module)[1], time.time() + seconds
     fails = lambda **changes: differences(dict(plan, **changes), reference, module)[1] == wanted
     plan = dict(plan, operations=shorter(plan["operations"], lambda rest: fails(operations=rest), limit))
-    grains = plans.grains_of(plan)
+    grains = maker(plan["version"]).grains_of(plan)
     if grains:
         silent = lambda kept: [x for x in grains if x not in kept]
         kept = shorter(grains, lambda rest: fails(silent=silent(rest)), limit)
@@ -209,7 +216,7 @@ def shrink(plan, reference, module, seconds):
 
 def job(seed, a):
     start = time.time()
-    plan = plans.Planner(seed, a.version, a.length, not a.no_shutdowns).plan()
+    plan = maker(a.version).Planner(seed, a.version, a.length, not a.no_shutdowns).plan()
     whole = len(plan["operations"])
     plan, trouble, first = survived(plan, a.reference)
     lines, kind, first = differences(plan, a.reference, a.module)
@@ -231,7 +238,7 @@ def job(seed, a):
             json.dump(plan, f)
         lines += [f"{len(plan['operations'])} operations left, in {path}:"]
         lines += ["  " + plans.show(o) for o in plan["operations"]][:40]
-        lines += ["  " + x for x in plans.show_banks(plan)]
+        lines += ["  " + x for x in maker(a.version).show_banks(plan)]
     if shift:
         head += f"the same up to {1000 * shift:.2f} ms apart, "
     text = "\n     ".join([head + f"{time.time() - start:.0f} s"] + lines)
@@ -242,7 +249,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.1")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.3")
     p.add_argument("--seeds", default="1-20", help="seeds and ranges of them, as in 1-200,317")
     p.add_argument("--length", type=int, default=400, help="operations of a plan")
     p.add_argument("--no-shutdowns", action="store_true", help="leave the driver running for all of a plan")
@@ -261,7 +268,7 @@ def compare_plan(a):
     plan["version"] = harness.Version(plan["version"])
     lines = differences(plan, a.reference, a.module)[0]
     print("\n".join(lines) or "ok")
-    print("\n".join(["  " + plans.show(o) for o in plan["operations"]] + plans.show_banks(plan)))
+    print("\n".join(["  " + plans.show(o) for o in plan["operations"]] + maker(plan["version"]).show_banks(plan)))
     return 1 if lines else 0
 
 
