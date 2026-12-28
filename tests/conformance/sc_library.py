@@ -558,6 +558,18 @@ def loaded_twice(d):
     d.ticks(5)
 
 
+@scenario(versions=("2.9.8",))
+def first_core_into_reverb_alone(d):
+    """Command 0x64 leaves the voices of the channels alone, which 0x0D gives back to all."""
+    d.start()
+    d.cmd(0x4E, 0, 10, 12)
+    d.cmd(0x64, 1)
+    d.check("range", d.cmd(0x44, 0, 1), 10)
+    d.cmd(0x64, 0)
+    d.cmd(0x0D, 0, 1)
+    d.check("range", d.cmd(0x44, 0, 1), 0)
+
+
 # ---- parts of the driver that other files leave out ----
 
 @scenario()

@@ -730,6 +730,13 @@ returns 0.
   channel" (refused by 0x09 with error 0x53), 16 is the master. Ranges exist for 0 to 15; a channel above 15
   counts as 15 for the choice of a voice. Command 0x0D sets the ranges of all 16, with channel 1 again the
   exception.
+- Reserved voices (state 3) are not stolen: they are passed over in step 2 of the choice. If the first voice
+  of the range is reserved it stays the candidate until one with a lower priority or, at equal priority, an
+  earlier start is found; if it is still the candidate at the end the result is -1, although other voices of
+  the range could have been stolen.
+- Command 0x64 (one word; export 123) sets only whether core 0 goes into core 1's reverb, as the second word
+  of 0x0D does.
+- Export 90 has a third argument, which sets (not 0) or clears the voice's reverb mark.
 - Plain tone sounds (types 1 to 3) are gone: starting one returns 0.
 
 Everything else on this page, the pan tables and reverb sizes included, is the same.

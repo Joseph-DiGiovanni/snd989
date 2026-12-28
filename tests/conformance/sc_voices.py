@@ -322,6 +322,23 @@ def reserved_stealing(d):
     expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1] if us else [-1, -1, -1])
 
 
+@scenario(versions=("2.9.8",))
+def reserved_first(d):
+    """PAL: a reserved voice at the start of the range stands in the way of voices that are not weaker than it."""
+    d.start()
+    bank = d.bank(effect_bank(plain(priority=20), plain(priority=5)))
+    d.cmd(0x4E, 0, 0, 2)
+    expect(d, "reserved", d.cmd(0x44, 0, 10), 0)
+    a, b = play(d, bank, 0), play(d, bank, 0)
+    d.ticks(1)
+    expect(d, "a stronger one gets none", play(d, bank, 0), 0)
+    d.cmd(0x45, 0)
+    c = play(d, bank, 0)
+    d.ticks(1)
+    e = play(d, bank, 0)
+    expect(d, "without it the oldest goes", (c != 0, e != 0, d.cmd(0x19, a), d.cmd(0x19, b) != 0), (True, True, 0, True))
+
+
 @scenario()
 def stolen_sounds_on(d):
     """A stolen voice is not silenced: it sounds until its new owner starts it."""

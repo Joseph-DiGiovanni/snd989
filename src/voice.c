@@ -346,11 +346,13 @@ static struct voice *find_victim(s32 first, s32 last, s32 priority)
     struct voice *best = &voices[first];
 
     for (struct voice *v = best + 1; v <= &voices[last]; v++) {
+        if (v->state == VOICE_RESERVED)
+            continue;
         if (v->priority < best->priority ||
             (v->priority == best->priority && v->start_tick < best->start_tick))
             best = v;
     }
-    if (best->priority > priority || best->priority >= PRIORITY_SAFE)
+    if (best->priority > priority || best->priority >= PRIORITY_SAFE || best->state == VOICE_RESERVED)
         return NULL;
     return best;
 }
@@ -636,7 +638,10 @@ u32 voices_in_use(int core)
 
 /* Keys pressed from outside */
 
-void snd_key_on(s32 core, s32 voice) { voice_queue_key_on_only(&voices[core * CORE_VOICES + voice]); }
+void snd_key_on(s32 core, s32 voice, s32 reverb)
+{
+    voice_queue_key_on(&voices[core * CORE_VOICES + voice], reverb);
+}
 
 void snd_key_off(s32 core, s32 voice)
 {

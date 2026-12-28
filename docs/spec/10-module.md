@@ -1120,4 +1120,14 @@ Startup sets 0 to 14 and then 16; shutdown sets 16 to 0. The volume channel mask
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
+| `3B` | open the ring; six words **W** | bytes; bytes for each channel in the sound chip (0: four times the first); volume; pan; volume channel; format | address, or 0 | 80 |
 | `61` | the same as `16` | mask | none | 30 |
+| `64` | only the second half of `0D`: core 0 into core 1's reverb | nonzero for on | none | 20 |
+
+**Exports.** 0 to 113 are as in US, with these changes: 4 takes the flags; 9, 10, 111 and 113 (bank loads)
+take two more arguments, an address and a size in the sound chip's memory for the samples, 0 for the bank's
+own (the commands pass 0); 49 takes the tag before the flags. New:
+
+| Ord. | Function | Page |
+|---|---|---|
+| 123 | `64` | 20 |

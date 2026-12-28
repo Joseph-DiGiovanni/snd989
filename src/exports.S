@@ -128,6 +128,11 @@ exports:
         .word   snd_set_register
         .word   snd_set_registers
         .word   snd_bank_spu_size
+        .word   nothing
+        .word   nothing                       /* 120 */
+        .word   nothing
+        .word   nothing
+        .word   snd_feed_reverb
         .word   0
 
         .set    noreorder

@@ -308,7 +308,7 @@ s32 snd_midi_pan(s32 pan);                                                      
 u32 snd_play_grain(s32 bank, s32 index, s32 grain);                                                 /* 87 */
 s32 snd_take_transfer_channel(void);
 void snd_give_transfer_channel(s32 channel);
-void snd_key_on(s32 core, s32 voice);
+void snd_key_on(s32 core, s32 voice, s32 reverb);                                                   /* 90 */
 void snd_key_off(s32 core, s32 voice);
 void snd_set_pan_table(const void *table);
 s32 snd_add_extension(struct snd_extension *extension);
@@ -338,5 +338,6 @@ s32 snd_get_register(u32 handle, s32 number);                                   
 void snd_set_register(u32 handle, s32 number, s32 value);
 void snd_set_registers(u32 handle, const s8 *values);
 u32 snd_bank_spu_size(s32 bank);
+void snd_feed_reverb(s32 on);
 
 #endif

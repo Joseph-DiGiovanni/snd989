@@ -295,3 +295,12 @@ and stops. `sc_streams28.py` has the scenarios.
 voice mode, where it takes the place of `4 * size` everywhere on this page. A **0 is not taken for `4 * size`**: it
 fails with error 0x67 and the number 0, nothing is kept, and the result is 0. In block mode the word is not looked at.
 All else is as in US.
+
+## PAL
+
+- 0x3B has six words: size, *SPU size for each channel*, volume, pan, volume channel, format. The second is
+  used in voice mode: 0 means `4 * size`; any other value takes the place of `4 * size` everywhere on this
+  page.
+- The ring's voices are taken out of the reverb at each start: their bits in `VMIXEL` and `VMIXER` are 0 when
+  their key-on is sent.
+- Everything else is the same, the defects of closing included.
