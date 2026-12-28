@@ -1127,6 +1127,7 @@ It also switches all four duckings (command `60`) off.
 | `3B` | open the ring; six words **W** | bytes; bytes for each channel in the sound chip (0: four times the first); volume; pan; volume channel; format | address, or 0 | 80 |
 | `60` | set a ducking | its number, 0 to 3; six words | none | 20 |
 | `61` | the same as `16` | mask | none | 30 |
+| `62` | the stream buffers a volume channel may use | channel (0 to 15, others ignored); first; last, both s16 | none | 70 |
 | `63` | set the volume and pan of a part of a stream | handle; tag of a file queued with flag `40` (-1 for all of them), or part 0 to 15 of a multichannel file; volume; pan. Nothing for other streams | none | 70 |
 | `64` | only the second half of `0D`: core 0 into core 1's reverb | nonzero for on | none | 20 |
 
@@ -1138,6 +1139,7 @@ own (the commands pass 0); 49 takes the tag before the flags. New:
 |---|---|---|
 | 119 | `60`: (number, pointer to its six words, or 0 to switch it off) | 20 |
 | 120 | reports error `0x6C`; 0 | this |
+| 121 | `62` | 70 |
 | 122 | `63` | 70 |
 | 123 | `64` | 20 |
 
@@ -1145,6 +1147,7 @@ own (the commands pass 0); 49 takes the tag before the flags. New:
 |---|---|---|---|
 | `6A` | multichannel file played with a voice set aside for a second one | | 70 |
 | `6C` | function no longer there | | this |
+| `6E` | stream data could not be fetched from the main processor | | 70 |
 
 **The tick** does the same steps in the same order, and after the oscillators, when the tick counter is a
 multiple of 4, the *ducking* set by command `60`: some volume channels are lowered while another has sound

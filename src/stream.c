@@ -22,6 +22,24 @@ static void *data_buffer;
 
 static struct queued_file queued_files[QUEUED_FILES], *unused_files;
 
+static struct {
+    s16 first, last;
+} buffer_ranges[NO_CHANNEL + 1];
+
+bool buffer_is_in_range(s32 channel, s32 number)
+{
+    u32 place = min_u32(channel, NO_CHANNEL);
+    return number >= buffer_ranges[place].first && number <= buffer_ranges[place].last;
+}
+
+void snd_set_buffer_range(s32 channel, s32 first, s32 last)
+{
+    if (channel < 0 || channel > NO_CHANNEL)
+        return;
+    buffer_ranges[channel].first = first;
+    buffer_ranges[channel].last = last;
+}
+
 static struct stream *stream_of(struct sound *s) { return (struct stream *)s; }
 
 static struct stream *find_stream(u32 handle)
@@ -664,6 +682,8 @@ s32 snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_buf
     unused_files = NULL;
     for (int i = 0; i < QUEUED_FILES; i++)
         queue_give_back(&queued_files[i]);
+    for (int i = 0; i <= NO_CHANNEL; i++)
+        snd_set_buffer_range(i, 0, count - 1);
     tick_hold();
     sound_pool_set(SOUND_STREAM, stream_memory.streams, count, sizeof(struct stream));
     tick_release();
@@ -760,6 +780,11 @@ static bool queue_file(struct stream *s, struct queued_file left, struct queued_
     return true;
 }
 
+static u8 medium_of_flags(u32 flags)
+{
+    return flags & SND_STREAM_IN_IOP ? MEDIUM_IOP : flags & SND_STREAM_IN_MAIN ? MEDIUM_MAIN : MEDIUM_DISC;
+}
+
 static u32 start_stream(const struct queued_file *left, const struct queued_file *right, s32 volume, s32 pan,
                         s32 channel)
 {
@@ -789,7 +814,7 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     s->sound.volume = s->sound.ramp_base = volume * FULL_VOLUME >> 10;
     s->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? 0 : pan;
     s->sound.paused = left->flags & SND_STREAM_CUED;
-    set_file(f, left, MEDIUM_DISC);
+    set_file(f, left, medium_of_flags(left->flags));
     if (left->has_right)
         set_channel(f->buffers->next, right);
     sound_new_handle(&s->sound);

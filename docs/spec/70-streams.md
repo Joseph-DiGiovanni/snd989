@@ -697,8 +697,8 @@ A game cannot rely on these, and a new driver should not have them.
 - **Another module at the drive.** The driver's callback stays on the drive after a read, until 0x36 takes it
   off, and so hears when a command of another module is done. If one of the driver's reads waits for the drive
   just then, that counts as its end with error -1 (0x40, 0x41), although it is started afterwards. If none
-  does, cause 0x40 may be reported for nothing. A new driver should ignore every signal that is not for a read it
-  started.
+  does, US may report cause 0x40 for nothing, and PAL, after a read that the drive refused (0x3D, 0x3E), takes
+  the next read for a failed one. A new driver should ignore every signal that is not for a read it started.
 - **One file behind a pair.** If a single file (word 1 = 0) is queued behind a stream with two channels, the
   driver takes the next entry of the list for its right channel. If there is none, it reads one from address 0
   of the IOP, writes there, and reads sectors from wherever that points. A new driver should play such a file
@@ -1008,8 +1008,25 @@ Export 49 has the tag as its 9th argument and the flags as its 10th.
 | 0x10 | if word 5 is not 0 and not the handle of a stream that plays, do nothing and return 0 (0xFFFFFFFF also reports cause 100). Without the flag a new stream starts, as in US. With word 5 = 0 the flag has no effect: a new stream starts |
 | 0x20 | play a mono file on two voices, see below. Only for a new stream with word 1 = 0 |
 | 0x40 | this file has its own volume and pan, see below |
+| 0x800 | the file is in IOP memory: words 0 and 1 are byte addresses |
 | 0x1000 | a disc file whose read errors are not looked at, except a callback with a wrong reason |
+| 0x2000 | the file is in the main processor's memory: words 0 and 1 are byte addresses |
 
+- **Files in memory** play as those from the disc, in the same pieces and with the same queue, without the
+  drive. Their turn comes in the queue like that of a disc read, so they wait while the drive is at a read,
+  also at a piece of a data read; then all that can be loaded is loaded at once, before the next piece of
+  data. Of the header 2048 bytes are fetched (4096 if the offset is over 2000), and of the last piece just the
+  bytes that hold data. A sector counts as 2048 bytes from the address. From IOP memory a file without a loop
+  is sent to the chip directly from where it is: the driver changes loop flags in it and puts the bytes back
+  after the transfer (the first 80 and the last 32 bytes of each piece; the last 32 are not always put back,
+  because the size of another piece is looked at). With flag 4, VAG pieces are copied first. From the main
+  processor's memory they are fetched with `sceSifGetOtherData`; if that fails the stream ends (cause 0x6E).
+  *Queued files are read from where the present one comes from*; their own flags 0x800 to 0x2000 are ignored.
+- **A VPK from the main processor's memory holds up commands.** When its header has arrived, the driver
+  fetches the first piece (all channels, H bytes each) without giving up the locks on the tick and the voices.
+  Commands that need them, as 0x15, 0x18, 0x1B and 0x2F do, wait until that DMA has ended, 0.18 ms for two
+  channels with H = 4096. Later pieces, VAGs, and files from the disc or IOP memory do not do this. A new
+  driver need not wait.
 - **Two voices** (0x20): the file's voice gets the pan of the stream + 270, and a second voice plays the same
   data with the left and right volumes exchanged, in all commands. At the start the second voice's registers
   are written first, later the file's own voice's. A VPK gives the second voice up (cause 0x6A). If there is
@@ -1023,6 +1040,7 @@ Export 49 has the tag as its 9th argument and the flags as its 10th.
 | Command | Export | Words | What |
 |---|---|---|---|
 | 0x2B | 120 | - | cause 0x6C, result 0: something not built in |
+| 0x62 | 121 | volume channel (0 to 15), first, last | the stream buffers (from 0, s16) that streams on this volume channel may use. 0x2A resets all to 0 to N-1. A VPK's run of buffers does not keep to it |
 | 0x63 | 122 | handle, tag, volume, pan | volume and pan by tag, see below |
 
 0x63, for a VPK: the tag is a part (0 to 15) of the header, and its volume becomes floor(volume * 127 / 1024),
@@ -1049,3 +1067,55 @@ not limited. It is written at once, or if the stream is paused, when it goes on.
   with 3000.
 - 0x35 prints nothing, and other messages are printed only when messages are switched on
   ([10-module.md](10-module.md)).
+- A signal of the drive that belongs to no read is ignored, but see "Another module at the drive"; US asks
+  the drive for its error and may report cause 0x40.
+
+**A defect only seen in PAL.** All streams, and with them all data reads, can stop for good when another part
+of the driver takes a transfer channel of the sound chip. Seen with 0x3B, the ring, sent directly after a
+stereo pair from IOP memory (flag 0x800, T > H) was started:
+
+- both channels are sending pieces of streams, and at least one more piece waits to be sent;
+- 0x3B waits for a channel without sleeping, so that the threads of the streams do not run until both
+  transfers are done;
+- the ring takes channel 0. The thread that starts the transfers then finds a piece waiting and channel 1 done
+  but not yet followed up, and goes round without sleeping. The other three threads have lower priority and
+  never run again.
+
+If the ring is opened before the stream, or a tick or more after its start, all is well; so it is with files
+from the disc and from the main processor's memory, where the third piece comes later. The same meeting with a
+bank load or reverb as the one that takes the channel, and in US, looks possible but was not seen *(read, not
+run)*.
+
+While it lasts, commands still work, but streams do not start or end, 0x38 is taken and never answered (0x36
+with a wait would then not return *(read, not run)*), and 0x34 gives up after its 10 seconds. Closing the ring
+(0x3C) sets the streams going again. A new driver must not have this: a channel is free for the next piece as
+soon as its transfer is done, whoever had it.
+
+**A second one: loop flags in the wrong memory.** For a file played directly from IOP memory (flag 0x800,
+without 4) the driver notes in the stream buffer where each piece lies. The note is cleared when a buffer is
+given to a VAG, or takes in the header of a VPK, but not when it becomes one of the other channels of a VPK.
+If such a buffer last played a file from IOP memory, a VAG or a VPK, then for a VPK from the disc, also one that
+was queued before that file and gets its buffers after it:
+
+- the loop flags of all that channel's pieces are written to where the old file had its last piece for the
+  same half, although that memory may long have another use: three bytes per piece, in block 0 (6), block 1
+  (2) and the last block (3);
+- the pieces sent to the chip keep the flags they have in the file, so that this channel's voice does not loop
+  at the end of the buffer.
+
+It lasts until the buffer is used for something else or streaming is set up again. Nothing relies on it. A new
+driver must set the flags in every piece it sends, and must not write to a file's memory after the file has
+ended.
+
+**A third, from the same note: 0x35 frees the wrong memory.** The driver has the address of all stream
+buffers in the IOP (N * 2H bytes, one block) only in the first buffer, in the place where the note is kept.
+If that buffer last played a file directly from IOP memory, 0x35, and so the module's shutdown, frees the
+noted address instead, however long the stream has ended:
+
+- the N * 2H bytes are never given back, again with each 0x2A and 0x35 that goes like this;
+- if the file starts at the beginning of a block of the IOP's memory and the last piece noted for the first
+  half is the file's first one, the game's block is freed, although the game still uses it. That is so for
+  files of up to 2H, header included, and for longer ones stopped before the third piece is read.
+
+It does not happen if the first buffer got another file later that is not of this kind, or with flag 4 for a
+VAG. A new driver must free its own blocks and nothing else.

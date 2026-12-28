@@ -144,7 +144,9 @@ enum {
     SND_STREAM_ONLY_QUEUE = 0x10,
     SND_STREAM_TWO_VOICES = 0x20,
     SND_STREAM_OWN_VOLUME = 0x40,
-    SND_STREAM_IGNORE_ERRORS = 0x1000
+    SND_STREAM_IN_IOP = 0x800,
+    SND_STREAM_IGNORE_ERRORS = 0x1000,
+    SND_STREAM_IN_MAIN = 0x2000
 };
 
 /* What the start takes */
@@ -350,6 +352,7 @@ void snd_set_registers(u32 handle, const s8 *values);
 u32 snd_bank_spu_size(s32 bank);
 void snd_set_ducker(s32 number, const struct snd_ducker *ducker);
 s32 snd_function_gone(void);                                                                        /* 120 */
+void snd_set_buffer_range(s32 channel, s32 first, s32 last);
 void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan);
 void snd_feed_reverb(s32 on);
 

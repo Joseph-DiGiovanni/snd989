@@ -149,5 +149,6 @@ void stream_give_up_twin(struct stream *s);
 /* Takes voices for all channels of the file that plays or is to play. False when there are not enough. */
 bool stream_take_voices(struct stream_file *f);
 void stream_set_loop_address(const struct stream_buffer *b, u32 chip);
+bool buffer_is_in_range(s32 channel, s32 number);
 
 #endif

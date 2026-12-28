@@ -1736,6 +1736,20 @@ def pal_only_behind(d):
     play(d, "short", behind=handle, flags=ONLY_BEHIND, what="ended")
 
 
+IN_IOP = 0x800
+
+
+def in_memory(d, name, source):
+    """Puts a file into a memory; its address."""
+    contents = FILES[name][1]
+    if source == IN_IOP:
+        at = d.sim.alloc(len(contents) + 2 * H)
+        d.sim.write(at, contents)
+        return at
+    d.sim.write(EE + 0x100000, contents, d.sim.ee)
+    return EE + 0x100000
+
+
 @stream_scenario()
 def ragged_vpk_that_is_all_in_the_chip(d):
     """The second channel ends it when it leaves its buffer; with one channel the voice goes on, and so does the file, but not
@@ -1759,6 +1773,88 @@ def seam_with_a_last_piece_of_two_blocks(d):
         d.ticks(200)
         d.cmd(0x2F, handle)
         finish(d, handle)
+
+
+def ragged_in_memory(source):
+    def run(d):
+        """From the IOP's memory the pieces go to the chip from where they are, H bytes each, so that what lies behind the
+        file is heard: here a block with flag 1, which ends it. From the main processor's only the file's bytes are
+        fetched, and the last piece repeats itself."""
+        setup(d)
+        contents = FILES["ragged"][1]
+        behind = bytearray(adpcm(H, 77))
+        behind[16 * 20 + 1 - len(contents) % 16] = 1         # in line with the blocks of the file
+        at = d.sim.alloc(len(contents) + H) if source == IN_IOP else EE + 0x100000
+        d.sim.write(at, contents + behind, d.sim.ram if source == IN_IOP else d.sim.ee)
+        handle = play(d, at, flags=source)
+        d.ticks(500)
+        d.check("goes on", begun(d, handle), -1 if source == IN_IOP else 1)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    return run
+
+
+for _name, _source in (("IOP", IN_IOP), ("main", IN_EE)):
+    stream_scenario(name=f"pal ragged file in {_name} memory", **pal)(ragged_in_memory(_source))
+
+
+def beside_data(source):
+    def run(d):
+        """The stream waits for the piece the drive is at and goes before the next one."""
+        setup(d)
+        at = in_memory(d, "middle", source)
+        read_data(d, 0, 8)
+        d.ticks(2)
+        handle = play(d, at, flags=source)
+        d.ticks(60)
+        d.check("data", data_sum(d, 8))
+        finish(d, handle)
+    return run
+
+
+for _name, _source in (("main", IN_EE), ("IOP", IN_IOP)):
+    stream_scenario(name=f"pal file in {_name} memory beside a data read", **pal)(beside_data(_source))
+
+
+@stream_scenario(**pal)
+def pal_pair_from_iop_memory_beside_a_ring(d):
+    """The ring is there first and leaves one transfer channel."""
+    setup(d, 2)
+    left, right = in_memory(d, "two", IN_IOP), in_memory(d, "two", IN_IOP)
+    d.handle(d.cmd(0x3B, 0x6000, 1024, 0, 2, 2))
+    handle = d.cmd(0x2C, left, right, 1024 << 16, 0, 2, 0, 0, IN_IOP)
+    d.check("handle", handle)
+    follow(d, handle, 200, 50)
+    finish(d, handle)
+    d.cmd(0x3C)
+
+
+@stream_scenario(**pal)
+def pal_buffers_of_a_channel(d):
+    """Which stream buffers a volume channel may use; the reads and transfers show it."""
+    setup(d, 4)
+    d.cmd(0x62, 2, 2, 2)
+    d.cmd(0x62, 3, 0, 1)
+    a = play(d, "middle", channel=2)
+    play(d, "middle", channel=2, what="its only one is taken")
+    b = play(d, "middle", "middle", channel=3)
+    c = play(d, "middle", channel=1)
+    d.ticks(200)
+    for h in (a, b, c):
+        finish(d, h)
+
+
+@stream_scenario(**pal)
+def pal_file_in_main_memory(d):
+    setup(d, 2)
+    for name, flags in (("middle", 0), ("short", 0), ("two", LOOP), ("middle", LOOP)):
+        contents = FILES[name][1]
+        d.sim.write(EE, contents, d.sim.ee)
+        handle = play(d, EE, flags=IN_EE | flags)
+        follow(d, handle, 500, 50)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+        d.check("as it was", bytes(d.sim.ee[EE:EE + len(contents)]) == contents)
 
 
 @stream_scenario()

@@ -130,7 +130,7 @@ exports:
         .word   snd_bank_spu_size
         .word   snd_set_ducker
         .word   snd_function_gone               /* 120 */
-        .word   nothing
+        .word   snd_set_buffer_range
         .word   snd_set_stream_part
         .word   snd_feed_reverb
         .word   0

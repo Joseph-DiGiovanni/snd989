@@ -148,6 +148,22 @@ static void request_done(struct disc_request *r, s32 error)
     tick_release();
 }
 
+static void read_memory(struct disc_request *r)
+{
+    s32 error = 0;
+
+    if (r->medium == MEDIUM_IOP) {
+        memcpy(r->to, (const void *)r->place, r->bytes);
+    } else {
+        struct sif_receive state;
+        if (sceSifGetOtherData(&state, (const void *)r->place, r->to, r->bytes, 0) < 0) {
+            report_error(ERR_STREAM_NOT_FETCHED);
+            error = READ_ERROR;
+        }
+    }
+    request_done(r, error);
+}
+
 static void start_stream_read(struct disc_request *r)
 {
     s32 error;
@@ -248,6 +264,10 @@ static void start_loop(void *arg)
         if (data.active && data.break_off && user != DATA)
             finish_data(data.error);
         while ((r = take_request())) {
+            if (r->medium != MEDIUM_DISC) {
+                read_memory(r);
+                continue;
+            }
             start_stream_read(r);
         }
         if (data.active && user == NOBODY)

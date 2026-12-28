@@ -6,8 +6,8 @@
 
 enum { SECTOR_BYTES = 2048 };
 
-/* Where a stream comes from */
-enum medium { MEDIUM_DISC, MEDIUM_IOP };
+/* Where a stream comes from. What is in the memory of either processor can be played, too. */
+enum medium { MEDIUM_DISC, MEDIUM_IOP, MEDIUM_MAIN };
 
 /* A read for a stream. They are done in the order in which they came, before all other reads. */
 struct disc_request {

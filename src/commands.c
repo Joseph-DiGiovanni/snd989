@@ -139,6 +139,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_STOP_STREAMS: snd_stop_streams(); break;
     case CMD_END_STREAMING: snd_end_streaming(); break;
     case CMD_UNUSED_2B: *result = snd_function_gone(); break;
+    case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
     case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
     case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
     case CMD_BREAK_READ: *result = snd_break_read(); break;

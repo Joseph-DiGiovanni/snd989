@@ -54,7 +54,10 @@ static u32 swap_bytes(u32 value)
 
 /* The buffers of a file */
 
-static bool is_unused(const struct stream_buffer *b) { return !b->file; }
+static bool may_use(const struct stream_file *f, s32 number)
+{
+    return buffer_is_in_range(f->stream->sound.channel, number);
+}
 
 static void take_buffer(struct stream_file *f, struct stream_buffer *b)
 {
@@ -83,10 +86,10 @@ bool buffers_take(struct stream_file *f, s32 count)
     s32 found = 0;
 
     for (s32 i = 0; i < stream_memory.count; i++)
-        found += is_unused(&stream_memory.buffers[i]);
+        found += !stream_memory.buffers[i].file && may_use(f, i);
     if (found >= count)
         for (s32 i = 0; count > 0; i++)
-            if (is_unused(&stream_memory.buffers[i])) {
+            if (!stream_memory.buffers[i].file && may_use(f, i)) {
                 take_buffer(f, &stream_memory.buffers[i]);
                 count--;
             }
