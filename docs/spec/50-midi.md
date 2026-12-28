@@ -512,3 +512,10 @@ passed over up to its 0xF7, without a message.
 stopped before, and the part that started it has started others since, those are cut off from the group: they
 play on when the group is stopped, and 0x18 then waits for them for ever. An example: start part 1, stop it,
 start part 2, stop part 1. A replacement does nothing for a part that does not play, as in US.
+
+## 2.9.5
+
+This build has no music and no tone sounds; the banner says so. Banks and sequences load
+([40-banks.md](40-banks.md)), but no record of a music bank starts, whatever its kind: 0, and no error. Commands
+0x26 and 0x28 give 0 and 0x27 and 0x29 do nothing, not even the level is kept. The exports for music by hand (81,
+82, 83, 85, 86) do nothing. `music_gives_nothing` in `sc_v295.py` shows it.

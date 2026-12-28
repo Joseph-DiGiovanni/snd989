@@ -743,6 +743,22 @@ def size_of_the_samples_too_small(d):
         state(d, "unloaded")
 
 
+@scenario(versions=("2.9.5",))
+def packet_for_music(d):
+    """0x5C and export 114 with a music bank: by index only; the volume of the flags."""
+    d.start()
+    bank = load(d, song())
+    at = d.sim.alloc(44)
+    for flags in (3, 3 | 4, 3 | 8, 3 | 16, 3 | 4 | 8 | 16 | 32 | 64):
+        packet = struct.pack("<i4xiih14xhh4sI", bank, 500, 90, 0, 300, 1000, b"\1\2\3\4", flags)
+        d.sim.write(at, packet)
+        for h in (d.cmd(0x5C, packet), d.sim.call("snd989", 114, at)):
+            d.ticks(3)
+            d.check(f"flags {flags}", [int(h != 0), [d.voice(n) for n in d.playing()]])
+            d.cmd(0x15, h)
+            d.ticks(3)
+
+
 # ---- export 106 ----
 
 @scenario(versions=("2.9.3", "2.9.5"))

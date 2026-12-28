@@ -7,25 +7,10 @@ import grains
 import makebank as mb
 import sc_ring
 from harness import scenario as any_scenario
+from sc_midi import bank, end, on
+from sc_v282 import catch_errors, errors, export
 
 scenario = functools.partial(any_scenario, versions=("2.9.5",))
-
-
-def catch_errors(d):
-    d.sim.call("snd989", 100, d.sim.callback(1))
-    d.seen = 0
-
-
-def errors(d, name, *expected):
-    """The errors since the last call of this, each (code, number, number)."""
-    records = d.sim.trace("callback")
-    d.check(name, [(r.a0, r.a1, r.a2) for r in records[d.seen:] if r.id == 1],
-            [(*e, 0, 0)[:3] if isinstance(e, tuple) else (e, 0, 0) for e in expected])
-    d.seen = len(records)
-
-
-def export(d, ordinal, *arguments):
-    return harness.signed(d.sim.call("snd989", ordinal, *arguments))
 
 
 @scenario()
@@ -44,6 +29,32 @@ def startup_takes_no_flags(d):
     d.start(2)
     d.cmd(0x54, 0, 0, 0)
     d.check("a name that no bank has", d.cmd(0x5C, *struct.unpack("<11I", struct.pack("<8sii16shh4sI", b"NOBODY", 0, 0, b"none", 0, 0, bytes(4), 0))))
+
+
+@scenario()
+def music_gives_nothing(d):
+    """Banks with music are loaded and linked, but none of their sounds starts, and no command does anything for them."""
+    d.start()
+    catch_errors(d)
+    for kind in (5, 4):
+        at = d.bank(bank([on() + end()], kind=kind))
+        d.check(f"{kind}: loaded", at != 0, True)
+        d.check("starts", [d.cmd(0x11, at, i, 0x400, 0, 0, 0) for i in (0, 1, -1)], [0, 0, 0])
+        d.check("by the library", export(d, 24, at, 0, 0x400, 0, 0, 0), 0)
+        d.check("note and bend of it", (d.cmd(0x1A, at, 0), d.cmd(0x1C, at, 0)))
+        d.cmd(6, at)
+        errors(d, "errors")
+    for handle in (0x81000002, 0x82000002):
+        d.check("handles", [d.cmd(n, handle, 0, 0, 0, 0) for n in (0x19, 0x28, 0x5D)], [0, 0, 0])
+        for n in (0x13, 0x14, 0x15, 0x1B, 0x1E, 0x1F, 0x20, 0x22, 0x23, 0x29, 0x5E, 0x5F):
+            d.cmd(n, handle, 0, 0, 0, 0)
+    errors(d, "errors of handles")
+    d.cmd(0x27, 5)
+    d.check("level", d.cmd(0x26), 0)
+    d.check("exports of music", [export(d, n, 0, 0, 0, 0) for n in (45, 47)], [0, 0])
+    for n in (44, 46, 81, 82, 83, 85, 86):
+        export(d, n, 0, 0, 0, 0)
+    d.ticks(3)
 
 
 @scenario()

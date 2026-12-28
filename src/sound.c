@@ -12,8 +12,8 @@
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_TONE] = &tone_class,
-    [SOUND_SEQUENCE] = &sequence_class, [SOUND_GROUP] = &group_class, [SOUND_PART] = &sequence_class,
+    [SOUND_TONE] = MUSIC ? &tone_class : NULL, [SOUND_SEQUENCE] = MUSIC ? &sequence_class : NULL,
+    [SOUND_GROUP] = MUSIC ? &group_class : NULL, [SOUND_PART] = MUSIC ? &sequence_class : NULL,
     [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
@@ -79,7 +79,7 @@ static struct sound *find_of_types(u32 handle, u32 types)
         report_error(ERR_HANDLE);
         return NULL;
     }
-    if (type >= SOUND_TYPES || type == SOUND_PART || !(types >> type & 1))
+    if (type >= SOUND_TYPES || type == SOUND_PART || !classes[type] || !(types >> type & 1))
         return NULL;
     if (index >= pools[type].count) {
         report_error_with(ERR_HANDLE_PLACE, handle, 0, 0, 0);
@@ -166,8 +166,10 @@ void sounds_reset(void)
     first_sound = last_sound = NULL;
     walks = NULL;
     ramps_reset();
-    tones_reset();
-    music_reset();
+    if (MUSIC) {
+        tones_reset();
+        music_reset();
+    }
     blocks_reset();
 }
 

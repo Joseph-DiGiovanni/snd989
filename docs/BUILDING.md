@@ -1,12 +1,19 @@
 # Building
 
     make
+    make MUSIC=1            # the driver with music
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
 original has on its disc, `989SND.IRX`.
+
+Version 2.9.5 was built without music for *Ratchet & Clank*, and so is this driver: it loads, connects and
+unloads music banks and sequences, but plays nothing of them. With `MUSIC=1` it has what version 2.9.3 can do with
+them, and the result is `build/music/989snd.irx`. `make size` and `make stack` take `MUSIC=1` too. The option leaves
+out whole files, `src/music.c`, `src/script.c` and `src/tone_sound.c`. What the others do for music they ask for with
+`if (MUSIC)`, a constant.
 
 ## What it needs
 
@@ -49,7 +56,7 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 3064 | 1032 | a script of music stops a sound; then grains, see below |
+| tick | 4096 | 2752 | 1344 | a sound starts another; then grains, see below. With music 3064: a script stops a sound first |
 | commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 | transfers | 2048 | 480 | 1568 | a stream's first piece has arrived, and the file starts |

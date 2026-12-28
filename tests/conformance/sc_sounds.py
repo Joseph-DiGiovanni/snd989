@@ -398,6 +398,15 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
+@scenario(versions=("2.9.5",))
+def tone_sounds_are_gone(d):
+    d.start()
+    bank = d.bank(tone_bank([(k, 0, 64, 5) for k in (1, 2, 3)], [tone()]))
+    d.check("started", [start(d, bank, i) for i in range(3)], [0, 0, 0])
+    d.check("loops", [d.cmd(0x1A, bank, i) for i in range(3)], [0, 0, 1])
+    d.check("note", d.cmd(0x1C, bank, 0), 64 * 128 + 5)
+
+
 @scenario()
 def questions_about_a_bank(d):
     d.start()

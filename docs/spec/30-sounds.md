@@ -707,6 +707,10 @@ while paused 1631 / 1879, 0x1F without a voice 1160, with two children 3713, wit
 
 The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that name the version check them.
 
+- **Only block sounds and streams** can be started. A start of any sound of a music bank, kinds 1 to 5, gives 0
+  without an error. 0x1A and 0x1C still answer for its records.
+- **Handles** of the types 0 to 3 are stale without an error, whatever their index; error 0x65 is only for types 4
+  and 5.
 - **0x5C** plays a sound by handle, name or index with only the options that are flagged, and returns the
   handle as 0x11 does; exported function 114 is the same with the address of the argument. The argument is 44
   bytes:

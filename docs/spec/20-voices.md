@@ -717,3 +717,9 @@ The depths and the slides that are under way are kept, too. After the next start
 was, a `0x10` starts from the old depth, and a type that is set is switched on with it. In US the depths are 0
 then. A core that has type 0, or never had a type, stays so: `0x0E` with 0 leaves a slide going for the first
 and ends it for the second. A core whose type a replacement forgets counts as one that never had a type.
+
+## 2.9.5
+
+As US in everything: volume channels 0 to 6, 7 for no channel, and the master 8, the ranges, reserved voices, which
+are stolen like others, the lock, pan tables, reverb. Only plain tone sounds (types 1 to 3) are gone: starting one
+returns 0.

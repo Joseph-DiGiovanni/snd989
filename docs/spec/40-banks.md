@@ -565,3 +565,5 @@ names, user data or children. There is no music bank. The differences of the dri
   taken, and the memory list is wrong from then on; a new driver should take +0x2C as 0 in this case.
 - **Export 118** returns the size of a bank's SPU memory (+0x2C, or the size given to the load). It does not check
   the handle, not even for 0; a new driver should return 0 then.
+- **Music banks, sequences and their files** load, are linked by 0x08, are given back and give the errors of US.
+  Nothing can play them. The links between banks (kinds 6 and up) are made as in US.

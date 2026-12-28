@@ -987,6 +987,15 @@ def tone_sounds_few_voices(d):
     expect(d, "no voice", play(d, bank, 0), 0)
 
 
+@scenario(versions=("2.9.5",))
+def tone_sounds_gone(d):
+    """Without music there are no plain tone sounds."""
+    d.start()
+    bank = d.bank(tone_bank(RECORDS, (127, 0, TONES)))
+    expect(d, "handles", [play(d, bank, i) for i in range(4)], [0, 0, 0, 0])
+    expect(d, "voices", busy(d), 0)
+
+
 # ---- many together ----
 
 @scenario()
