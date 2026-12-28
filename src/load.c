@@ -47,25 +47,17 @@ struct source {
 static u8 sector_buffer[SECTOR] __attribute__((aligned(16)));
 static u32 buffered_sector;
 
-static void wait_for_disc(void)
-{
-    if (STREAMS)
-        snd_read_sync(CD_SYNC_WAIT);
-    else
-        sceCdSync(CD_SYNC_WAIT);
-}
-
 static s32 read_sectors(u32 sector, u32 count, void *to)
 {
-    struct cd_mode mode = {.tries = 100, .spin = 1};
+    s32 error;
 
-    /* Without streams no other reads come in between, and the disc library does it all. */
-    if (!(STREAMS ? snd_read_to_iop(sector, count, to) : sceCdRead(sector, count, to, &mode))) {
+    if (!snd_read_to_iop(sector, count, to)) {
         MESSAGE("989snd: the disc does not read sector %u\n", sector);
         return LOAD_NOT_STARTED;
     }
-    wait_for_disc();
-    return STREAMS ? snd_read_error() : sceCdGetError();
+    snd_read_sync(CD_SYNC_WAIT);
+    error = snd_read_error();
+    return error;
 }
 
 static s32 buffer_sector(u32 sector)
@@ -112,7 +104,7 @@ static bool read_disc(u32 sector, u32 offset, u32 size, void *to)
 {
     s32 error;
 
-    wait_for_disc();
+    snd_read_sync(CD_SYNC_WAIT);
     status_send(1, 0);
     error = read_bytes(sector, offset, size, to);
     if (error)

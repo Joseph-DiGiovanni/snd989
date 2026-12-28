@@ -60,8 +60,7 @@ static void tick_thread(void *arg)
             voices_find_ended();
             for (; ticks_owed > 0; ticks_owed--)
                 tick_once();
-            if (STREAMS)
-                disc_watch();
+            disc_watch();
             tick_runs = false;
         }
         SignalSema(semaphore);

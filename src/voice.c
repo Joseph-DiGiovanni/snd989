@@ -342,7 +342,6 @@ static struct voice *allocate_among(s32 first, s32 last, s32 channel, s32 priori
         voice_free(v);
     }
     v->owner = NULL;
-    v->pause_of = NULL;
     v->state = VOICE_ALLOCATED;
     v->start_tick = tick_count;
     v->priority = priority;
@@ -635,35 +634,14 @@ void voices_disown(const struct sound *owner)
             v->owner = NULL;
 }
 
-static const struct sound closed_and_paused = {.paused = true};
-
-void voices_forget_streams(void)
-{
-    for (struct voice *v = voices; v < voices + VOICES; v++)
-        if (v->pause_of)
-            v->pause_of = v->pause_of->paused ? &closed_and_paused : NULL;
-}
-
-void voices_forget_paused(void)
-{
-    for (struct voice *v = voices; v < voices + VOICES; v++)
-        v->pause_of = NULL;
-}
-
 static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }
-/* One whose volume waits until its sound goes on */
-static bool keeps_volume(const struct voice *v)
-{
-    const struct sound *s = v->state == VOICE_PLAYING && v->owner ? v->owner : v->pause_of;
-
-    return s && s->paused;
-}
+static bool is_paused(const struct voice *v) { return v->owner && v->owner->paused; }
 
 void voices_write_channel_volumes(u32 channels)
 {
     voices_lock();
     for (struct voice *v = voices; v < voices + VOICES; v++)
-        if (has_sound(v) && !keeps_volume(v) && channels >> v->channel & 1)
+        if (has_sound(v) && !is_paused(v) && channels >> v->channel & 1)
             voice_write_volume(v);
     voices_unlock();
 }

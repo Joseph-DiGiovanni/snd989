@@ -132,15 +132,13 @@ s32 snd_stop(void)
         return 0;
     if (sounds_play() || voices_are_mine())
         voices_close();
-    if (STREAMS)
-        snd_stop_streams();     /* which only the tick can end */
+    snd_stop_streams();     /* which only the tick can end */
     tick_hold();
     banks_unload_all();
     snd_set_reverb_depth(BOTH_CORES, 0, 0);
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
     ring_close();
-    if (STREAMS)
-        snd_end_streaming();
+    snd_end_streaming();
     for (int core = 0; core < CORES; core++)
         sceSdSetSwitch(SD_KOFF | core, 0xFFFFFF);
     snd_stop_ticks();

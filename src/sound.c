@@ -15,7 +15,7 @@ static const struct sound_class *const classes[SOUND_TYPES] = {
     [SOUND_TONE] = MUSIC ? &tone_class : NULL,
     [SOUND_SEQUENCE] = MUSIC ? &sequence_class : NULL, [SOUND_GROUP] = MUSIC ? &group_class : NULL,
     [SOUND_PART] = MUSIC ? &sequence_class : NULL,
-    [SOUND_STREAM] = STREAMS ? &stream_class : NULL, [SOUND_BLOCK] = &block_class};
+    [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
     u8 *sounds;

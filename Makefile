@@ -2,7 +2,6 @@
 #
 # make                  the driver: build/989snd.irx
 # make MUSIC=0          the driver without music: build/nomusic/989snd.irx
-# make STREAMS=1        the driver with streams: build/streams/989snd.irx
 # make size             what it takes of the IOP's memory
 # make stack            what its threads need of their stacks at most
 # See docs/BUILDING.md.
@@ -12,27 +11,23 @@ LD      := ld.lld
 SIZE    := llvm-size
 PYTHON  := python3
 
-# 0 for a driver that does not play sequences, and for one without streams and reads for the game
-MUSIC   ?= 1
-STREAMS ?= 0
-BUILD   := build$(if $(filter 0,$(MUSIC)),/nomusic)$(if $(filter 1,$(STREAMS)),/streams)
+# 0 for a driver that does not play sequences
+MUSIC ?= 1
+BUILD := $(if $(filter 0,$(MUSIC)),build/nomusic,build)
 
 # iopfixup makes an IRX of a linked object; it is part of https://github.com/Joseph-DiGiovanni/iop-tools
 IOP_TOOLS ?= ../openps2sdk/iop-tools
 IOPFIXUP  ?= $(or $(shell command -v iopfixup),$(IOP_TOOLS)/iopfixup)
 
 TARGET   := -target mipsel-none-elf -march=mips1 -mabi=32 -msoft-float -mno-abicalls -fno-pic
-CPPFLAGS := -Iinclude -Isrc -I$(BUILD)/tables -DMUSIC=$(MUSIC) -DSTREAMS=$(STREAMS) -MMD -MP
+CPPFLAGS := -Iinclude -Isrc -I$(BUILD)/tables -DMUSIC=$(MUSIC) -MMD -MP
 CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno-check-zero-division \
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := bank.c block_sound.c callbacks.c commands.c error.c grain.c load.c memory.c \
-           module.c oscillator.c ramp.c random.c reverb.c ring.c sound.c spu_memory.c \
+SOURCES := bank.c block_sound.c callbacks.c commands.c disc.c error.c feed.c grain.c load.c memory.c \
+           module.c oscillator.c ramp.c random.c reverb.c ring.c sound.c spu_memory.c stream.c stream_file.c \
            thread.c tick.c transfer.c voice.c volume.c imports.S exports.S ducker.c
-ifneq ($(STREAMS),0)
-SOURCES += disc.c feed.c stream.c stream_file.c
-endif
 ifeq ($(MUSIC),1)
 SOURCES += music.c script.c tone_sound.c
 endif
@@ -74,7 +69,7 @@ stack: $(BUILD)/989snd.irx
 	$(PYTHON) src/stack.py $(BUILD)
 
 clean:
-	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/nomusic build/streams
+	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/nomusic
 
 .DELETE_ON_ERROR:
 .PHONY: all size stack clean

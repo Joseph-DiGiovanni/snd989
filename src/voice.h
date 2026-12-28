@@ -45,8 +45,6 @@ struct sound;
 struct voice {
     struct voice *next, *prev;      /* the playing voices, in the order in which they were started */
     struct sound *owner;
-    const struct sound *pause_of;   /* of a stream's voice, also when it has been let go: whose pause holds its
-                                     * volume back, or NULL */
     u32 start_tick;
     struct volume_pair pair;        /* without the channel's volume */
     u8 state, last_key;
@@ -114,10 +112,6 @@ void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, 
 void voice_stop(struct voice *v);
 /* A voice of a stream or the ring goes through its release like any other. */
 void voice_let_go(struct voice *v);
-/* Before the memory of streams goes away. Voices that still die away then keep to the pause there was, until there
- * is memory for new ones. */
-void voices_forget_streams(void);
-void voices_forget_paused(void);
 /* Cuts voices off at once, whatever they are used for. */
 void voices_silence(const u32 mask[CORES]);
 /* Stops, or cuts off, the voices of a mask. */

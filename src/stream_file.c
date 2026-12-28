@@ -69,7 +69,6 @@ static void take_buffer(struct stream_file *f, struct stream_buffer *b)
     *end = b;
     b->next = NULL;
     b->file = f;
-    b->stream_before = b->stream;
     b->stream = f->stream;
     b->last_in_chip = b->cut_next = b->watched = false;
     b->next_offset = 0;
@@ -104,6 +103,7 @@ bool buffers_take(struct stream_file *f, s32 count)
         for (s32 i = 0; count > 0; i++)
             if (is_free(&stream_memory.buffers[i]) && may_use(f, i)) {
                 take_buffer(f, &stream_memory.buffers[i]);
+                stream_memory.buffers[i].idle_ticks = 0;    /* that of a VPK's first one goes on where it was */
                 count--;
             }
     interrupts_back(state);
@@ -469,8 +469,11 @@ static void piece_arrived(struct transfer *t)
 
     if (!lead->file || stream_is_ending(lead->file->stream) || !first->in_chip)
         return;
-    for (struct stream_buffer *b = lead; b; b = next_in_row(b))
+    for (struct stream_buffer *b = lead; b; b = next_in_row(b)) {
         stream_set_loop_address(b, b->halves[half_index(first)].chip);
+        if (b->file->interleaved)
+            stream_set_loop_address(b, b->halves[half_index(first)].chip);  /* so does the original */
+    }
 }
 
 static void piece_sent(struct transfer *t)
