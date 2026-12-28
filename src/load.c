@@ -3,6 +3,7 @@
  * Loading banks and sequences from the disc, from files, and from the memory of either processor. */
 #include "load.h"
 
+#include "callbacks.h"
 #include "error.h"
 #include "iop.h"
 #include "memory.h"
@@ -362,6 +363,8 @@ static struct bank *load_bank(const struct source *from)
             return NULL;
         }
     }
+    if (bank)
+        callback_bank((s32)bank, true);
     return bank;
 }
 

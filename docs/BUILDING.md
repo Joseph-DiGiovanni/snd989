@@ -61,8 +61,8 @@ time, which stops the one that plays, whose release part starts another, and so 
 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
 `grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
 
-What a game's own functions take is not in this: those that it gives the driver to call (for errors and
-memory, and extensions), and its threads that call the driver's exported functions.
+What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,
+loaded banks, volumes and grains), and its threads that call the driver's exported functions.
 
 ## Testing a build
 

@@ -633,6 +633,21 @@ def exports_for_sounds_that_are_not_there(d):
     d.check("playing", signed(export(d, 25, -1)))
 
 
+@scenario(versions=("2.9.3",))
+def sound_memory_by_export(d):
+    d.start()
+    first = export(d, 75, 0x100)
+    d.check("places", (first, export(d, 76, 0x8000, 0x100), export(d, 76, 0x8000, 0x100)))
+    d.check("free", (export(d, 78), export(d, 79)))
+    export(d, 77, first, 0x100)
+    d.check("free after", (export(d, 78), export(d, 79)))
+    place = d.sim.alloc(4)
+    d.sim.write(place, [0x123])
+    d.check("first piece", (export(d, 108, 0, place), d.sim.words(place, 1)))
+    d.sim.write(place, [0x123])
+    d.check("none", (export(d, 108, 128, place), d.sim.words(place, 1), export(d, 108, 129, place)))
+
+
 @scenario()
 def small_exports(d):
     d.check("not started", export(d, 6))
@@ -709,6 +724,45 @@ def extensions(d):
     d.check("the others stay", [export(d, 95, n) == r for n, r in ((1, one), (2, 0), (3, three))])
     d.check("removed", (export(d, 94, one), export(d, 94, three), export(d, 95, 3)))
     d.check("and again", (export(d, 93, two), d.cmd(0x4C, 2, 0, 0, 0, 0, 0, 0)))
+
+
+@scenario(versions=("2.9.3",))
+def callback_for_volumes(d):
+    d.start()
+    table = d.sim.alloc(8)
+    d.sim.write(table, [0, d.sim.callback(2)])
+    export(d, 107, table)
+    reserved, master = (7, 8)
+    for channel, volume in ((0, 5000), (3, -3), (master, 0x200), (reserved, 0x100)):
+        d.cmd(9, channel, volume)
+    called(d, "calls", 2, 2)
+    reply(d, 1)
+    d.start()
+    called(d, "over a new start", 2, 2)
+    export(d, 107, 0)
+    d.cmd(9, 0, 5)
+    called(d, "removed", 2, 2)
+
+
+@scenario(versions=("2.9.3",), iso=True)
+def callback_for_banks(d):
+    d.start()
+    table = d.sim.alloc(8)
+    d.sim.write(table, [d.sim.callback(1), 0])
+    export(d, 107, table)
+    bank = d.load(3, EFFECTS[d.version], 0)
+
+    def calls(name):
+        d.check(name, [(r.a0 == bank, r.a1) for r in new_records(d, "callback")])
+
+    calls("loaded")
+    export(d, 110)
+    calls("asked for")
+    d.cmd(9, 1, 3)
+    d.check("unloaded", d.cmd(6, bank))
+    calls("before the unload")
+    export(d, 110)
+    calls("none left")
 
 
 @scenario()

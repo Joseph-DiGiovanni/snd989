@@ -273,6 +273,26 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
+@scenario(versions=("2.9.3",), skip=("callback",))
+def bank_hook(d):
+    """Export 107: the game's function hears of every bank that comes and goes; export 110 repeats the block banks."""
+    d.start()
+    table = d.sim.alloc(8)
+    d.sim.write(table, [d.sim.callback(1, args=2), 0])
+    d.sim.call("snd989", 107, table)
+    block, music = load(d, effects()), load(d, song())
+    d.check("refused", d.bank(patched(effects(), 0, 2)), 0)
+    d.sim.call("snd989", 110)
+    d.cmd(6, block)
+    d.cmd(6, 0)
+    d.cmd(6, music)
+    d.sim.call("snd989", 107, 0)
+    load(d, effects())
+    d.check("block and music", (d.handle(block), d.handle(music)))
+    d.check("calls", [(d.handle(r.a0), r.a1) for r in d.sim.trace("callback")],
+            [("#1", 1), ("#2", 1), ("#1", 1), ("#1", 0), ("#2", 0)])
+
+
 @scenario(skip=("callback",))
 def allocator_that_refuses(d):
     """Export 97: another pair of functions is asked for memory, with the purpose; 0 brings the driver's own back."""

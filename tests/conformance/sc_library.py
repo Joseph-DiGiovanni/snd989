@@ -602,6 +602,39 @@ def reverb_memory_of_equal_pieces_one_freed_again(d):
     equal_pieces(d, 0x30000, 0x90000, -0x30000, 0x30000)
 
 
+def free_list(d, *steps):
+    """Takes (0x48) and frees (0x49) parts, and checks after each which place of the list each free piece has."""
+    d.start()
+    at = d.sim.alloc(4)
+    for name, number, address, size in steps:
+        d.cmd(number, address, size)
+        found = []
+        for place in range(12):
+            size = export(d, 108, place, at)
+            found.append((d.sim.words(at, 1)[0], size) if size else None)
+        d.check(name, found)
+
+
+CUTS = (("cut in two", 0x48, 0x20000, 0x1000), ("again", 0x48, 0x40000, 0x1000),
+        ("and lower", 0x48, 0x10000, 0x1000))
+
+
+@scenario(versions=("2.9.3",))
+def places_in_the_list_of_free_memory(d):
+    free_list(d, *CUTS, ("beginning", 0x48, 0x41000, 0x1000), ("end", 0x48, 0x1F000, 0x1000),
+              ("all of a piece", 0x48, 0x11000, 0xE000), ("joined to what is after", 0x49, 0x40000, 0x2000),
+              ("alone, in the first empty place", 0x49, 0x18000, 0x100),
+              ("joined to what is before", 0x49, 0x18100, 0x100), ("joined on both sides", 0x49, 0x10000, 0x8000),
+              ("and once more", 0x49, 0x18200, 0x8E00))
+
+
+@scenario(versions=("2.9.3",))
+def a_piece_that_grows_moves_to_an_empty_place(d):
+    free_list(d, *CUTS, ("end", 0x48, 0x1F000, 0x1000), ("second place empty", 0x48, 0x21000, 0x1F000),
+              ("joined to what is before", 0x49, 0x1F000, 0x1000), ("end", 0x48, 0x5040, 0xAFC0),
+              ("joined to what is after", 0x49, 0x40000, 0x1000))
+
+
 @scenario()
 def pan_ramps_to_new_goals(d):
     """In the time between the goals, up, down, and half a circle either way."""

@@ -44,5 +44,7 @@ void oscillators_reset(void);
 void oscillators_tick(void);
 void oscillator_set_up(struct block_sound *b, const struct oscillator_grain *g);
 void oscillators_stop(struct block_sound *b);
+/* A record's volume has changed, on which ranges depend. */
+void oscillators_record_changed(struct block_sound *b);
 
 #endif

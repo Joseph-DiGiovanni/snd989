@@ -5,7 +5,22 @@
 
 #include "error.h"
 
+static const struct snd_callbacks *callbacks;
 static struct snd_extension *extensions;
+
+void snd_set_callbacks(const struct snd_callbacks *table) { callbacks = table; }
+
+void callback_bank(s32 bank, bool loaded)
+{
+    if (callbacks && callbacks->bank)
+        callbacks->bank(bank, loaded);
+}
+
+void callback_channel_volume(s32 channel, s32 volume)
+{
+    if (callbacks && callbacks->channel_volume)
+        callbacks->channel_volume(channel, volume);
+}
 
 struct snd_extension *snd_find_extension(s32 number)
 {

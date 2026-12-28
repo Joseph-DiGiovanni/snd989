@@ -903,6 +903,22 @@ def one_grain(d):
         d.ticks(5)
 
 
+@scenario(versions=("2.9.3",))
+def a_changed_record(d):
+    """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
+    d.start()
+    b = d.bank(bank(sound([lfo(0, 1, 3, 1024, 1 << 21), tone(), child(1), wait()], volume=100, pan=20), FOLLOWER))
+    h = play(d, b, 0, 0x300, 10)
+    play(d, b, 1)
+    d.ticks(3)
+    record = d.sim.words(b + 0x1C, 1)[0]
+    d.sim.write(record, bytes([50, 0, 90, 0]))
+    d.sim.call("snd989", 109, record)
+    d.ticks(40)
+    d.cmd(0x1B, h, 0x400, -1)
+    d.ticks(4)
+
+
 @scenario()
 def reverb_fades(d):
     """Command 0x10: by whole steps, by one, at once, back, one side, the other and both, on either core."""

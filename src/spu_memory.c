@@ -204,6 +204,16 @@ u32 spu_alloc_reverb(u32 size)
     return address;
 }
 
+u32 snd_spu_free_piece(s32 from, u32 *address)
+{
+    for (s32 i = from; i >= 0 && i < PIECES; i++)
+        if (pieces[i].size) {
+            *address = pieces[i].address;
+            return pieces[i].size;
+        }
+    return 0;
+}
+
 void snd_print_spu_memory(void)
 {
     for (const struct piece *p = pieces; p < pieces + PIECES; p++)

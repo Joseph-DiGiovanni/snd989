@@ -137,6 +137,10 @@ struct snd_extension {
     s32 reserved;
     s32 (*functions[])(s32, s32, s32, s32, s32);
 };
+struct snd_callbacks {
+    void (*bank)(s32 bank, s32 loaded);
+    void (*channel_volume)(s32 channel, s32 volume);
+};
 typedef void (*snd_error_handler)(s32 code, u32 a, u32 b, u32 c, u32 d);
 typedef void *(*snd_alloc_function)(s32 bytes, s32 kind, s32 *got);
 typedef void (*snd_free_function)(void *memory);
@@ -279,6 +283,10 @@ void snd_print_spu_memory(void);
 u32 snd_play_named(s32 bank, const char *bank_name, const char *name, s32 volume, s32 pan, s32 modifier,
                    s32 bend);                                                                       /* 105 */
 s32 snd_find_sound_data(s32 bank, const char *bank_name, s32 index, const char *name, void *to);
+void snd_set_callbacks(const struct snd_callbacks *callbacks);
+u32 snd_spu_free_piece(s32 from, u32 *address);
+void snd_record_changed(const void *record);
+void snd_announce_banks(void);                                                                      /* 110 */
 s32 snd_load_bank_main(u32 address);
 s32 snd_load_bank_iop(u32 address);                                                                 /* 113 */
 

@@ -3,6 +3,7 @@
  * From volumes and pans to what the chip gets. */
 #include "volume.h"
 
+#include "callbacks.h"
 #include "error.h"
 #include "iop.h"
 #include "snd989.h"
@@ -107,6 +108,7 @@ void snd_set_channel_volume(s32 channel, s32 volume)
     }
     if (channel >= 0 && channel < CHANNELS)
         channel_volumes[channel] = volume;
+    callback_channel_volume(channel, volume);
     if (channel == MASTER_CHANNEL) {
         /* The first core's sound goes through the second's, whose volume so is that of all. */
         u16 master = volume * PAN_UNIT / SND_VOLUME_FULL;

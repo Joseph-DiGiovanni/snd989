@@ -221,3 +221,10 @@ void oscillator_set_up(struct block_sound *b, const struct oscillator_grain *g)
     if (run(o))
         evaluate(o);
 }
+
+void oscillators_record_changed(struct block_sound *b)
+{
+    for (int i = 0; i < OSCILLATORS; i++)
+        if (b->oscillators[i].target == TARGET_VOLUME)
+            set_range(&b->oscillators[i]);
+}

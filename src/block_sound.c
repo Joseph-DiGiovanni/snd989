@@ -492,3 +492,26 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
     tick_release();
     return result;
 }
+
+void snd_record_changed(const void *changed)
+{
+    const struct block_record *record = changed;
+    struct sound_walk walk;
+    struct sound *s;
+
+    tick_hold();
+    sound_walk_start(&walk);
+    while ((s = sound_walk_next(&walk))) {
+        struct block_sound *b = block_of(s);
+        if (s->type != SOUND_BLOCK || s->record != record || s->leader)
+            continue;
+        b->base_volume = s->ramp_base = record->volume;
+        oscillators_record_changed(b);
+        compute_level(b);
+        pass_on_volume(b, SND_PAN_KEEP);
+        write_level(b);
+        block_refresh_pitch(b);
+    }
+    sound_walk_end(&walk);
+    tick_release();
+}

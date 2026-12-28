@@ -4,6 +4,7 @@
 #include "bank.h"
 
 #include "block_sound.h"
+#include "callbacks.h"
 #include "error.h"
 #include "iop.h"
 #include "load.h"
@@ -326,6 +327,7 @@ static void unload_bank(struct bank *bank)
     bool is_block = is_block_bank(bank);
     u32 spu_size = is_block ? b->spu_size : m->spu_size;
 
+    callback_bank((s32)bank, false);
     if (bank->flags & BANK_HAS_MUSIC && *music_of_bank(bank))
         unload_music(*music_of_bank(bank));
     snd_stop_bank_sounds((s32)bank, true);
@@ -384,6 +386,12 @@ void banks_unload_all(void)
         unload_bank(&first_block_bank->head);
     while (first_music)
         unload_music(first_music);
+}
+
+void snd_announce_banks(void)
+{
+    for (struct block_bank *b = first_block_bank; b; b = b->next)
+        callback_bank((s32)b, true);
 }
 
 /* Programs */

@@ -116,10 +116,10 @@ exports:
         .word   snd_print_spu_memory
         .word   snd_play_named                  /* 105 */
         .word   snd_find_sound_data
-        .word   nothing
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_set_callbacks
+        .word   snd_spu_free_piece
+        .word   snd_record_changed
+        .word   snd_announce_banks              /* 110 */
         .word   snd_load_bank_main
         .word   nothing
         .word   snd_load_bank_iop

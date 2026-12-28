@@ -743,6 +743,24 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
+@scenario(versions=("2.9.3",), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+def volume_hook(d):
+    """The game's function for volume channels: called with the limited value, before the writes, not for the refused
+    channel."""
+    d.start()
+    table = d.sim.alloc(8)
+    d.sim.write(table, [0, d.sim.callback(7)])
+    d.sim.call("snd989", 107, table)
+    for channel, volume in ((0, 0x500), (3, -4), (7, 5), (8, 0x123), (16, 0x80)):
+        d.cmd(0x09, channel, volume)
+    d.check("calls", [(r.a0, r.a1) for r in d.sim.trace("callback")],
+            [(0, 0x400), (3, 0), (8, 0x123), (16, 0x80)])       # which leaves out what is no change
+    order = [r.kind if r.kind == "callback" else r.value for r in d.sim.trace("callback", "set_param")][-6:]
+    pair = [0x123 * 16383 // 1024] * 2
+    d.check("before the writes", order,
+            ["callback"] * 3 + pair + ["callback"])
+
+
 @scenario()
 def volume_product(d):
     """Tone, sound and channel volumes: one product with a fraction dropped at every step, then squared."""
