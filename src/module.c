@@ -61,6 +61,8 @@ static void read_argument(const char *text)
         module_options.stream_priority = argument_value(text);
     else if (ARGUMENT_IS(text, "do_rpc"))
         module_options.serve_commands = argument_value(text);
+    else if (ARGUMENT_IS(text, "limit_2meg"))
+        module_options.look_like_2_mb = true;
     else
         report_error_with(ERR_ARGUMENT, (u32)text, 0, 0, 0);
 }

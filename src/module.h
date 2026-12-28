@@ -8,6 +8,7 @@
 struct module_options {
     s32 tick_priority, command_priority, stream_priority;
     s32 serve_commands;
+    bool look_like_2_mb;
 };
 extern struct module_options module_options;
 
