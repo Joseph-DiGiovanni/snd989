@@ -59,9 +59,10 @@ can not really happen. In bytes:
 | tick | 4096 | 2704 | 1392 | a sound has ended; then grains, see below |
 | commands | 4096 | 3296 | 800 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3048 | 1048 | the load of a bank over another; then grains |
-| transfers | 2048 | 432 | 1616 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 616 | 1432 | the header of a file whose voices are taken from others |
-| disc results | 2048 | 576 | 1472 | the same |
+| transfers | 512 | 104 | 408 | the start of a transfer |
+| transfer results | 1536 | 416 | 1120 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 184 | 1864 | the start of a read |
+| disc results | 2048 | 592 | 1456 | the header of a file whose voices are taken from others |
 
 With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3024 bytes. The rest is the same.
 

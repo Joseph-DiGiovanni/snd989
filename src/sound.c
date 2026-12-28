@@ -38,8 +38,10 @@ void sound_pool_set(enum sound_type type, void *sounds, u32 count, size_t size)
     pools[type].sounds = sounds;
     pools[type].count = count;
     pools[type].size = size;
-    for (u32 i = 0; i < count; i++)
+    for (u32 i = 0; i < count; i++) {
+        place(type, i)->type = type;
         place(type, i)->handle = (u32)type << HANDLE_TYPE_SHIFT | i << HANDLE_PLACE_SHIFT | 1;
+    }
 }
 
 void sound_new_handle(struct sound *s)
@@ -47,19 +49,31 @@ void sound_new_handle(struct sound *s)
     s->handle = SND_HANDLE_PLAYING | (s->handle & 0xFFFF0000) | ((s->handle + 1) & 0xFFFF);
 }
 
+struct sound *sound_find_place(enum sound_type type)
+{
+    for (u32 i = 0; i < pools[type].count; i++)
+        if (!sound_plays(place(type, i)))
+            return place(type, i);
+    return NULL;
+}
+
+void sound_clear(struct sound *s)
+{
+    u32 handle = s->handle;
+    u8 type = s->type;
+
+    memset(s, 0, sizeof *s);
+    s->handle = handle;
+    s->type = type;
+}
+
 struct sound *sound_take_place(enum sound_type type)
 {
-    for (u32 i = 0; i < pools[type].count; i++) {
-        struct sound *s = place(type, i);
-        if (!sound_plays(s) && !s->place_kept) {
-            u32 handle = s->handle;
-            memset(s, 0, sizeof *s);
-            s->handle = handle;
-            s->type = type;
-            return s;
-        }
-    }
-    return NULL;
+    struct sound *s = sound_find_place(type);
+
+    if (s)
+        sound_clear(s);
+    return s;
 }
 
 /* The types that a command has a use for. Handles of others, and one that is none, are looked at only by

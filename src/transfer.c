@@ -9,28 +9,42 @@
 
 static volatile bool channel_taken[TRANSFER_CHANNELS];
 static int channel_free;                        /* a semaphore: one has been given back since the last wait */
-static int queue_thread;                        /* 0 while there is no streaming */
+static int arrived;                             /* and one for the transfer that a load waits for */
+
+/* Streams have one thread that starts transfers, and a less urgent one for what follows from the end of each.
+ * Both wait for a semaphore, so that wakeups do not add up. The second one can be kept waiting by the first for
+ * as long as pieces wait: then they go to the chip one at a time, on one channel and the other in turn, and
+ * no reads are asked for. The original does so. */
+/* Both need less than one of the other threads, and banks are read in pieces that go by what memory is left. */
+enum { SEND_STACK_SIZE = 512, SENT_STACK_SIZE = STACK_SIZE - SEND_STACK_SIZE };
+static int start_thread, done_thread;
+static int start_semaphore, done_semaphore;     /* 0 while there is no streaming */
 static struct transfer *volatile queue;         /* waiting for a channel, first to last */
-static struct transfer *volatile finished;      /* `done` is to be called, last to first */
-static struct transfer *volatile under_way[TRANSFER_CHANNELS];
-static volatile bool works;                     /* the thread is not asleep */
+static struct transfer *volatile under_way[TRANSFER_CHANNELS];  /* up to the end of what follows */
+static volatile bool is_over[TRANSFER_CHANNELS];                /* the chip has all of it */
+static volatile bool is_lent[TRANSFER_CHANNELS];                /* somebody took the channel for longer */
+static volatile bool start_works, done_works;   /* the threads are not asleep */
 
 void transfers_reset(void)
 {
-    if (!channel_free)
+    if (!channel_free) {
         channel_free = sema_make(0);
+        arrived = sema_make(0);
+    }
     for (int i = 0; i < TRANSFER_CHANNELS; i++)
         channel_taken[i] = false;
 }
 
-s32 snd_take_transfer_channel(void)
+static int take_channel(bool for_long)
 {
     int channel = 0, state = interrupts_off();
 
     while (channel < TRANSFER_CHANNELS && channel_taken[channel])
         channel++;
-    if (channel < TRANSFER_CHANNELS)
+    if (channel < TRANSFER_CHANNELS) {
         channel_taken[channel] = true;
+        is_lent[channel] = for_long;
+    }
     interrupts_back(state);
     if (channel == TRANSFER_CHANNELS)
         return NO_TRANSFER_CHANNEL;
@@ -38,20 +52,31 @@ s32 snd_take_transfer_channel(void)
     return channel;
 }
 
+s32 snd_take_transfer_channel(void) { return take_channel(true); }
+
+static void wake(int semaphore)
+{
+    if (semaphore)
+        SignalSema(semaphore);
+}
+
 void snd_give_transfer_channel(s32 channel)
 {
     channel_taken[channel] = false;
     SignalSema(channel_free);
     if (queue)
-        WakeupThread(queue_thread);
+        wake(start_semaphore);
 }
 
+/* It does not sleep, and less urgent threads have to wait, too, as in the original. The transfer that has the
+ * channel ends by itself; only for those who took both for longer is there no end to be sure of. */
 int transfer_take_channel_and_wait(void)
 {
     int channel;
 
-    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
-        WaitSema(channel_free);
+    while ((channel = take_channel(true)) == NO_TRANSFER_CHANNEL)
+        if (is_lent[0] && is_lent[1])
+            WaitSema(channel_free);
     return channel;
 }
 
@@ -61,50 +86,30 @@ void transfers_wait_until_free(void)
         WaitSema(channel_free);
 }
 
-/* A thread that waits for an interrupt. Other wakeups may come before it and are of no harm. */
-struct arrival {
-    int thread;
-    volatile bool arrived;
-};
-
-static void arrival_interrupt(void *arg)
-{
-    struct arrival *a = arg;
-
-    a->arrived = true;
-    iWakeupThread(a->thread);
-}
-
-static void wait_for_arrival(const struct arrival *a)
-{
-    while (!a->arrived)
-        SleepThread();
-}
-
 static int transfer_arrived(int channel, void *arg)
 {
+    (void)arg;
     channel_taken[channel] = false;
     iSignalSema(channel_free);
-    arrival_interrupt(arg);
-    if (queue)
-        iWakeupThread(queue_thread);
+    iSignalSema(arrived);
     return 0;
 }
 
 bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 {
-    struct arrival arrival = {.thread = GetThreadId()};
     int channel;
 
-    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
+    while ((channel = take_channel(false)) == NO_TRANSFER_CHANNEL)
         DelayThread(SLOW_POLL);
-    sceSdSetTransIntrHandler(channel, transfer_arrived, &arrival);
+    while (PollSema(arrived) == 0)
+        ;
+    sceSdSetTransIntrHandler(channel, transfer_arrived, NULL);
     if (sceSdVoiceTrans(channel, SD_TRANS_WRITE, from, spu_address, size) < (int)size) {
         sceSdSetTransIntrHandler(channel, NULL, NULL);
         snd_give_transfer_channel(channel);
         return false;
     }
-    wait_for_arrival(&arrival);
+    WaitSema(arrived);
     return true;
 }
 
@@ -112,117 +117,194 @@ bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 
 static int transfer_interrupt(int channel, void *arg)
 {
-    struct transfer *t = under_way[channel];
-
     (void)arg;
-    if (t) {
-        under_way[channel] = NULL;
-        t->next = finished;
-        finished = t;
-        channel_taken[channel] = false;
-        iSignalSema(channel_free);
-        iWakeupThread(queue_thread);
-    }
+    channel_taken[channel] = false;
+    is_over[channel] = true;
+    iSignalSema(channel_free);
+    iSignalSema(done_semaphore);
     return 0;
 }
 
-static void start_waiting(void)
+/* Only a channel that nobody has and whose last piece has been followed up gets one. */
+static void start_piece(int channel)
 {
-    int channel;
+    struct transfer *t;
+    int state;
 
-    while (queue && (channel = snd_take_transfer_channel()) != NO_TRANSFER_CHANNEL) {
-        int state = interrupts_off();
-        struct transfer *t = queue;
+    if (channel_taken[channel] || under_way[channel])
+        return;
+    state = interrupts_off();
+    if (!channel_taken[channel])
+        while (queue && queue->unwanted)
+            queue = queue->next;
+    t = queue;
+    if (t && !channel_taken[channel]) {
         queue = t->next;
+        channel_taken[channel] = true;
+        is_lent[channel] = is_over[channel] = false;
         under_way[channel] = t;
-        interrupts_back(state);
-        sceSdSetTransIntrHandler(channel, transfer_interrupt, NULL);
-        sceSdVoiceTrans(channel, SD_TRANS_WRITE, t->from, t->spu_address, t->size);
     }
-}
-
-static void finish_done(void)
-{
-    struct transfer *last_first, *in_order = NULL;
-    int state = interrupts_off();
-
-    last_first = finished;
-    finished = NULL;
     interrupts_back(state);
-    while (last_first) {
-        struct transfer *t = last_first;
-        last_first = t->next;
-        t->next = in_order;
-        in_order = t;
-    }
-    while (in_order) {
-        struct transfer *t = in_order;
-        in_order = t->next;
-        /* No tick may end the stream and give its buffers away in between. */
-        tick_hold();
-        t->done(t);
-        tick_release();
-    }
+    if (!under_way[channel])
+        return;
+    sceSdSetTransIntrHandler(channel, transfer_interrupt, NULL);
+    sceSdVoiceTrans(channel, SD_TRANS_WRITE, t->from, t->spu_address, t->size);
 }
 
-static void transfer_thread(void *arg)
+static void sleep_start_thread(void)
 {
+    start_works = false;
+    WaitSema(start_semaphore);
+    start_works = true;
+}
+
+/* While a piece waits for a channel whose last one has not been followed up, and the other channel is at a
+ * transfer, this thread waits for the end of that without a sleep. If somebody has that channel for longer, it
+ * must not: the original then stops all streams. */
+static void send_loop(void *arg)
+{
+    bool has_slept = false;
+
     (void)arg;
     for (;;) {
-        SleepThread();
-        works = true;
-        finish_done();
-        start_waiting();
-        works = false;
+        if (!has_slept && (!queue || (channel_taken[0] && channel_taken[1])))
+            sleep_start_thread();
+        has_slept = false;
+        if (under_way[0] && under_way[1] && !channel_taken[0] && !channel_taken[1])
+            sleep_start_thread();
+        start_piece(0);
+        if (channel_taken[1] || under_way[1]) {
+            int busy = channel_taken[1];
+            if (!channel_taken[busy] || channel_taken[busy ^ 1] || !queue)
+                continue;
+            if (is_lent[busy])
+                sleep_start_thread();
+            else
+                while (channel_taken[busy] && !channel_taken[busy ^ 1] && queue)
+                    ;                   /* a bank can take the other channel, and then there is time to sleep */
+        } else if (queue) {
+            start_piece(1);
+        } else {
+            sleep_start_thread();
+            has_slept = true;
+        }
     }
+}
+
+static bool follow_up(int channel)
+{
+    struct transfer *t = under_way[channel];
+
+    if (!t || !is_over[channel])
+        return false;
+    /* No tick may end the stream and give its buffers away in between. */
+    tick_hold();
+    t->done(t);
+    tick_release();
+    under_way[channel] = NULL;
+    SignalSema(start_semaphore);
+    return true;
+}
+
+static void sent_loop(void *arg)
+{
+    bool any;
+
+    (void)arg;
+    for (;;) {
+        done_works = false;
+        WaitSema(done_semaphore);
+        done_works = true;
+        do {
+            any = follow_up(0);
+            any |= follow_up(1);
+        } while (any);
+        if (queue)
+            SignalSema(start_semaphore);
+    }
+}
+
+static void end_threads(void)
+{
+    if (start_thread > 0)
+        thread_end(start_thread);
+    if (done_thread > 0)
+        thread_end(done_thread);
+    DeleteSema(start_semaphore);
+    DeleteSema(done_semaphore);
+    start_semaphore = done_semaphore = 0;
 }
 
 bool transfer_thread_start(int priority)
 {
-    queue = finished = NULL;
-    works = false;
-    queue_thread = thread_start(transfer_thread, priority, STACK_SIZE);
-    return queue_thread > 0;
+    queue = NULL;
+    start_works = done_works = false;
+    start_semaphore = sema_make(0);
+    done_semaphore = sema_make(0);
+    start_thread = thread_start(send_loop, priority, SEND_STACK_SIZE);
+    done_thread = thread_start(sent_loop, priority + 1, SENT_STACK_SIZE);
+    if (start_thread > 0 && done_thread > 0)
+        return true;
+    end_threads();
+    return false;
 }
 
 void transfer_thread_end(void)
 {
-    /* It must not be ended while it holds the tick or the chip still reads. */
-    while (works || queue || finished || under_way[0] || under_way[1])
+    /* They must not be ended while one holds the tick or the chip still reads. */
+    while (start_works || done_works || queue || under_way[0] || under_way[1])
         wait_a_little();
-    thread_end(queue_thread);
+    end_threads();
     for (int channel = 0; channel < TRANSFER_CHANNELS; channel++)
         if (!channel_taken[channel])
             sceSdSetTransIntrHandler(channel, NULL, NULL);
 }
 
-void transfer_queue(struct transfer *t)
+static bool is_under_way(const struct transfer *t)
 {
-    struct transfer **end;
-    int state = interrupts_off();
-
-    t->next = NULL;
-    end = (struct transfer **)&queue;
-    while (*end)
-        end = &(*end)->next;
-    *end = t;
-    interrupts_back(state);
-    WakeupThread(queue_thread);
+    return under_way[0] == t || under_way[1] == t;
 }
 
+/* One that waits already keeps its place, but the original forgets all that has come behind it. */
+void transfer_queue(struct transfer *t)
+{
+    int state = interrupts_off();
+    struct transfer **place = (struct transfer **)&queue;
+
+    if (!is_under_way(t)) {
+        while (*place && *place != t)
+            place = &(*place)->next;
+        *place = t;
+        t->next = NULL;
+        t->unwanted = false;
+    }
+    interrupts_back(state);
+    SignalSema(start_semaphore);
+}
+
+/* It stays in the queue, and counts as waiting, until a channel is free for it or its stream has gone: the
+ * original looks only then whether a piece is still wanted. */
 bool transfer_cancel(struct transfer *t)
 {
     int state = interrupts_off();
+    bool waits = !is_under_way(t);
+
+    if (waits)
+        t->unwanted = true;
+    interrupts_back(state);
+    return waits;
+}
+
+void transfer_forget(struct transfer *t)
+{
+    int state = interrupts_off();
     struct transfer **link = (struct transfer **)&queue;
-    bool found;
 
     while (*link && *link != t)
         link = &(*link)->next;
-    found = *link;
-    if (found)
+    if (*link)
         *link = t->next;
     interrupts_back(state);
-    return found;
 }
 
 /* To the main processor. The kernel copies the list, but reads the data when their turn comes. */
@@ -238,9 +320,10 @@ bool send_to_main(const void *from, void *to, int size)
     interrupts_back(state);
     if (!queued)
         return false;
-    do {
+    /* A short one is over by now, and then no other thread comes in between. Other wakeups may come before that
+     * of the transfer. */
+    while (sceSifDmaStat(queued) >= 0)
         SleepThread();
-    } while (sceSifDmaStat(queued) >= 0);       /* other wakeups may come before that of the transfer */
     return true;
 }
 

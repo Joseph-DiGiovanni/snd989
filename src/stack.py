@@ -16,7 +16,7 @@ CLASS_SLOTS = 11
 POINTERS = {
     ("ramp", "$4"): ["ramp_volume", "ramp_note", "ramp_bend"],
     ("disc", "24"): ["header_read", "piece_read", "start_read"],
-    ("transfer", "20"): ["piece_sent"],
+    ("transfer", "24"): ["piece_sent"],
     ("load", "0"): ["source_read_disc", "source_read_file", "source_read_iop", "source_read_main"],
 }
 # Functions of the game, of which nothing is known
@@ -26,7 +26,8 @@ OUTSIDE = {"callbacks", "error", "memory"}
 LIMITS = {"block_sound:run_grain": 8, "commands:run_batch": 5, "block_sound:pass_on_volume": 1}
 # A thread's functions down to the first that this can not follow, and the size of its stack
 THREADS = [("tick", ["tick_thread"], 4096), ("commands", ["command_thread", "serve", "serve_command"], 4096),
-           ("bank loads", ["load_thread", "serve", "serve_load"], 4096), ("transfers", ["transfer_thread"], 2048),
+           ("bank loads", ["load_thread", "serve", "serve_load"], 4096), ("transfers", ["send_loop"], 512),
+           ("transfer results", ["sent_loop"], 1536),
            ("disc reads", ["start_loop"], 2048), ("disc results", ["done_loop"], 2048)]
 
 

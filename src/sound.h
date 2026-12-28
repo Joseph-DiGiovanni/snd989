@@ -25,7 +25,6 @@ struct sound {
     bool paused, stopping;
     bool was_behind;                    /* another one of its family, and fades away without it */
     bool ends_pass;                     /* no sound has its turn after it in this tick */
-    volatile bool place_kept;           /* it has ended, but its place is still in use */
     s16 volume;                         /* 0 to 127 */
     s16 pan;
     s16 modifier;                       /* added to the note, 1/128 of a semitone */
@@ -56,7 +55,11 @@ void sound_pool_set(enum sound_type type, void *sounds, u32 count, size_t size);
 /* The sound of a handle, NULL when it does not play any more. */
 struct sound *sound_find(u32 handle);
 static inline bool sound_plays(const struct sound *s) { return s->handle & SND_HANDLE_PLAYING; }
-/* The first place of a pool without a playing sound, cleared but for its number, or NULL. */
+/* The first place of a pool without a playing sound, or NULL. */
+struct sound *sound_find_place(enum sound_type type);
+/* Clears it but for its number. */
+void sound_clear(struct sound *s);
+/* Both */
 struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);

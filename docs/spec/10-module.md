@@ -1231,3 +1231,7 @@ New are:
 |---|---|---|
 | `70` | ring: there is one already | 80 |
 | `73` | a semaphore for loading could not be made at startup; the driver then hangs *(read, not run)*. A replacement gives up the startup with -1 | this |
+| `7A` | multichannel file without voices, with the number of channels. Only a replacement reports it, where the original hangs | 70 |
+
+Error `35` has the voice's address as a second value, and `49` the voice as its first
+([streams](70-streams.md)).

@@ -14,16 +14,19 @@ struct disc_request {
     struct disc_request *next;
     u32 place;                  /* sector, or address */
     u32 bytes;                  /* from the disc, whole sectors that hold them */
-    void *to;
+    void *to;                   /* NULL for what stays where it is in memory, and only has its turn */
     u8 medium;
     bool ignore_errors;
+    bool is_empty;              /* waits like others, and is dropped when it has its turn */
     void *context;
     /* Called in a thread of the disc's when it is over; `error` is 0 when all went well. */
     void (*done)(struct disc_request *, s32 error);
 };
 void disc_queue(struct disc_request *r);
-/* Before all others: for what lies where the disc has just been read. */
-void disc_queue_first(struct disc_request *r);
+/* One that has nothing to read. Another call of disc_queue makes a real one of it, which keeps its place. */
+void disc_queue_empty(struct disc_request *r);
+/* Before all others, for a `done`: starts as soon as that returns, with the tick still held if `with_tick`. */
+void disc_go_on(struct disc_request *r, bool with_tick);
 /* Takes a request back. False when it is not waiting any more. */
 bool disc_cancel(struct disc_request *r);
 

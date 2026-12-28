@@ -17,7 +17,9 @@ enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
 /* Errors besides those of the disc library */
 enum { READ_ERROR = -1, READ_BUSY = 0x13, READ_NO_SECTORS = 0x22 };
 
-enum user { NOBODY, STREAM, DATA };
+/* Who has the drive. BOOKED is before a read begins, and for a request of a stream that needs nothing more of the
+ * drive. */
+enum user { NOBODY, STREAM, BOOKED, DATA };
 
 static bool running;                    /* there is streaming */
 static int start_thread, done_thread, idle_semaphore;
@@ -27,6 +29,8 @@ static u32 piece_sectors;
 
 static struct disc_request *volatile queue;
 static struct disc_request *stream_read;        /* the one under way */
+static struct disc_request *follower;           /* the one to start right after it */
+static bool follows_with_tick;
 static volatile u8 user;                        /* of the read under way */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
 static volatile bool read_over;
@@ -49,7 +53,7 @@ static u8 *data_buffer;
 
 static void disc_interrupt(int reason)
 {
-    if (user == NOBODY || read_over)
+    if ((user != STREAM && user != DATA) || read_over)
         return;
     over_reason = reason;
     read_over = true;
@@ -62,6 +66,7 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
     s32 error;
 
     sceCdSync(CD_SYNC_WAIT_COMMAND);
+    user = BOOKED;
     read_over = false;
     watched_ticks = 0;
     user = who;
@@ -75,7 +80,7 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
 
 void disc_watch(void)
 {
-    if (user == NOBODY || ++watched_ticks <= WATCH_TICKS)
+    if ((user != STREAM && user != DATA) || ++watched_ticks <= WATCH_TICKS)
         return;
     MESSAGE("989snd: the disc does not finish a read for %s, breaking it off\n",
             user == STREAM ? "a stream" : "data");
@@ -89,29 +94,31 @@ static void wake(int thread) { WakeupThread(thread); }
 
 static u32 sectors_of(const struct disc_request *r) { return (r->bytes + SECTOR_BYTES - 1) / SECTOR_BYTES; }
 
-void disc_queue_first(struct disc_request *r)
+void disc_go_on(struct disc_request *r, bool with_tick)
 {
-    int state = interrupts_off();
-
-    r->next = queue;
-    queue = r;
-    interrupts_back(state);
-    wake(start_thread);
+    follower = r;
+    follows_with_tick = with_tick;
 }
 
-void disc_queue(struct disc_request *r)
+static void put_last(struct disc_request *r, bool is_empty)
 {
     struct disc_request **end;
     int state = interrupts_off();
 
-    r->next = NULL;
-    end = (struct disc_request **)&queue;
-    while (*end)
-        end = &(*end)->next;
-    *end = r;
+    if (!r->is_empty) {
+        r->next = NULL;
+        end = (struct disc_request **)&queue;
+        while (*end)
+            end = &(*end)->next;
+        *end = r;
+    }
+    r->is_empty = is_empty;
     interrupts_back(state);
     wake(start_thread);
 }
+
+void disc_queue(struct disc_request *r) { put_last(r, false); }
+void disc_queue_empty(struct disc_request *r) { put_last(r, true); }
 
 bool disc_cancel(struct disc_request *r)
 {
@@ -124,6 +131,7 @@ bool disc_cancel(struct disc_request *r)
     found = *link;
     if (found)
         *link = r->next;
+    r->is_empty = false;
     interrupts_back(state);
     return found;
 }
@@ -134,34 +142,29 @@ static struct disc_request *take_request(void)
     int state = interrupts_off();
     struct disc_request *r = user == NOBODY ? queue : NULL;
 
-    if (r)
-        queue = r->next;
+    while (r && r->is_empty) {
+        r->is_empty = false;
+        r = r->next;
+    }
+    if (user == NOBODY)
+        queue = r ? r->next : NULL;
     interrupts_back(state);
     return r;
 }
 
-/* No tick may end the stream and give its buffers away in between. */
-static void request_done(struct disc_request *r, s32 error)
+static bool copy_from_memory(const struct disc_request *r)
 {
-    tick_hold();
-    r->done(r, error);
-    tick_release();
-}
-
-static void read_memory(struct disc_request *r)
-{
-    s32 error = 0;
+    struct sif_receive state;
 
     if (r->medium == MEDIUM_IOP) {
-        memcpy(r->to, (const void *)r->place, r->bytes);
-    } else {
-        struct sif_receive state;
-        if (sceSifGetOtherData(&state, (const void *)r->place, r->to, r->bytes, 0) < 0) {
-            report_error(ERR_STREAM_NOT_FETCHED);
-            error = READ_ERROR;
-        }
+        if (r->to)
+            memcpy(r->to, (const void *)r->place, r->bytes);
+        return true;
     }
-    request_done(r, error);
+    if (sceSifGetOtherData(&state, (const void *)r->place, r->to, r->bytes, 0) >= 0)
+        return true;
+    report_error(ERR_STREAM_NOT_FETCHED);
+    return false;
 }
 
 static void start_stream_read(struct disc_request *r)
@@ -169,11 +172,41 @@ static void start_stream_read(struct disc_request *r)
     s32 error;
 
     stream_read = r;
-    error = start_read(STREAM, r->place, sectors_of(r), r->to);
-    if (error) {
+    if (r->medium == MEDIUM_DISC) {
+        error = start_read(STREAM, r->place, sectors_of(r), r->to);
+        if (!error)
+            return;
         report_error_with(ERR_STREAM_READ_NOT_STARTED, error, r->place, sectors_of(r), (u32)r->to);
-        request_done(r, error);
+        user = BOOKED;
+    } else {
+        user = BOOKED;
+        error = copy_from_memory(r) ? 0 : READ_ERROR;
     }
+    /* What follows is left to the other thread, too. */
+    over_reason = error;
+    read_over = true;
+    wake(done_thread);
+}
+
+/* No tick may end the stream and give its buffers away in between. */
+static void request_done(struct disc_request *r, s32 error)
+{
+    struct disc_request *next;
+    bool with_tick;
+
+    tick_hold();
+    follower = NULL;
+    r->done(r, error);
+    next = follower;
+    with_tick = next && follows_with_tick;
+    if (!next)
+        user = NOBODY;
+    if (!with_tick)
+        tick_release();
+    if (next)
+        start_stream_read(next);
+    if (with_tick)
+        tick_release();
 }
 
 static void finish_stream_read(s32 error)
@@ -184,7 +217,6 @@ static void finish_stream_read(s32 error)
         report_error_with(ERR_STREAM_READ, error, r->place, sectors_of(r), (u32)r->to);
     else
         error = 0;
-    user = NOBODY;
     request_done(r, error);
 }
 
@@ -208,6 +240,10 @@ static void start_data_read(void)
     u32 count = data.to_main ? piece_sectors : min_u32(data.left, piece_sectors);
 
     data.count = min_u32(data.left, piece_sectors);
+    if (!data.left) {
+        finish_data(0);
+        return;
+    }
     error = start_read(DATA, data.sector, count, to);
     if (error) {
         report_error_with(ERR_DATA_NOT_STARTED, error, data.sector, count, (u32)to);
@@ -263,13 +299,8 @@ static void start_loop(void *arg)
         start_works = true;
         if (data.active && data.break_off && user != DATA)
             finish_data(data.error);
-        while ((r = take_request())) {
-            if (r->medium != MEDIUM_DISC) {
-                read_memory(r);
-                continue;
-            }
+        while ((r = take_request()))
             start_stream_read(r);
-        }
         if (data.active && user == NOBODY)
             start_data_read();
         start_works = false;
@@ -286,12 +317,16 @@ static void done_loop(void *arg)
         while (!read_over)
             SleepThread();
         done_works = true;
-        error = over_reason == CD_READ_DONE ? sceCdGetError() : READ_ERROR;
         read_over = false;
-        if (user == STREAM)
-            finish_stream_read(error);
-        else if (user == DATA)
-            finish_data_read(error);
+        if (user == BOOKED) {
+            request_done(stream_read, over_reason);
+        } else {
+            error = over_reason == CD_READ_DONE ? sceCdGetError() : READ_ERROR;
+            if (user == STREAM)
+                finish_stream_read(error);
+            else if (user == DATA)
+                finish_data_read(error);
+        }
         done_works = false;
         tell_if_idle();
         wake(start_thread);
