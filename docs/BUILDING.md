@@ -59,7 +59,7 @@ A run takes a few seconds. `--only voices` runs one file of scenarios, `--only '
 of a pattern, `--all` shows every difference, and `--exact` also compares the order of writes within a tick.
 The simulator needs a C compiler for Linux; it builds itself when it is first used.
 
-Four more programs look where the scenarios do not. Run them after a change to the driver, too:
+Five more programs look where the scenarios do not. Run them after a change to the driver, too:
 
 - `tests/conformance/fuzz.py --seeds 1-1000` sends random commands, banks, music and streams to both drivers.
   `--shrink 60` cuts a plan that differs down to the commands it needs, and `--plan` runs it again. A plan it
@@ -71,5 +71,6 @@ Four more programs look where the scenarios do not. Run them after a change to t
 - `tests/conformance/cost.py --reference ORIGINAL.IRX --module build/989snd.irx` counts the instructions that the
   two drivers run for a command. A game can see whether an answer comes in the same frame, so a driver that is much
   faster than the original is not the same.
+- `tests/conformance/coverage.py` shows the lines of `src/` that no scenario reaches.
 
 `--help` tells how to use each of them.
