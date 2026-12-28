@@ -37,9 +37,8 @@ static s32 step_of_time(s32 way, s32 time)
 
 void snd_set_ducker(s32 number, const struct snd_ducker *d)
 {
-    if (number < 0 || number >= DUCKERS)
+    if (number < 0 || number >= DUCKERS || !tick_hold())
         return;
-    tick_hold();
     if (!d || d->trigger == NO_TRIGGER) {
         duckers[number].trigger = NO_TRIGGER;
     } else {

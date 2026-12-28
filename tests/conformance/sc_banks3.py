@@ -9,7 +9,7 @@ import tempfile
 import harness
 import makebank as mb
 from harness import scenario
-from sc_banks import effects, name, patched, play, sound_memory, state
+from sc_banks import effects, files, name, patched, play, sound_memory, state
 
 NEW = ("3.1.3",)
 FROM_13 = ("2.9.13", "3.1.3")
@@ -134,6 +134,58 @@ def grain_data(d):
         d.check("its voice", d.voice(0))
         d.cmd(0x15, h)
         d.ticks(2)
+
+
+# ---- music ----
+
+@scenario(versions=("3.1.3",))
+def music_banks(d):
+    """A bank with sequences loads if they are a single one or a group of format 2, and can be linked and unloaded, but
+    starts nothing."""
+    d.start()
+    catch_errors(d)
+    for title, data in (("single", song(single=True)), ("group", song())):
+        for source in "ee", "iop":
+            bank = d.bank(data, source)
+            d.check(f"{title} from {source}", bank != 0, True)
+            d.check("loops", d.cmd(0x1A, bank, 0), 1)
+            d.check("starts", (play(d, bank), d.cmd(0x5C, struct.pack("<i12xi24xI", bank, 0, 3))), (0, 0))
+            d.cmd(6, bank)
+            d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+    errors(d, "errors")
+    for source in "ee", "iop":
+        d.check("old group", (d.bank(song(1), source), d.cmd(0x52)), (0, 0x107))
+        errors(d, "refused", 0x79, 0x13)
+        d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+    d.check("below 0", d.bank(song(-1)), 0)
+    errors(d, "refused", 0x79, 0x13)
+    data = bytearray(song())
+    data[data.index(b"MMID"):data.index(b"MMID") + 4] = b"ABCD"
+    bank = d.bank(bytes(data))
+    d.check("neither kind", bank != 0, True)
+    errors(d, "not found", (0x5A, struct.unpack("<I", b"SONG")[0]))
+    d.cmd(6, bank)
+    d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+
+
+@scenario(versions=("3.1.3",), options=dict(root=tempfile.gettempdir()))
+def sequence_files(d):
+    """Commands 0x04 and 0x07 still work on sequences, which nothing can play. A group of format 1 is refused."""
+    d.start()
+    catch_errors(d)
+    part = mb.sequence(mb.track((0, mb.end())), "SONG", "MORE")
+    free = d.sim.call("sysmem", 8)
+    with files(good=mb.sequence_file(group([part], "MORE")), single=mb.sequence_file(part),
+               old=mb.sequence_file(group([part], "MORE", 1))) as folder:
+        for title in ("good", "single"):
+            sequence = d.load(4, 0, name(folder, title))
+            d.check(title, sequence != 0, True)
+            errors(d, "no bank for it", (0x5B, struct.unpack("<I", b"SONG")[0]))
+            d.cmd(7, sequence)
+            d.check("memory", d.sim.call("sysmem", 8) - free, 0)
+        d.check("old", (d.cmd(4, 0, name(folder, "old")), d.cmd(0x52)), (0, 0x107))
+        errors(d, "refused", 0x79)
+    d.check("memory", d.sim.call("sysmem", 8) - free, 0)
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.1.3"))

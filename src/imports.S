@@ -26,7 +26,7 @@
         .word   0, 0
         .endm
 
-        library "sysmem", 0x101
+        library "sysmem", 0x102
         function AllocSysMemory, 4
         function FreeSysMemory, 5
         function QueryMaxFreeMemSize, 7
@@ -69,7 +69,7 @@
         function printf, 4
         end_library
 
-        library "sysclib", 0x103
+        library "sysclib", 0x104
         function memcpy, 12
         function memmove, 13
         function memset, 14

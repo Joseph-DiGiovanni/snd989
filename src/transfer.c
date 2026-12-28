@@ -198,7 +198,7 @@ static bool follow_up(int channel)
     if (!t || !is_over[channel])
         return false;
     /* No tick may end the stream and give its buffers away in between. */
-    tick_hold();
+    tick_hold_inside();
     t->arrived(t);
     t->done(t);
     tick_release();

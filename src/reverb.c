@@ -74,8 +74,11 @@ static void set_depth(int core, s32 left, s32 right)
  * chip only looks at the unit of 128 KB. */
 static void clear_memory(int core, s32 type)
 {
-    int channel = transfer_take_channel_and_wait();
+    enum { CHANNEL_POLL = 1000000 / 30 };       /* microseconds */
+    int channel;
 
+    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
+        DelayThread(CHANNEL_POLL);
     sceSdClearEffectWorkArea(core, channel, type);
     channel_ticks[channel] = SETTLE_TICKS;
 }

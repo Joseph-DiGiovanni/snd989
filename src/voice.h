@@ -68,15 +68,15 @@ void voices_find_ended(void);
 void voices_send_key_offs(void);
 void voices_send_key_ons(void);
 
-/* For the time of a change, against the tick and other threads. The tick itself does not need it, but may
- * call what does. */
+/* For the time of a change, against the tick and other threads. The end of it also gives back the lock that a
+ * game can take, if it was this thread that did so. */
 void voices_lock(void);
 void voices_unlock(void);
-/* Whether the game has taken the lock that it can hold. Then nothing of the tick happens. */
+/* Whether another thread has the lock that a game can take. Then nothing of the tick happens. */
 bool voices_are_locked(void);
-/* For a function that is to change sounds, when it has found something to change. While another thread has the lock of
- * the game it waits, and gives true: what has been looked up has to be looked up again. So the calls of other modules
- * wait after command 0x43, and the game's own commands go on. */
+/* For a command that is to change sounds, when it has found something to change and holds the tick once. True
+ * when another thread had the lock of the game: the tick was let go meanwhile, so that what has been looked
+ * up has to be looked up again. */
 bool voices_wait_for_lock(void);
 /* Waits in the same way. False when the driver has been shut down meanwhile: then the function is to do nothing. */
 bool voices_get_ready(void);
@@ -84,8 +84,6 @@ bool voices_get_ready(void);
 bool voices_closing(void);
 /* For the shutdown: takes the lock, by waiting for it if another thread has it, and sends all home that wait. */
 void voices_close(void);
-/* Whether this thread has the lock. */
-bool voices_are_mine(void);
 
 /* What follows is for whoever has the lock, or runs in the tick. */
 

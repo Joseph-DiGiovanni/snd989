@@ -3,6 +3,9 @@
 
 As in sc_voices.py, values that docs/spec/20-voices.md gives by a rule are compared with that rule."""
 import random
+
+import harness
+import sc_library as library
 import sc_streams3 as streams
 import sc_voices as old
 from harness import scenario
@@ -265,6 +268,22 @@ def lock_of_another_thread(d):
     expect(d, "now", call(71, 0, 0), int(True))
 
 
+@scenario(versions=NEW)
+def lock_with_interrupts_off(d):
+    """The lock can be taken with interrupts off if it is free; error 0x7C comes all the same, with the second argument."""
+    d.start()
+    d.sim.call("snd989", 100, d.sim.callback(1, args=2))
+    lock, off = d.sim.function("snd989", library.LOCK), d.sim.function("intrman", 8)
+    code = [0x27BDFFE0, 0xAFBF0018, 0x3C020000 | off >> 16, 0x34420000 | off & 0xFFFF, 0x0040F809, 0,
+            0x3C020000 | lock >> 16, 0x34420000 | lock & 0xFFFF, 0x24040001, 0x24050123, 0x0040F809, 0,     # (1, 0x123)
+            0x8FBF0018, 0, 0x03E00008, 0x27BD0020]
+    d.sim.write(at := d.sim.alloc(64), code)
+    expect(d, "taken", d.sim.call_address(at), 1)
+    d.sim.call("intrman", 9)
+    expect(d, "error", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x7C, 0x123)])
+    expect(d, "not by a command", d.cmd(0x43), 0)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def exports(d):
     """States of voices, keys by hand and the pan of MIDI."""
@@ -301,6 +320,25 @@ def reverb_writes(d, since=0):
             out.append((r.tick, r.kind if "effect" in r.kind else f"{r.register}[{r.where}]",
                         r.value if r.register else tuple(r.args.values())))
     return out
+
+
+@scenario(versions=("3.1.3",))
+def reverb_waits_for_a_channel(d):
+    """With both transfer channels taken the command looks again every 33 ms."""
+    d.start()
+    call = lambda n, *a: harness.signed(d.sim.call("snd989", n, *a))
+    expect(d, "channels", [call(88) for _ in range(3)], [0, 1, -1])
+    since = d.sim.time
+    c = d.sim.rpc_start(harness.COMMANDS, 0x0E, [1, 2], 12)
+    d.ticks(20)
+    expect(d, "waits", d.sim.rpc_poll(c) is None, True)
+    expect(d, "the loading service does not", d.load(0x6A, 0, 0, 0, 0), 0)
+    call(89, 0)
+    before = d.sim.time
+    d.sim.rpc_result(c)
+    expect(d, "within 34 ms", d.sim.time - before < 0.034, True)
+    expect(d, "cleared", [(n, v) for _, n, v in reverb_writes(d, since)][-1], ("clear_effect", (0, 0, 2)))
+    d.ticks(12)
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))

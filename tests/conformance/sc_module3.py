@@ -99,6 +99,25 @@ for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SIL
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
+@scenario(versions=NEW)
+def ticks_held_for_long(d):
+    """After every 480 ticks that are owed the driver prints something, whether messages are off or not. All of them are
+    made up for."""
+    d.start(2)
+    before = d.cmd(0x41)
+    d.cmd(0x43)
+    first, printed, when = d.sim.tick, len(d.sim.trace("printf")), []
+    for _ in range(1000):
+        d.ticks(1)
+        if len(d.sim.trace("printf")) > printed:
+            when.append(d.sim.tick - first)
+            printed = len(d.sim.trace("printf"))
+    d.check("messages", when, [480, 960])
+    d.cmd(0x46)
+    d.ticks(1)
+    d.check("ticks", d.cmd(0x41) - before, 1001)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""

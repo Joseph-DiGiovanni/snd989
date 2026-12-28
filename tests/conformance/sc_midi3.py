@@ -94,6 +94,20 @@ def registers_of_music_are_gone(d):
     d.check("the sound's own", d.cmd(0x5D, h, 3), 0)
 
 
+@scenario()
+def the_level_is_kept(d):
+    """0x26 and 0x27 work as before, though nothing reads the number; it is none of the 32 global registers."""
+    d.start()
+    seen = []
+    for v in 5, 127, 128, -1, 100:
+        d.cmd(0x27, v)
+        seen.append(d.cmd(0x26))
+    d.check("level", seen, [5, 127, 127, 0, 100])
+    d.sim.call("snd989", 46, 77)
+    d.check("exports", d.sim.call("snd989", 47), 77)
+    d.check("global registers", [d.cmd(0x66, n) & 0xFF for n in range(1, 33)], [0] * 32)
+
+
 @scenario(FROM_13, music=False)
 def functions_for_music_by_hand_do_nothing(d):
     """Exports 81 to 83, 85 and 86; 84 still gives a MIDI pan in degrees."""

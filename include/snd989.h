@@ -239,7 +239,7 @@ enum snd_error {
     ERR_RING_VOICES, ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY, ERR_FUNCTION_GONE = 0x6C,
     ERR_STREAM_NOT_FETCHED = 0x6E, ERR_RING_OPEN = 0x70, ERR_OLD_BLOCK_BANK, ERR_CONTROL_NOT_FETCHED,
     ERR_NO_LOAD_SEMAPHORE, ERR_OLD_MUSIC = 0x79,
-    ERR_FILE_VOICES
+    ERR_FILE_VOICES, ERR_WAIT_IN_INTERRUPT = 0x7C
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_REVERB_PLACE == 0x58 &&
                    ERR_RING_VOICES == 0x68,
@@ -313,7 +313,7 @@ void snd_pause_channels(u32 channels);
 void snd_continue_channels(u32 channels);
 s32 snd_voice_state(s32 voice);
 u32 snd_get_ticks(void);                                                                            /* 70 */
-s32 snd_lock_voices(s32 wait);
+s32 snd_lock_voices(s32 wait, u32 mark);
 s32 snd_reserve_voice(s32 channel, s32 priority);
 void snd_free_voice(s32 voice);
 void snd_unlock_voices(void);

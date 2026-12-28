@@ -169,7 +169,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
 
     case CMD_GET_TICKS: *result = snd_get_ticks(); break;
     case CMD_VOICES_IN_USE: *result = voices_in_use(a[0] & 1); break;
-    case CMD_LOCK_VOICES: *result = snd_lock_voices(false); break;
+    case CMD_LOCK_VOICES: *result = snd_lock_voices(false, 0); break;
     case CMD_RESERVE_VOICE: *result = snd_reserve_voice(a[0], a[1]); break;
     case CMD_FREE_VOICE: snd_free_voice(a[0]); break;
     case CMD_UNLOCK_VOICES: snd_unlock_voices(); break;

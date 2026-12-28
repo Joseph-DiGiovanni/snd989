@@ -25,38 +25,28 @@ static struct {
     s8 first, last;
 } ranges[RANGED_CHANNELS];
 
-/* Among the threads that change voices; the tick is held meanwhile. */
-static int change_semaphore;
-
-/* The lock of the game and of other modules */
+/* The lock of the game and of other modules. It belongs to a thread. */
 static volatile bool locked;
-static volatile int lock_thread;        /* who has taken it, 0 on its way to one that waits for it */
+static volatile int lock_thread;        /* 0 on its way to one that waits for it */
 static volatile s32 lock_waiters;
 static volatile s32 waiting_calls;      /* for it, the driver's functions and export 71 */
 static volatile bool closing;           /* the driver shuts down */
 static int lock_semaphore;
+static int turn_semaphore;              /* of the driver's functions that wait for it */
 
-/* The locks */
+/* The lock */
 
-void voices_lock(void)
-{
-    if (tick_runs)
-        return;
-    tick_hold();
-    WaitSema(change_semaphore);
-}
+static bool have_lock(void) { return locked && lock_thread == GetThreadId(); }
+bool voices_are_locked(void) { return locked && lock_thread != GetThreadId(); }
+
+void voices_lock(void) { tick_hold_inside(); }
 
 void voices_unlock(void)
 {
-    if (tick_runs)
-        return;
-    SignalSema(change_semaphore);
+    if (have_lock())
+        snd_unlock_voices();
     tick_release();
 }
-
-bool voices_are_locked(void) { return locked; }
-
-bool voices_are_mine(void) { return locked && lock_thread == GetThreadId(); }
 
 static void count_waiting_call(s32 change)
 {
@@ -67,13 +57,53 @@ static void count_waiting_call(s32 change)
     CpuResumeIntr(state);
 }
 
+/* Taking it again in the same thread does not count: one release is enough. */
+s32 snd_lock_voices(s32 wait, u32 mark)
+{
+    int state, error, self = GetThreadId();
+    bool interrupts_were_off = CpuSuspendIntr(&state) == KE_CPUDI, taken = !locked || lock_thread == self;
+
+    if (taken) {
+        locked = true;
+        lock_thread = self;
+    } else if (wait && !interrupts_were_off) {
+        lock_waiters++;
+        waiting_calls++;
+    }
+    CpuResumeIntr(state);
+    if (wait && interrupts_were_off)
+        report_error_with(ERR_WAIT_IN_INTERRUPT, mark, 0, 0, 0);
+    if (taken || !wait || interrupts_were_off)
+        return taken;
+    /* The lock is handed over: it stays taken when it is given to a thread that waits. */
+    error = WaitSema(lock_semaphore);
+    if (error)
+        report_error_with(ERR_LOCK_WAIT, error, 0, 0, 0);
+    lock_thread = self;
+    taken = !closing;
+    if (!taken)
+        snd_unlock_voices();
+    count_waiting_call(-1);
+    return taken;
+}
+
+/* Whoever has the lock may use the driver's functions, so the tick can not be held for the time of waiting. The
+ * first call that waits keeps its place all the same, because the others wait for their turn behind it, the most
+ * urgent in front. It holds the tick before it gives the lock back, so that nobody comes in between. */
 bool voices_wait_for_lock(void)
 {
-    if (!locked || lock_thread == GetThreadId())
+    bool taken;
+
+    if (!voices_are_locked() || !tick_is_held_once())
         return false;
     count_waiting_call(1);
-    if (snd_lock_voices(true))
+    tick_release();
+    WaitSema(turn_semaphore);
+    taken = snd_lock_voices(true, 0);
+    tick_hold_inside();
+    if (taken)
         snd_unlock_voices();
+    SignalSema(turn_semaphore);
     count_waiting_call(-1);
     return true;
 }
@@ -84,46 +114,16 @@ bool voices_get_ready(void) { return !voices_wait_for_lock() || !closing; }
 /* The calls that wait come back without having done anything, since nobody may be left who gives the lock back. */
 void voices_close(void)
 {
-    if (!voices_are_mine())
-        snd_lock_voices(true);
+    if (!have_lock()) {
+        WaitSema(turn_semaphore);
+        snd_lock_voices(true, 0);
+        SignalSema(turn_semaphore);
+    }
     closing = true;
     snd_unlock_voices();
     while (waiting_calls)
         DelayThread(SLOW_POLL);
     closing = false;
-}
-
-s32 snd_lock_voices(s32 wait)
-{
-    int state, error, self = GetThreadId();
-    bool was_locked;
-
-    CpuSuspendIntr(&state);
-    was_locked = locked;
-    locked = true;
-    if (!was_locked) {
-        lock_thread = self;
-    } else if (wait) {
-        lock_waiters++;
-        waiting_calls++;
-    }
-    CpuResumeIntr(state);
-    if (!was_locked)
-        return 1;
-    if (!wait)
-        return 0;
-    /* The lock is handed over: it stays taken when it is given to a thread that waits. */
-    error = WaitSema(lock_semaphore);
-    if (error)
-        report_error_with(ERR_LOCK_WAIT, error, 0, 0, 0);
-    else
-        lock_thread = self;
-    if (!error && closing) {
-        snd_unlock_voices();
-        error = 1;
-    }
-    count_waiting_call(-1);
-    return !error;
 }
 
 void snd_unlock_voices(void)
@@ -135,8 +135,7 @@ void snd_unlock_voices(void)
     hand_over = lock_waiters > 0;
     if (hand_over)
         lock_waiters--;
-    else
-        locked = false;
+    locked = hand_over;
     lock_thread = 0;
     CpuResumeIntr(state);
     if (!hand_over)
@@ -189,8 +188,8 @@ static void set_all_ranges(s32 first, s32 last)
 void voices_reset(void)
 {
     if (!lock_semaphore) {
-        lock_semaphore = sema_make_by_priority(0);
-        change_semaphore = sema_make(1);
+        lock_semaphore = sema_make(0);
+        turn_semaphore = sema_make_by_priority(1);
     }
     /* A stream that starts on a voice shows what the last sound left there, also after a restart. */
     for (struct voice *v = voices; v < voices + VOICES; v++)
@@ -392,7 +391,8 @@ s32 snd_reserve_voice(s32 channel, s32 priority)
 {
     struct voice *v;
 
-    tick_hold();
+    if (!tick_hold())
+        return -1;
     v = voice_allocate(channel, priority);
     if (v)
         v->state = VOICE_RESERVED;
@@ -403,9 +403,8 @@ s32 snd_reserve_voice(s32 channel, s32 priority)
 void snd_free_voice(s32 number)
 {
     /* It may have been stolen or silenced, and be another's now. */
-    if (snd_voice_state(number) != VOICE_RESERVED)
+    if (snd_voice_state(number) != VOICE_RESERVED || !tick_hold())
         return;
-    tick_hold();
     voice_free(&voices[number]);
     tick_release();
 }
@@ -630,6 +629,10 @@ static bool is_paused(const struct voice *v) { return v->owner && v->owner->paus
 void voices_write_channel_volumes(u32 channels)
 {
     voices_lock();
+    if (!voices_get_ready()) {
+        voices_unlock();
+        return;
+    }
     for (struct voice *v = voices; v < voices + VOICES; v++)
         if (has_sound(v) && !is_paused(v) && channels >> v->channel & 1)
             voice_write_volume(v);

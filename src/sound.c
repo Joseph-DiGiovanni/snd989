@@ -102,8 +102,8 @@ static struct sound *find_of_types(u32 handle, u32 types)
 
 struct sound *sound_find(u32 handle) { return find_of_types(handle, ANY_TYPE); }
 
-/* The same for a function that changes its voices, for which it has to wait when another thread has their lock. There
- * are some that a stream does without. */
+/* The same for a command that changes its voices, for which it has to wait when another thread has their
+ * lock. There are commands that a stream does without. */
 static struct sound *find_to_change(u32 handle, u32 types, bool streams_wait)
 {
     struct sound *s = find_of_types(handle, types);
@@ -115,7 +115,7 @@ static struct sound *find_to_change(u32 handle, u32 types, bool streams_wait)
 
 struct sound *sound_find_to_change(u32 handle) { return find_to_change(handle, ANY_TYPE, true); }
 
-/* The row of playing sounds */
+/* The playing sounds */
 
 /* There are never so many. This ends a walk among sounds that start new ones all the time. */
 enum { MOST_STEPS = 256 };
@@ -291,13 +291,12 @@ u32 snd_play(s32 bank, s32 index, s32 volume, s32 pan, s32 modifier, s32 bend)
 {
     u32 handle;
 
-    tick_hold();
+    if (!tick_hold())
+        return 0;
     handle = bank_play((void *)bank, index, volume, pan, modifier, bend);
     tick_release();
     return handle;
 }
-
-bool sounds_play(void) { return first_sound; }
 
 u32 snd_is_playing(u32 handle)
 {
@@ -310,7 +309,8 @@ void snd_pause(u32 handle)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, ALL_TYPES, false);
     if (s)
         sound_pause_family(s);
@@ -321,20 +321,22 @@ void snd_continue(u32 handle)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, ALL_TYPES, false);
     if (s)
         sound_continue_family(s);
     tick_release();
 }
 
-/* What a function does to channels waits for the lock only if there is a sound to do it to. */
+/* What a command does to channels waits for the lock only if there is a sound to do it to. */
 static void set_channels_paused(u32 channels, bool paused)
 {
     struct sound_walk walk;
     struct sound *s = first_sound;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     while (s && (s->type == SOUND_STREAM || !(channels >> s->channel & 1) || s->paused == paused))
         s = s->next;
     if (s && !voices_get_ready()) {
@@ -360,7 +362,8 @@ void snd_stop_sound(u32 handle)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = sound_find_to_change(handle);
     if (s)
         sound_stop(s, false, true);
@@ -372,7 +375,8 @@ void sounds_stop_channels(u32 channels)
     struct sound_walk walk;
     struct sound *s = first_sound;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     while (s && !(channels >> s->channel & 1))
         s = s->next;
     if (s && !voices_get_ready()) {
@@ -393,7 +397,8 @@ void snd_stop_all(void)
     struct sound_walk walk;
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     if (!voices_get_ready()) {
         tick_release();
         return;
@@ -430,7 +435,8 @@ void snd_set_volume_pan(u32 handle, s32 volume, s32 pan)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, ALL_TYPES, true);
     if (s)
         set_volume_pan(s, volume, pan);
@@ -453,7 +459,8 @@ void snd_set_note(u32 handle, s32 note)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, WITH_NOTE, false);
     if (s)
         class_of(s)->set_note(s, note);
@@ -462,15 +469,23 @@ void snd_set_note(u32 handle, s32 note)
 
 s32 snd_get_note(u32 handle)
 {
-    const struct sound *s = find_of_types(handle, WITH_NOTE);
-    return s ? class_of(s)->get_note(s) : 0;
+    const struct sound *s;
+    s32 note;
+
+    if (!tick_hold())
+        return 0;
+    s = find_of_types(handle, WITH_NOTE);
+    note = s ? class_of(s)->get_note(s) : 0;
+    tick_release();
+    return note;
 }
 
 void snd_set_bend(u32 handle, s32 bend)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, WITH_NOTE, false);
     if (s)
         set_bend(s, bend);
@@ -487,31 +502,53 @@ void snd_set_modifier(u32 handle, s32 modifier)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_to_change(handle, WITH_MODIFIER, false);
     if (s)
         set_modifier(s, modifier);
     tick_release();
 }
 
+/* Lets the tick go between two things that are set. It or another thread may end the sound there, and so it is looked
+ * for anew. */
+static struct sound *find_after_tick(u32 handle)
+{
+    tick_release();
+    tick_hold_inside();
+    return sound_find_to_change(handle);
+}
+
 u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend)
 {
     enum { SMOOTH_TIME = 30 };      /* for half a circle */
+    enum { LEVEL = SND_SET_VOLUME | SND_SET_PAN | SND_SET_PAN_SMOOTHLY };
     struct sound *s;
+    bool found;
 
-    tick_hold();
+    if (!tick_hold())
+        return 0;
     s = sound_find_to_change(handle);
+    found = s;
     if (s) {
         bool pan_now = (what & (SND_SET_PAN | SND_SET_PAN_SMOOTHLY)) == SND_SET_PAN;
         if (pan_now || what & SND_SET_VOLUME)
             set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP, pan_now ? pan : SND_PAN_KEEP);
         if (what & SND_SET_PAN_SMOOTHLY)
             ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_HALF_CIRCLE);
-        if (what & SND_SET_MODIFIER)
+    }
+    if (s && what & SND_SET_MODIFIER) {
+        if (what & LEVEL)
+            s = find_after_tick(handle);
+        if (s)
             set_modifier(s, modifier);
-        if (what & SND_SET_BEND)
+    }
+    if (s && what & SND_SET_BEND) {
+        if (what & (LEVEL | SND_SET_MODIFIER))
+            s = find_after_tick(handle);
+        if (s)
             set_bend(s, bend);
     }
     tick_release();
-    return s ? handle : 0;
+    return found ? handle : 0;
 }

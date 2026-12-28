@@ -553,12 +553,25 @@ bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_r
     return true;
 }
 
+/* What comes before a start from outside: the wait for the lock, and the stop of the record's other sounds, a part of
+ * its own. False if the bank has gone meanwhile. Not inline, for the stack of the start. */
+static __attribute__((noinline)) bool make_way(const struct block_bank *bank, const struct block_record *record)
+{
+    if (voices_wait_for_lock() && (voices_closing() || !bank_is_loaded(&bank->head)))
+        return false;
+    if (!(record->flags & BLOCK_EXCLUSIVE))
+        return true;
+    sounds_stop_of_record(record, false);
+    tick_let_go();
+    return voices_get_ready() && bank_is_loaded(&bank->head);
+}
+
 u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start)
 {
     const struct block_sound *b;
 
     if (index >= 0 && index < bank->sound_count && bank->sounds[index].grain_count
-        && voices_wait_for_lock() && (voices_closing() || !bank_is_loaded(&bank->head)))
+        && !make_way(bank, &bank->sounds[index]))
         return 0;
     b = block_start(bank, index, start);
     return b ? b->sound.handle : 0;
@@ -631,7 +644,8 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
     grain = (s16)grain;
     if (!record->grain_count)
         return 0;
-    tick_hold();
+    if (!tick_hold())
+        return 0;
     b = take_block(bank, record, &plain);
     if (b) {
         s32 extra;
@@ -658,7 +672,8 @@ void snd_record_changed(const void *changed)
     struct sound_walk walk;
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk))) {
         struct block_sound *b = block_of(s);

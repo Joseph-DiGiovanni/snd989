@@ -267,7 +267,7 @@ static void ramp_bend(struct sound *s, s32 bend, s32 ticks, s32 mode)
 
 typedef void (*ramp_function)(struct sound *s, s32 value, s32 ticks, s32 mode);
 
-/* One with a time only begins, and does not touch the voices. */
+/* What is done at once has to do with the voices, and a ramp not yet. */
 static struct sound *find_for_ramp(u32 handle, s32 ticks)
 {
     return ticks ? sound_find(handle) : sound_find_to_change(handle);
@@ -277,7 +277,8 @@ static void ramp_of_handle(ramp_function ramp, u32 handle, s32 value, s32 ticks,
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_for_ramp(handle, ticks);
     if (s)
         ramp(s, value, ticks, mode);
@@ -302,7 +303,8 @@ void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode)
 {
     struct sound *s;
 
-    tick_hold();
+    if (!tick_hold())
+        return;
     s = find_for_ramp(handle, ticks);
     if (s)
         ramp_pan(s, pan, direction, ticks, mode);

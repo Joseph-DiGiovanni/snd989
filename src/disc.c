@@ -198,7 +198,7 @@ static void request_done(struct disc_request *r, s32 error)
     struct disc_request *next;
     bool with_tick;
 
-    tick_hold();
+    tick_hold_inside();
     follower = NULL;
     r->done(r, error);
     next = follower;

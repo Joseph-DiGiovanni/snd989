@@ -13,4 +13,13 @@ static inline int interrupts_off(void)
 }
 static inline void interrupts_back(int state) { CpuResumeIntr(state); }
 
+/* Whether they were off already, as in an interrupt handler */
+static inline bool interrupts_are_off(void)
+{
+    int state;
+    bool off = CpuSuspendIntr(&state) == KE_CPUDI;
+    CpuResumeIntr(state);
+    return off;
+}
+
 #endif

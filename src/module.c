@@ -82,6 +82,7 @@ int module_start(int count, char **arguments)
     for (int i = 1; i < count; i++)
         read_argument(arguments[i]);
     random_init();
+    tick_init();
     snd_register_library();
     print_banner();
     if (!sceSifCheckInit())
@@ -117,6 +118,7 @@ s32 snd_start(u32 flags)
     sounds_reset();
     transfers_reset();
     reverb_reset();
+    tick_reset();
     if (!(flags & SND_START_LEAVE_CHIP))
         sceSdInit(0);
     snd_start_ticks();
@@ -130,10 +132,7 @@ s32 snd_stop(void)
 {
     if (!started)
         return 0;
-    if (sounds_play() || voices_are_mine())
-        voices_close();
-    snd_stop_streams();     /* which only the tick can end */
-    tick_hold();
+    voices_close();         /* whoever had it: only the tick can end sounds and streams */
     banks_unload_all();
     snd_set_reverb_depth(BOTH_CORES, 0, 0);
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);

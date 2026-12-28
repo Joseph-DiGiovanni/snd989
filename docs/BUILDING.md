@@ -49,7 +49,7 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2744 | 1352 | a sound has ended; then grains, see below |
+| tick | 4096 | 2760 | 1336 | a sound has ended; then grains, see below |
 | commands | 4096 | 3328 | 768 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3080 | 1016 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
