@@ -45,7 +45,16 @@ tables by which the kernel finds it.
 one of each thread. It fails when a thread has less than 400 bytes left. What is left is for the kernel, which
 saves an interrupted thread on that thread's own stack, and for the kernel's and libraries' functions, such as
 `printf`. A call through a pointer counts as one of each function the pointer may be for, so some of the chains
-can not really happen.
+can not really happen. In bytes:
+
+| Thread | Stack | Used | Left | What is deepest |
+|---|---|---|---|---|
+| tick | 4096 | 776 | 3320 | a script of music stops a sound, whose release part ends its voices |
+| commands | 4096 | 848 | 3248 | the load of a bank fails, and its music is unloaded again |
+| bank loads | 4096 | 784 | 3312 | the same |
+| transfers | 2048 | 440 | 1608 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 592 | 1456 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 576 | 1472 | the same |
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors and
 memory, and extensions), and its threads that call the driver's exported functions.
