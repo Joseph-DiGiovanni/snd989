@@ -39,7 +39,7 @@ struct sif_dma {
 int sceSifInit(void);
 int sceSifCheckInit(void);
 int sceSifDmaStat(int id);          /* negative when it is over */
-int sceSifSetDma(struct sif_dma *list, int count);
+int sceSifSetDmaIntr(struct sif_dma *list, int count, void (*done)(void *arg), void *arg);
 
 /* sifcmd */
 typedef void *(*rpc_function)(int number, void *arguments, int size);

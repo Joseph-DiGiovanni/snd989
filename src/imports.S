@@ -52,9 +52,9 @@
 
         library "sifman", 0x101
         function sceSifInit, 5
-        function sceSifSetDma, 7
         function sceSifDmaStat, 8
         function sceSifCheckInit, 29
+        function sceSifSetDmaIntr, 32
         end_library
 
         library "sifcmd", 0x101

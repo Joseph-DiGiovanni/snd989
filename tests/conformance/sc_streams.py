@@ -1339,6 +1339,20 @@ def drive_without_streaming(d):
     d.check("error", [call(d, 62, FILES["data"][0], 1, at), call(d, 64, 0), call(d, 66)])
 
 
+@stream_scenario(options={"cd_seek": 60}, versions=SINCE_293)
+def streams_all_stopped_with_a_dead_drive(d):
+    """0x34 breaks the read off after its fourth round."""
+    setup(d, 2)
+    errors(d)
+    a, b = play(d, "long"), play(d, "middle")
+    d.ticks(3)
+    before = d.sim.tick
+    d.cmd(0x34)
+    d.check("ticks", (d.sim.tick - before) // 10)
+    d.check("gone", [begun(d, h) for h in (a, b)], [-1, -1])
+    d.check("idle", d.cmd(0x36, 0))
+
+
 @stream_scenario(options={"cd_seek": 60})
 def streams_all_stopped_with_a_dead_data_read(d):
     """The streams that wait for the drive end at once."""
@@ -1353,6 +1367,21 @@ def streams_all_stopped_with_a_dead_data_read(d):
     d.check("ticks", d.sim.tick - before)
     d.check("gone", begun(d, a), -1)
     d.check("not idle", d.cmd(0x36, 0))
+
+
+@stream_scenario(options={"cd_seek": 60}, versions=SINCE_293)
+def drive_is_watched(d):
+    """After 2400 ticks a read is broken off: a stream's, and data's."""
+    setup(d)
+    errors(d)
+    handle = play(d, "long")
+    d.ticks(2300)
+    state(d, handle, "still waits")
+    d.ticks(150)
+    state(d, handle, "given up")
+    read_data(d, 0, 4)
+    d.ticks(2450)
+    d.check("idle", d.cmd(0x36, 0))
 
 
 @stream_scenario()

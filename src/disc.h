@@ -28,7 +28,13 @@ void disc_notice_break(void);
 /* Data for the main processor and for banks comes in pieces of so many sectors, between the reads for
  * streams. `buffer`, which may be NULL, holds a piece on its way to the main processor. */
 bool disc_start(int priority, u32 piece_sectors, u8 spin, void *buffer);
-/* Lets the read that is under way end, and stops the drive. */
+/* Data is refused from now on, and what is under way of it ends. */
+void disc_end_data(void);
+/* Lets the other reads end, too, and stops the drive. */
 void disc_end(void);
+void disc_break_off(void);
+
+/* Looks after reads that do not come to an end; a part of the tick. */
+void disc_watch(void);
 
 #endif

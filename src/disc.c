@@ -11,6 +11,7 @@
 #include "tick.h"
 #include "transfer.h"
 
+enum { WATCH_TICKS = 2400 };            /* the most a read may take */
 enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
 
 /* Errors besides those of the disc library */
@@ -30,6 +31,7 @@ static volatile u8 user;                        /* of the read under way */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
 static volatile bool read_over;
 static volatile s32 over_reason;
+static s32 watched_ticks;
 
 /* The data that is being read */
 static struct {
@@ -59,7 +61,9 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
 {
     s32 error;
 
+    sceCdSync(CD_SYNC_WAIT_COMMAND);
     read_over = false;
+    watched_ticks = 0;
     user = who;
     sceCdCallback(disc_interrupt);
     if (sceCdRead(sector, count, to, &mode))
@@ -67,6 +71,16 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
     user = NOBODY;
     error = sceCdGetError();
     return error ? error : READ_ERROR;
+}
+
+void disc_watch(void)
+{
+    if (user == NOBODY || ++watched_ticks <= WATCH_TICKS)
+        return;
+    MESSAGE("989snd: the disc does not finish a read for %s, breaking it off\n",
+            user == STREAM ? "a stream" : "data");
+    sceCdBreak();
+    watched_ticks = 0;
 }
 
 /* Reads for streams */
@@ -290,9 +304,31 @@ bool disc_start(int priority, u32 sectors, u8 spin, void *buffer)
     return true;
 }
 
+/* Whether another thread waits already */
+static bool wait_for_data(void)
+{
+    if (data.waiting_thread) {
+        report_error(ERR_DATA_SECOND_WAIT);
+        return true;
+    }
+    data.waiting_thread = GetThreadId();
+    while (data.active)
+        SleepThread();
+    data.waiting_thread = 0;
+    return false;
+}
+
+void disc_end_data(void)
+{
+    enum { AGAIN = 33333 };             /* microseconds */
+
+    running = false;
+    while (data.active && wait_for_data())
+        DelayThread(AGAIN);
+}
+
 void disc_end(void)
 {
-    running = false;
     wait_until_idle();
     sceCdCallback(NULL);
     sceCdStop();
@@ -301,6 +337,8 @@ void disc_end(void)
     thread_end(done_thread);
     DeleteSema(idle_semaphore);
 }
+
+void disc_break_off(void) { sceCdBreak(); }
 
 /* Commands */
 
@@ -311,8 +349,10 @@ static bool accept_data(u32 sector, u32 count, void *to, bool to_main)
 
     data.active = true;
     interrupts_back(state);
-    if (busy)
+    if (busy) {
+        data.error = READ_BUSY;
         return false;
+    }
     data.break_off = false;
     data.to_main = to_main;
     data.sector = sector;
@@ -333,6 +373,7 @@ s32 snd_read_to_iop(u32 sector, u32 count, void *to)
 
 static s32 refuse(enum snd_error cause, s32 error)
 {
+    data.error = error;
     report_error(cause);
     status_send(0, error);
     return 0;
@@ -359,15 +400,7 @@ s32 snd_read_sync(s32 how)
         return 0;
     if (how == CD_SYNC_POLL || how == CD_SYNC_POLL_COMMAND)
         return 1;
-    if (data.waiting_thread) {
-        report_error(ERR_DATA_SECOND_WAIT);
-        return 1;
-    }
-    data.waiting_thread = GetThreadId();
-    while (data.active)
-        SleepThread();
-    data.waiting_thread = 0;
-    return 0;
+    return wait_for_data();
 }
 
 s32 snd_read_error(void) { return running ? data.error : sceCdGetError(); }

@@ -4,6 +4,7 @@
  * is done there, in the order of tick_once. */
 #include "tick.h"
 
+#include "disc.h"
 #include "error.h"
 #include "interrupts.h"
 #include "module.h"
@@ -57,6 +58,7 @@ static void tick_thread(void *arg)
             voices_find_ended();
             for (; ticks_owed > 0; ticks_owed--)
                 tick_once();
+            disc_watch();
             tick_runs = false;
         }
         SignalSema(semaphore);

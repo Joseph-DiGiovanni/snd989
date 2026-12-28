@@ -677,9 +677,9 @@ static bool any_stream_plays(void)
 /* False if the driver was shut down while a call waited for the voice lock. */
 static bool stop_streams(void)
 {
-    enum { ROUNDS = 3, ROUND_TICKS = 2 * TICKS_PER_SECOND };
+    enum { ROUNDS = 5, ROUND_TICKS = 2 * TICKS_PER_SECOND };
 
-    for (int round = 0; round < ROUNDS && any_stream_plays(); round++) {
+    for (int round = 1; round <= ROUNDS && any_stream_plays(); round++) {
         enum voice_call call;
         tick_hold();
         call = voices_wait_for_lock();
@@ -692,9 +692,9 @@ static bool stop_streams(void)
             return false;
         for (int ticks = 0; ticks < ROUND_TICKS && any_stream_plays(); ticks++)
             tick_wait();
+        if (round == ROUNDS - 1)
+            disc_break_off();
     }
-    if (any_stream_plays())
-        printf("989snd: there are streams that do not end\n");
     return true;
 }
 
@@ -702,8 +702,11 @@ void snd_stop_streams(void) { stop_streams(); }
 
 void snd_end_streaming(void)
 {
-    if (!stream_memory.count)
+    if (!stream_memory.count) {
+        printf("989snd: there is no streaming to end\n");
         return;
+    }
+    disc_end_data();
     if (!stop_streams() || !stream_memory.count)    /* another thread has done it meanwhile */
         return;
     disc_end();
@@ -716,6 +719,7 @@ void snd_end_streaming(void)
     sound_pool_set(SOUND_STREAM, NULL, 0, 0);
     tick_release();
     free_memory();
+    printf("989snd: streaming has ended\n");
 }
 
 /* Commands */

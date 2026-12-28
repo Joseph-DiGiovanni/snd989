@@ -11,9 +11,9 @@ Three builds are described:
 | **2.8.2** | 2.8.2 | a prototype of *Sly Cooper*, May 19, 2002 | not known |
 | **US** | 2.9.3, prerelease 8 | *Sly Cooper and the Thievius Raccoonus* | August 21, 2002 |
 
-The text is about US. A section "2.8.2" gives the differences from US, and a section "2.6.8" those from 2.8.2.
-What a section does not name is as in the version it starts from. A page that has no section "2.8.2" is still
-about 2.8.2. The scenarios of the tests name the versions 2.6.8, 2.8.2 and 2.9.3.
+The text is about US. Each page has a section "2.8.2", which gives the differences from US, and a section
+"2.6.8", which gives those from 2.8.2, the section behind it. What a section does not name is as in the
+version it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2 and 2.9.3.
 
 Music was an option of the build. All three have it.
 

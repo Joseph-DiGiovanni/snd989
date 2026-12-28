@@ -209,17 +209,20 @@ bool transfer_cancel(struct transfer *t)
 
 /* To the main processor. The kernel copies the list, but reads the data when their turn comes. */
 
+static void arrival_in_main(void *thread) { iWakeupThread((int)thread); }
+
 bool send_to_main(const void *from, void *to, int size)
 {
     struct sif_dma dma = {.from = (void *)from, .to = to, .size = size};
     int queued, state = interrupts_off();
 
-    queued = sceSifSetDma(&dma, 1);
+    queued = sceSifSetDmaIntr(&dma, 1, arrival_in_main, (void *)GetThreadId());
     interrupts_back(state);
     if (!queued)
         return false;
-    while (sceSifDmaStat(queued) >= 0)
-        ;
+    do {
+        SleepThread();
+    } while (sceSifDmaStat(queued) >= 0);       /* other wakeups may come before that of the transfer */
     return true;
 }
 
