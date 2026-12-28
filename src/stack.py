@@ -15,12 +15,12 @@ CLASS_SLOTS = 11
 # Which functions a pointer may lead to: by the file and what the function's address is read with
 POINTERS = {
     ("ramp", "$4"): ["ramp_volume", "ramp_note", "ramp_bend"],
-    ("disc", "24"): ["header_read", "piece_read", "start_read"],
-    ("transfer", "24"): ["piece_sent"],
+    ("disc", "28"): ["header_read", "piece_read", "start_read"],
+    ("transfer", "24"): ["piece_arrived"], ("transfer", "28"): ["piece_sent"],
     ("load", "0"): ["source_read_disc", "source_read_file", "source_read_iop", "source_read_main"],
 }
 # Functions of the game, of which nothing is known
-OUTSIDE = {"callbacks", "error", "memory"}
+OUTSIDE = {"callbacks", "error", "feed", "memory"}
 # What calls itself does so through these, and they have limits: MOST_NESTED_GRAINS; MOST_NESTED_BATCHES and the
 # outer batch; and only the first of a family, not one of its followers, passes a volume on
 LIMITS = {"block_sound:run_grain": 8, "commands:run_batch": 5, "block_sound:pass_on_volume": 1}

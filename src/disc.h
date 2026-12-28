@@ -7,14 +7,18 @@
 enum { SECTOR_BYTES = 2048 };
 
 /* Where a stream comes from. What is in the memory of either processor can be played, too. */
-enum medium { MEDIUM_DISC, MEDIUM_IOP, MEDIUM_MAIN };
+enum medium { MEDIUM_DISC, MEDIUM_IOP, MEDIUM_MAIN, MEDIUM_FEED };
+
+struct feed;
 
 /* A read for a stream. They are done in the order in which they came, before all other reads. */
 struct disc_request {
     struct disc_request *next;
     u32 place;                  /* sector, or address */
+    struct feed *feed;          /* in place of it */
     u32 bytes;                  /* from the disc, whole sectors that hold them */
     void *to;                   /* NULL for what stays where it is in memory, and only has its turn */
+    bool look;                  /* a feed goes on in front of the bytes, not behind them */
     u8 medium;
     bool ignore_errors;
     bool is_empty;              /* waits like others, and is dropped when it has its turn */

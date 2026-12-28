@@ -938,6 +938,8 @@ static bool queue_file(struct stream *s, struct queued_file left, struct queued_
 
 static u8 medium_of_flags(u32 flags)
 {
+    if (flags & SND_STREAM_FROM_RING)
+        return MEDIUM_FEED;
     return flags & SND_STREAM_IN_IOP ? MEDIUM_IOP : flags & SND_STREAM_IN_MAIN ? MEDIUM_MAIN : MEDIUM_DISC;
 }
 

@@ -192,15 +192,18 @@ static void piece_read(struct disc_request *r, s32 error);
 static void start_read(struct disc_request *r, s32 error);
 static void header_read(struct disc_request *r, s32 error);
 
-/* `first` is for a read from where the disc has just been, or has to go back to at once. */
+/* `first` is for a read from where the disc has just been, or has to go back to at once. A feed only knows
+ * what comes next, whatever the offset. */
 static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
                        void (*done)(struct disc_request *, s32), bool first)
 {
-    const struct stream_buffer *b = h->buffer;
+    struct stream_buffer *b = h->buffer;
 
     h->read.medium = b->file->medium;
     h->read.place = b->place + (h->read.medium == MEDIUM_DISC ? offset / SECTOR_BYTES : offset);
+    h->read.feed = &b->feed;
     h->read.bytes = bytes;
+    h->read.look = done == header_read;
     h->read.to = to;
     h->read.ignore_errors = b->file->ignore_errors;
     h->row = b->file->interleaved ? b->file->channel_count : 1;
@@ -459,10 +462,18 @@ static bool is_left_over(struct stream_half *first)
 }
 
 /* The voice, which is in the other half, is led to the new piece. */
-static void lead_on_to(struct stream_half *first)
+static void piece_arrived(struct transfer *t)
 {
-    for (struct stream_buffer *b = first->buffer; b; b = next_in_row(b))
+    struct stream_half *first = t->context;
+    struct stream_buffer *lead = first->buffer;
+
+    if (!lead->file || stream_is_ending(lead->file->stream) || !first->in_chip)
+        return;
+    for (struct stream_buffer *b = lead; b; b = next_in_row(b)) {
         stream_set_loop_address(b, b->halves[half_index(first)].chip);
+        if (b->file->interleaved)
+            stream_set_loop_address(b, b->halves[half_index(first)].chip);  /* so does the original */
+    }
 }
 
 static void piece_sent(struct transfer *t)
@@ -478,8 +489,6 @@ static void piece_sent(struct transfer *t)
         give_row_back(first);
         return;
     }
-    if (first->in_chip)
-        lead_on_to(first);
     for (struct stream_buffer *b = lead; b; b = next_in_row(b)) {
         struct stream_half *h = &b->halves[half];
         unflag_piece(h);
@@ -511,6 +520,7 @@ static void send_piece(struct stream_half *h)
     h->send.from = h->piece;
     h->send.spu_address = h->chip;
     h->send.context = h;
+    h->send.arrived = piece_arrived;
     h->send.done = piece_sent;
     transfer_queue(&h->send);
 }
@@ -568,6 +578,13 @@ static bool is_read_left_over(struct stream_half *h)
     if (sound_plays(&s->sound))
         fail(s);
     return true;
+}
+
+/* What feeds a VPK has the header at a multiple of a half, and the sound a sector further. */
+static void pass_header(struct stream_file *f)
+{
+    if (f->interleaved && f->medium == MEDIUM_FEED)
+        feed_align(&f->buffers->feed, half_bytes(), SECTOR_BYTES);
 }
 
 static void piece_is_there(struct stream_half *h)
@@ -646,6 +663,9 @@ static void piece_read(struct disc_request *r, s32 error)
 
     if (is_read_left_over(h))
         return;
+    /* What feeds a loop has the file's beginning again at a multiple of a half. */
+    if (!error && h->ends_round && b->file->medium == MEDIUM_FEED)
+        feed_align(&b->feed, half_bytes(), 0);
     if (error) {
         free_row(h);
         fail(b->file->stream);
@@ -698,6 +718,7 @@ static bool start_vag(struct stream_file *f, const struct vag_head *head)
 static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
 {
     /* The header may lie in a buffer that is used for something else from here on. */
+    const struct feed feed = f->buffers->feed;
     u32 place = f->buffers->place, count = head->channel_count, size = head->size, rate = head->rate;
     struct vpk_channel channels[VOICES];
     u32 i = 0;
@@ -725,6 +746,7 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
         b->part = channels[i].part % STREAM_PARTS;
         b->pan = channels[i].pan;
     }
+    f->buffers->feed = feed;
     return true;
 }
 
@@ -733,7 +755,8 @@ static void not_a_stream(const struct stream_buffer *b)
 {
     struct stream *s = b->file->stream;
 
-    report_error_with(ERR_NOT_A_STREAM, b->place, b->head - FILE_HEAD, 0, 0);
+    report_error_with(ERR_NOT_A_STREAM, b->file->medium == MEDIUM_FEED ? (u32)b->feed.own.ring : b->place,
+                      b->head - FILE_HEAD, 0, 0);
     s->settled = s->settled && !s->sound.paused;
     s->has_begun = s->sound.paused = s->own_volumes = false;
 }
@@ -759,9 +782,10 @@ static void header_read(struct disc_request *r, s32 error)
         good = false;
     else if (tag == TAG_VAG || tag == TAG_VAG_LITTLE)
         good = start_vag(f, head);
-    else if (tag == TAG_VPK)
-        good = start_vpk(f, head) && stream_take_voices(f);
-    else
+    else if (tag == TAG_VPK && start_vpk(f, head)) {
+        pass_header(f);
+        good = stream_take_voices(f);
+    } else if (tag != TAG_VPK)
         not_a_stream(b);
     if (!good)
         fail(f->stream);
@@ -781,6 +805,9 @@ void file_load(struct stream_file *f)
     f->size = f->rate = 0;
     f->state = FILE_LOADING;
     h->state = HALF_READING;
+    if (f->medium == MEDIUM_FEED)
+        for (struct stream_buffer *b = f->buffers; b; b = b->next)
+            feed_open(&b->feed, (struct control_block *)b->place);
     queue_read(h, 0, h->buffer->head - FILE_HEAD > TWO_SECTORS_FROM ? 2 * SECTOR_BYTES : SECTOR_BYTES,
                h->data, header_read, false);
 }
@@ -796,6 +823,7 @@ void file_reload(struct stream_file *f)
     }
     f->row_moved = false;
     f->state = FILE_LOADING;
+    pass_header(f);
     ask_for_start(f);
 }
 

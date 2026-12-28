@@ -3,6 +3,7 @@
 #define STREAM_H
 
 #include "disc.h"
+#include "feed.h"
 #include "sound.h"
 #include "transfer.h"
 
@@ -46,6 +47,7 @@ struct stream_buffer {
     struct stream *stream;              /* that has it, or had it last */
     struct stream_half halves[HALVES];
     u32 place;                          /* of the first sector */
+    struct feed feed;                   /* where it comes from if not from there */
     u32 head;                           /* bytes in front of the sound: the offset and the file's header; none
                                          * in a VPK, which has a sector for them */
     u32 total;                          /* bytes up to the end of the sound */

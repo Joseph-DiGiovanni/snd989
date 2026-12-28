@@ -25,8 +25,8 @@ CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked
-SOURCES := bank.c block_sound.c callbacks.c commands.c disc.c error.c grain.c load.c memory.c module.c \
-           oscillator.c ramp.c random.c reverb.c ring.c sound.c spu_memory.c stream.c stream_file.c \
+SOURCES := bank.c block_sound.c callbacks.c commands.c disc.c error.c feed.c grain.c load.c memory.c \
+           module.c oscillator.c ramp.c random.c reverb.c ring.c sound.c spu_memory.c stream.c stream_file.c \
            thread.c tick.c transfer.c voice.c volume.c imports.S exports.S ducker.c
 ifeq ($(MUSIC),1)
 SOURCES += music.c script.c

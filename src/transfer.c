@@ -199,6 +199,7 @@ static bool follow_up(int channel)
         return false;
     /* No tick may end the stream and give its buffers away in between. */
     tick_hold();
+    t->arrived(t);
     t->done(t);
     tick_release();
     under_way[channel] = NULL;

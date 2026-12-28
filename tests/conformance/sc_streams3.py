@@ -7,8 +7,8 @@ import math
 import sc_streams as old
 from grains import bank, sound, tone, wait
 from harness import scenario
-from sc_streams import (CUED, EE, FILES, H, HEADER, LOOP, REVERB, SECTOR, call, disc, errors, finish, play, setup,
-                        state, vag)
+from sc_streams import (CUED, EE, FILES, H, HEADER, LOOP, REVERB, SECTOR, call, disc, errors, finish, play, read_data,
+                        setup, state, vag)
 
 SINCE_2913 = ("2.9.13", "3.0.0")
 SINCE_300 = ("3.0.0",)
@@ -19,6 +19,11 @@ RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000    
 
 def new_scenario(**options):
     return scenario(**{"iso": disc, "versions": SINCE_2913, **options})
+
+
+# Records that hold addresses in the IOP's memory, which are others with a driver of another size. The checks of
+# these scenarios look at what is in them.
+CALLS, BLOCKS = {"skip": ("callback",)}, {"skip": ("callback", "sif_dma")}
 
 
 # ---- what is expected ----
@@ -703,6 +708,73 @@ def start_source(d, source, flags=RING_IOP, second=None, **more):
                    (words["pan"] & 0xFFFF) << 16, words["channel"], words["behind"], words["tag"], flags)
     d.check("handle", handle)
     return handle
+
+
+@new_scenario(versions=SINCE_300, **BLOCKS)
+def ring_source_of_the_main_processor(d):
+    """The block is fetched once, 64 bytes, and sent back after each piece with zeros behind its four words."""
+    setup(d, 2)
+    data = FILES["two"][1]
+    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1]:
+        source = Source(d, data, block_in_ee=True, data_in_ee=in_ee)
+        start = mark(d)
+        handle = start_source(d, source, flag)
+        d.ticks(2)
+        fetched = [(r.ee, r.size) for r in since(d, start) if r.kind == "other_data"]
+        d.check("the block first", (fetched[0][0] - source.at, fetched[0][1]), (0, 64))
+        d.check("then the data", [(at - source.ring, size) for at, size in fetched[1:]],
+                [(0, 2048), (0, H), (H, len(data) - H)] * in_ee)
+        d.check("sent back", [(r.ee - source.at, r.size) for r in since(d, start) if r.kind == "sif_dma"], [(0, 64)] * 2)
+        words = source.words(16)
+        d.check("block", [words[0], words[2] - words[1], words[3]] + words[4:], [0xC000, len(data), len(data)] + [0] * 12)
+        finish(d, handle)
+
+
+@new_scenario(versions=SINCE_300)
+def ring_source_pair_and_queue(d):
+    """Each file of a pair has its block; queued files are blocks too."""
+    setup(d, 4)
+    errors(d)
+    left, right = Source(d, FILES["two"][1]), Source(d, FILES["two"][1])
+    handle = start_source(d, left, second=right)
+    left.play(handle)
+    d.check("taken", [s.words()[3] for s in (left, right)], [len(FILES["two"][1])] * 2)
+    first, second = Source(d, FILES["two"][1]), Source(d, FILES["short"][1])
+    handle = start_source(d, first)
+    start_source(d, second, 0, behind=handle)       # its flag for the source is not looked at
+    d.ticks(30)
+    state(d, handle)
+    first.play(handle)
+    d.check("taken then", [s.words()[3] for s in (first, second)], [len(FILES[n][1]) for n in ("two", "short")])
+    d.check("no errors", causes(d), [])
+
+
+@new_scenario(versions=SINCE_300, **BLOCKS)
+def ring_source_without_functions(d):
+    """With the block in the main processor's memory the words from 0x10 on are not looked at."""
+    setup(d, 2)
+    errors(d)
+    function = d.sim.callback(5, 1, 3)
+    for flag, in_ee in ((RING_EE, True), (RING_EE_BLOCK, False))[:1]:
+        finish(d, start_source(d, Source(d, FILES["two"][1], 0xC000, True, in_ee, function, function, 77), flag))
+    d.check("no calls, no errors", [r for r in since(d) if r.kind == "callback"], [])
+
+
+@new_scenario(versions=SINCE_300)
+def ring_source_waits_for_the_drive(d):
+    """Its turn comes after a piece of a data read, as for other files in memory."""
+    setup(d)
+    d.ee_data(bytes(8 * SECTOR))            # where the data goes
+    read_data(d, 0, 8)
+    d.ticks(2)
+    source = Source(d, FILES["middle"][1])
+    handle = start_source(d, source)
+    d.ticks(5)
+    d.check("nothing yet", pieces(d), [])
+    d.ticks(10)
+    d.check("loaded in its turn", len(pieces(d)), 2)
+    source.play(handle)
+    d.ticks(5)
 
 
 # ---- reads that fail ----

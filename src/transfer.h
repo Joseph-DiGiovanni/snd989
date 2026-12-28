@@ -24,6 +24,7 @@ struct transfer {
     u32 spu_address, size;
     bool unwanted;                          /* it was taken back */
     void *context;
+    void (*arrived)(struct transfer *);     /* called before that, and does not wait for a tick that is lent */
     void (*done)(struct transfer *);
 };
 bool transfer_thread_start(int priority);

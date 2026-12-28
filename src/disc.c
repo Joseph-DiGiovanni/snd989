@@ -5,6 +5,7 @@
 #include "disc.h"
 
 #include "error.h"
+#include "feed.h"
 #include "interrupts.h"
 #include "iop.h"
 #include "thread.h"
@@ -152,19 +153,22 @@ static struct disc_request *take_request(void)
     return r;
 }
 
+/* A feed has reported its errors itself. */
 static bool copy_from_memory(const struct disc_request *r)
 {
-    struct sif_receive state;
-
-    if (r->medium == MEDIUM_IOP) {
+    switch (r->medium) {
+    case MEDIUM_IOP:
         if (r->to)
             memcpy(r->to, (const void *)r->place, r->bytes);
         return true;
+    case MEDIUM_MAIN:
+        if (fetch_from_main((const void *)r->place, r->to, r->bytes))
+            return true;
+        report_error(ERR_STREAM_NOT_FETCHED);
+        return false;
+    default:
+        return r->look ? feed_look(r->feed, r->to, r->bytes) : feed_take(r->feed, r->to, r->bytes);
     }
-    if (sceSifGetOtherData(&state, (const void *)r->place, r->to, r->bytes, 0) >= 0)
-        return true;
-    report_error(ERR_STREAM_NOT_FETCHED);
-    return false;
 }
 
 static void start_stream_read(struct disc_request *r)
