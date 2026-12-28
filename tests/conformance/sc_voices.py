@@ -17,7 +17,7 @@ FAST = 0x000F           # ADSR1: attack at once, sustain at full
 KEEP = 0x7FFFFFFF       # a volume that leaves the volume as it is
 
 
-RETAIL = {"2.8.2": 38210, "2.9.3": 771966}       # sectors of a bank of effects
+RETAIL = {"2.8.2": 38210, "2.9.3": 771966, "2.9.8": 417181}       # sectors of a bank of effects
 
 
 FACTOR, WHOLE = 258, 0x7FFE         # of a full volume, and what a square is divided by
@@ -185,7 +185,7 @@ def ranges(d):
     expect(d, "channel 0", [d.cmd(0x44, 0, 126) for _ in range(4)], [2, 3, 4, 6])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def split(d):
     """Command 0x0D: channel 1 on the first core and the rest on the second, or all everywhere; the second word is
     the way of the first core into the second's reverb."""
@@ -194,7 +194,8 @@ def split(d):
     m = mark(d)
     d.cmd(0x0D, 1, 1)
     expect(d, "mixer on", [w[2] for w in writes(d, m)], [0xF0F])
-    expect(d, "split", [d.cmd(0x44, c, 126) for c in (0, 1, 2, 7, 1)], [24, 0, 25, 26, 1])
+    last = 7 if d.version < "2.9.8" else 15
+    expect(d, "split", [d.cmd(0x44, c, 126) for c in (0, 1, 2, last, 1)], [24, 0, 25, 26, 1])
     expect(d, "channel 1 full", [d.cmd(0x44, 1, 126) for _ in range(23)], [*range(2, 24), -1])
     d.cmd(0x0D, 0, 0)
     expect(d, "mixer off", [w[2] for w in writes(d, m)], [0xF0F, 0xF0C])
@@ -207,7 +208,7 @@ def split(d):
 def channel_beyond(d):
     """A channel above the last counts as the last for the choice of a voice."""
     d.start()
-    d.cmd(0x4E, 7, 30, 31)
+    d.cmd(0x4E, 7 if d.version < "2.9.8" else 15, 30, 31)
     expect(d, "voices", [d.cmd(0x44, c, 126) for c in (40, 16, 99)], [30, 31, -1])
 
 
@@ -312,12 +313,13 @@ def range_backwards(d):
 
 @scenario()
 def reserved_stealing(d):
-    """Reserved voices with a low priority can be stolen."""
+    """Reserved voices with a low priority: US steals them, PAL passes them over."""
     d.start()
     d.cmd(0x4E, 0, 0, 2)
     expect(d, "reserved", [d.cmd(0x44, 0, p) for p in (50, 10, 30)], [0, 1, 2])
     d.ticks(1)
-    expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1])
+    us = d.version < "2.9.8"
+    expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1] if us else [-1, -1, -1])
 
 
 @scenario()
@@ -550,7 +552,7 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def exports(d):
     """The library's own calls: a voice's state, the lock, keys, the pan of MIDI."""
     d.start()
@@ -567,7 +569,7 @@ def exports(d):
     call(91, 0, 8)
     d.ticks(1)
     w = [v for _, _, v in writes(d, m)]
-    expect(d, "keys", w, [0x180, 0, 2, 2] + [0] * 2 + [0x22, 0x40])
+    expect(d, "keys", w, [0x180, 0, 2, 2] + [0 if d.version < "2.9.8" else 0x40] * 2 + [0x22, 0x40])
     expect(d, "lock", (call(71, 0), call(71, 0)), (1, 0))
     call(74)
     expect(d, "lock again", call(71, 1), 1)
@@ -581,7 +583,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -684,7 +686,7 @@ def sweep(d, handle, voice, steps, mode, table, volume_of, before):
     return got, wanted, before
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def pan_circle(d):
     """All angles around the listener, both ways, in all modes and with both tables: the values, and which side is
     inverted behind the listener."""
@@ -719,7 +721,7 @@ def pan_jumps(d):
     d.check("front in mode 2", registers(d, 0)[:2])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def own_pan_table(d):
     """Export 92: a table of the caller's, used where it lies; command 0x53 goes back to the driver's."""
     d.start()
@@ -743,7 +745,7 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
-@scenario(versions=("2.9.3", "2.9.5"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
 def volume_hook(d):
     """The game's function for volume channels: called with the limited value, before the writes, not for the refused
     channel."""
@@ -751,14 +753,15 @@ def volume_hook(d):
     table = d.sim.alloc(8)
     d.sim.write(table, [0, d.sim.callback(7)])
     d.sim.call("snd989", 107, table)
-    for channel, volume in ((0, 0x500), (3, -4), (7, 5), (8, 0x123), (16, 0x80)):
+    for channel, volume in ((0, 0x500), (3, -4), (7 if d.version < "2.9.8" else 15, 5), (8, 0x123), (16, 0x80)):
         d.cmd(0x09, channel, volume)
     d.check("calls", [(r.a0, r.a1) for r in d.sim.trace("callback")],
             [(0, 0x400), (3, 0), (8, 0x123), (16, 0x80)])       # which leaves out what is no change
+    master = 0x123 if d.version < "2.9.8" else 0x80
     order = [r.kind if r.kind == "callback" else r.value for r in d.sim.trace("callback", "set_param")][-6:]
-    pair = [0x123 * 16383 // 1024] * 2
+    pair = [master * 16383 // 1024] * 2
     d.check("before the writes", order,
-            ["callback"] * 3 + pair + ["callback"])
+            ["callback"] * 3 + pair + ["callback"] if d.version < "2.9.8" else ["callback"] * 4 + pair)
 
 
 @scenario()
@@ -783,7 +786,8 @@ def volume_product(d):
 def channel_volume(d):
     """Command 0x09: the limits, the master, the channel that is refused, and whom a change reaches."""
     d.start()
-    none, master = (7, 8)
+    us = d.version < "2.9.8"
+    none, master = (7, 8) if us else (15, 16)
     expect(d, "at the start", [d.cmd(0x0A, c) for c in (0, 6, master)], [0x400] * 3)
     m = mark(d)
     for v in (0x500, 0x200, 1, 0, -1, 0x3FF, 0x400):
@@ -829,7 +833,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -987,9 +991,9 @@ def tone_sounds_few_voices(d):
     expect(d, "no voice", play(d, bank, 0), 0)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def tone_sounds_gone(d):
-    """Without music there are no plain tone sounds."""
+    """PAL starts no plain tone sounds."""
     d.start()
     bank = d.bank(tone_bank(RECORDS, (127, 0, TONES)))
     expect(d, "handles", [play(d, bank, i) for i in range(4)], [0, 0, 0, 0])
@@ -1023,7 +1027,7 @@ def crowd(d):
     d.check("alive", [d.cmd(0x19, h) != 0 for h in handles])
 
 
-@scenario(versions=("2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.8.2", "2.9.3", "2.9.8"), iso=True)
 def retail_bank(d):
     """Sounds of a bank of the disc, moved around the listener, with a reverb and a crowd."""
     d.start()

@@ -87,13 +87,14 @@ def of_a_sequence(d):
 
 @sc_streams.stream_scenario()
 def of_a_stream(d):
+    """From 2.9.8 on its pan is brought into the range."""
     sc_streams.setup(d, 4)
 
     def begin():
         h = sc_streams.play(d, "long", "long2")
         d.ticks(60)
         return h
-    replace(d, begin, True)
+    replace(d, begin, d.version < "2.9.8")
 
 
 @scenario(music=True)

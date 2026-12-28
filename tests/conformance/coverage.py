@@ -100,7 +100,7 @@ def places(path, folder):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.5")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.8")
     p.add_argument("--iso", help="the game's disc, for the scenarios that need it")
     p.add_argument("--only", action="append", default=[], help="as in run.py")
     p.add_argument("--plans", help="a range of seeds for plans of fuzz.py to run as well")

@@ -23,7 +23,7 @@ import sc_streams as streams
 IOP, EE = 0x800, 0x2000
 EE_FILES = 0x1C00000
 SECTOR = {name: entry[0] for name, entry in streams.FILES.items()}
-# name: the files, the flags, where the files are, the files queued behind
+# name: the files, the flags, where the files are, the files queued behind; the last ones are PAL's
 KINDS = {
     "pair": (("long", "long2"), 0, 0, ()),
     "pair, cued, looping": (("long", "long2"), 5, 0, ()),
@@ -37,6 +37,15 @@ KINDS = {
     "no VAG, then one": (("junk",), 0, 0, ("long",)),
     "one, then no VAG": (("two",), 0, 0, ("junk",)),
     "tiny": (("tiny",), 0, 0, ()),
+}
+PAL_KINDS = {
+    "two voices": (("long",), 0x20, 0, ()),
+    "VPK, two voices": (("vpk two",), 0x20, 0, ()),
+    "two voices, then a VPK": (("two",), 0x20, 0, ("vpk two",)),
+    "pair from IOP memory": (("long", "long2"), 0, IOP, ()),
+    "pair from main memory": (("long", "long2"), 4, EE, ()),
+    "VPK from IOP memory": (("vpk two",), 0, IOP, ()),
+    "two voices from main memory": (("long",), 0x24, EE, ()),
 }
 ENDINGS = ("0x2F", "0x15", "0x18", "0x34", "0x35", "0x35 at once", "0x30, 0x35", "0x43, 0x34", "disc error",
            "none")
@@ -60,7 +69,8 @@ def start(d, kind):
             d.mine.append(first[i])
 
     def play(pair, behind, flags):
-        return d.cmd(0x2C, *pair, 1024 << 16, 0, 2, behind, *[], flags)
+        tag = [0] if d.version >= "2.9.8" else []
+        return d.cmd(0x2C, *pair, 1024 << 16, 0, 2, behind, *tag, flags)
 
     handle = play(first, 0, flags | source)
     if handle and queue:
@@ -115,7 +125,7 @@ def trial(d, kind, ending, tick, voices, buffers, seed):
         d.sim.cd_fault(100 if tick % 2 else 0, 700 if tick % 2 else 1100, 0x30, 1)
     handle = start(d, kind)
     if seed % 3 == 0:           # in company
-        start(d, KINDS["pair"])
+        start(d, PAL_KINDS["two voices"] if d.version >= "2.9.8" else KINDS["pair"])
     if ending == "0x43, 0x34":
         d.cmd(0x43)
     if tick:
@@ -148,7 +158,7 @@ def trial(d, kind, ending, tick, voices, buffers, seed):
 def job(case):
     module, version, name, *rest, seed = case
     options = {"spu_rate": 20000000000} if seed % 2 else {}
-    kind = KINDS[name]
+    kind = {**KINDS, **PAL_KINDS}[name]
     entry = harness.Scenario("ending", None, True, (version,), (), options, ())
     found = []
     entry = entry._replace(function=lambda d: found.append(trial(d, kind, *rest, seed)))
@@ -159,13 +169,14 @@ def job(case):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--module", required=True)
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.5")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.8")
     p.add_argument("--step", type=int, default=1, help="ticks between the endings")
     p.add_argument("-j", type=int, default=1, metavar="N", help="how many to run at the same time")
     a = p.parse_args()
     r = random.Random(1)
+    kinds = {**KINDS, **(PAL_KINDS if a.version >= "2.9.8" else {})}
     cases = [(a.module, a.version, name, ending, tick, voices, r.randint(2, 4), r.randrange(10 ** 6))
-             for name in KINDS for ending in ENDINGS for tick in range(0, 41, a.step) for voices in (1, 2, 3)]
+             for name in kinds for ending in ENDINGS for tick in range(0, 41, a.step) for voices in (1, 2, 3)]
     streams.disc()
     bad = collections.defaultdict(list)
     with concurrent.futures.ProcessPoolExecutor(a.j, multiprocessing.get_context("fork")) as pool:

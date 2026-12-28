@@ -3,7 +3,7 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-Four builds are described:
+Five builds are described:
 
 | Name here | Version | Game | Built |
 |---|---|---|---|
@@ -11,12 +11,14 @@ Four builds are described:
 | **2.8.2** | 2.8.2 | a prototype of *Sly Cooper*, May 19, 2002 | not known |
 | **US** | 2.9.3, prerelease 8 | *Sly Cooper and the Thievius Raccoonus* | August 21, 2002 |
 | **2.9.5** | 2.9.5, pre-release 3 | *Ratchet & Clank* | September 6, 2002 |
+| **PAL** | 2.9.8 | *Sly Raccoon* | October 25, 2002 |
 
-The text is about US. Each page has a section for every other version. "2.8.2" and "2.9.5" give the
-differences from US. "2.6.8" gives those from 2.8.2, the section behind it. What a section does not name is as
-in the version it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2, 2.9.3 and 2.9.5.
+The text is about US. Each page has a section for every other version, in their order. "2.8.2", "2.9.5" and
+"PAL" give the differences from US; what 2.9.5 has of PAL is said in its section. "2.6.8" gives those from
+2.8.2, the section behind it. What a section does not name is as in the version it starts from. The scenarios
+of the tests name the versions 2.6.8, 2.8.2, 2.9.3, 2.9.5 and 2.9.8.
 
-Music was an option of the build. 2.6.8, 2.8.2 and US have it, 2.9.5 has not.
+Music was an option of the build. 2.6.8, 2.8.2, US and PAL have it, 2.9.5 has not.
 
 | Page | Contents |
 |---|---|

@@ -398,7 +398,7 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def tone_sounds_are_gone(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 64, 5) for k in (1, 2, 3)], [tone()]))
@@ -451,7 +451,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def play_by_name_commands_do_nothing(d):
     d.start()
     named(d)
@@ -461,7 +461,7 @@ def play_by_name_commands_do_nothing(d):
     d.check("voices", d.playing(), [])
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -475,7 +475,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -488,7 +488,7 @@ def sound_data(d):
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def play_from_a_packet(d):
     d.start()
     first, second, _ = named(d)
@@ -840,7 +840,7 @@ def ramps_that_replace_ramps(d):
     follow(d, "volume, mode 3", 40)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"))
 def mode_3_after_a_fade_to_minus_4(d):
     """The old target counts as -4, the new one as 0: 100 * 80 / 4 = 2000 ticks, so a step every 20 ticks."""
     d.start()
@@ -972,7 +972,7 @@ def family_pause_and_stop(d):
     d.check("stopped", d.playing(), [])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def family_left_behind_by_a_fade(d):
     d.start()
     bank, h = family(d)
@@ -1227,14 +1227,14 @@ def exported_functions(d):
 
 # ---- with the disc ----
 
-SECTORS = {"2.6.8": (123171, 126459, 186638), "2.8.2": (38210, 6863, 37923), "2.9.3": (771966, 774816, 12345)}         # effects, music, a voice stream
+SECTORS = {"2.6.8": (123171, 126459, 186638), "2.8.2": (38210, 6863, 37923), "2.9.3": (771966, 774816, 12345), "2.9.8": (417181, 392302, 12345)}         # effects, music, a voice stream
 
 
 def stream(d, sector, volume=FULL, cued=0):
-    return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, *[], cued)
+    return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, *([0] if d.version >= "2.9.8" else []), cued)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_effects(d):
     """Every sound of a bank of the game, one after another, some changed, faded or stopped."""
     d.start()
@@ -1255,7 +1255,7 @@ def disc_effects(d):
             d.check("nothing left", d.cmd(0x19, h), 0)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_music(d):
     d.start()
     bank = d.load(3, SECTORS[d.version][1], 0)
@@ -1279,7 +1279,7 @@ def disc_music(d):
     d.ticks(100)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_stream(d):
     """What is particular to streams in the commands for all sounds."""
     d.start()
@@ -1312,7 +1312,7 @@ def disc_stream(d):
     d.check("ends after", life)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_cued_stream_is_started_by_continue(d):
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)

@@ -1,7 +1,7 @@
 # Block sounds
 
-The page is confirmed by running the original module in the simulator, on grains written for the purpose,
-and by parsing the banks of the disc. What was only read is marked.
+The page is confirmed by running both original modules in the simulator, on grains written for the purpose,
+and by parsing the banks of both discs. What was only read is marked.
 
 A *block sound* is a sound of an `SBlk` bank. It is a small program: a list of up to 127 *grains* that play
 samples, wait, draw random numbers, jump, start other sounds and set up oscillators. This page says how the
@@ -141,7 +141,7 @@ An endless loop with no delay in it hangs the original (section 13).
 
 `s16 @8` is a signed 16-bit argument at offset 8 of the grain. "Fails" always prints the error (or calls the
 error handler) named, see [10-module.md](10-module.md), and then ends the sound. "Disc" is the number of
-grains of that type in the banks of *Sly Cooper*.
+grains of that type in the banks of *Sly Cooper*; the US and PAL discs have the same ones.
 
 | Type | Disc | Arguments | What it does |
 |---|---:|---|---|
@@ -245,7 +245,7 @@ Notes:
   sound is active with a position, the grain fails again when its countdown runs out, and the release part
   starts over, for as long as it starts voices. "Stop all" then never returns (section 13).
 - A choice that was running when the stop came is not cancelled.
-- No bank on the disc has a `0x2B` grain, so in *Sly Cooper* a stop is always step 3.
+- No bank on either disc has a `0x2B` grain, so in *Sly Cooper* a stop is always step 3.
 
 ### The order of stops
 
@@ -641,7 +641,7 @@ their users: [10-module.md](10-module.md), [40-banks.md](40-banks.md), [70-strea
 
 ## 13. What the original does not survive
 
-Banks made with the original's own tools do not contain these, and the disc's do not. The original was seen to
+Banks made with the original's own tools do not contain these, and the discs' do not. The original was seen to
 stop or go wild on them, except where marked. A replacement has to stay alive; how is its own choice, and this
 is what is asked of it:
 

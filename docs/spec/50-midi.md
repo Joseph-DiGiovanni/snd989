@@ -1,7 +1,7 @@
 # Music: sequences and instruments
 
-Confirmed by running the original in the simulator with made-up sequences, except what is marked *(read, not
-run)*. The counts under "What the game uses" come from the data on its disc.
+Confirmed by running both originals in the simulator with made-up sequences, except what is marked *(read, not
+run)*. The counts under "What the games use" come from the data on both discs.
 
 A music sound plays *sequences*: standard MIDI events in a compact form, with a small script language in
 system-exclusive events. The bank file ([40-banks.md](40-banks.md)) holds the data; this page says what
@@ -164,7 +164,7 @@ sequence.
 | 0xA0 | | error 0x62 with 0xA0; the sequence ends |
 | 0xB0 | controller, value | see "Controllers" |
 | 0xC0 | program | the channel's program for later notes |
-| 0xD0 | key | **note off**, with one data byte. This is the compact form the game's music uses for every note off. It is not channel pressure |
+| 0xD0 | key | **note off**, with one data byte. This is the compact form both games' music uses for every note off. It is not channel pressure |
 | 0xE0 | low, high | pitch bend |
 | 0xF0 | | first data byte 0x75: script, see below. Otherwise everything through the next 0xF7 is passed over with error 0x61, and the sequence goes on |
 | 0xF1 to 0xFE | | error 0x62 with 0xF0; the sequence ends |
@@ -197,7 +197,7 @@ need the next rule. For a track that has no time a replacement should end the se
 **Silent parts.** The handle word that a sequence block carries in the file ([40-banks.md](40-banks.md)) gives
 the part's kind in bits 24 to 28. Ordinary parts have 3 there. A part with 0 is started, stopped, paused and
 counted as playing like any other, but its events are never read: it makes no sound, runs no script and never
-ends by itself. It keeps the group playing in silence until something stops it. The game has such parts,
+ends by itself. It keeps the group playing in silence until something stops it. Both games have such parts,
 whose events are only `00 FF 2F 00`.
 
 ### Controllers
@@ -388,7 +388,7 @@ Notes:
 
 Starting a group does **not** clear them. Each of the 4 groups the driver can play keeps what the last group
 in that place left; the first free place is taken, so usually the same one. After the driver is loaded they
-are 0. Music has to set its registers in part 0, and the game's music does. A replacement should keep
+are 0. Music has to set its registers in part 0, and the games' music does. A replacement should keep
 registers the same way, but must not run macros left by a group whose bank is gone.
 
 ## The level and the registers from outside
@@ -398,7 +398,7 @@ registers the same way, but must not run macros left by a group whose bank is go
 | 0x26 | none | the level | |
 | 0x27 | level (s32) | none | sets the level: below 0 becomes 0, above 127 becomes 127. It is 0 when the driver starts and does not change when sounds start or stop |
 | 0x28 | handle, register | the register's value, a signed byte widened to 32 bits; 0 if the handle is not of a playing group | the register number is not checked: above 15 the result is meaningless |
-| 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. Register above 15 (as unsigned): error 0x5C with the register and the value, and the write is still done, out of bounds; a replacement should not write |
+| 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. Register above 15 (as unsigned): error 0x5C with the register and the value, and in US the write is still done, out of bounds; a replacement should not write |
 
 A handle of another kind of sound gives no message; a handle that looks like a group's with a place above 3
 gives the usual error of a bad handle (0x65, [30-sounds.md](30-sounds.md)). The same four functions are in the
@@ -467,9 +467,9 @@ A group counts as playing (command 0x19) until its last part ends; its parts hav
 
 The form of the message is in [10-module.md](10-module.md).
 
-## What the game uses
+## What the games use
 
-Counted in all music of the disc, reading each track once from its first byte:
+Counted in all music of both discs, reading each track once from its first byte:
 
 - All music is kind 5: groups of 2 to 17 parts, `ppq` 480, record volume 127, pan 0, volume channel 1.
 - Events: 0x90 with a velocity above 0, 0xD0, 0xC0, 0xE0, meta 0x51 and 0x2F, and scripts. No controllers at

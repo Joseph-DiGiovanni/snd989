@@ -471,12 +471,13 @@ paused, when it goes on. The volume of the channel (0x09) works on a stream as o
 VOLR already, with the stream's new volume and pan. What the file adds is still that of the file whose header
 was last read into the same buffer: full volume and pan 0 for a mono file, 270 or 90 for a side of a pair,
 volume and pan of the channel for a VPK. The voice has no sound yet, and the start writes the right values. If
-no header has been read into the buffer since 0x2A, the original takes what the memory it was given holds, which
-can be a value of streams before the last 0x35. A replacement takes 0. With volume 0x400 after a mono file 0x1B
-writes 0x1FFE, 0x1FFE (0x1FBE in 2.6.8 and 2.8.2). A stop writes 0. 0x09 writes what the voice remembers
-([20-voices.md](20-voices.md), "Volume"): in every version the pair of the sound that had the voice before, if
-that ended by itself or was an effect; 0, 0 if there was none or it was a stream that was stopped; after a 0x1B
-or a step of 0x22 the pair of that, where they write; and after a stop 0, 0.  A replacement does the same.
+no header has been read into the buffer since 0x2A, both are 0: from 2.9.8 on 0x2A sees to that, before the
+original takes what the memory it was given holds, which can be a value of streams before the last 0x35. A
+replacement takes 0. With volume 0x400 after a mono file 0x1B writes 0x1FFE, 0x1FFE (0x1FBE in 2.6.8 and 2.8.2).
+A stop writes 0. 0x09 writes what the voice remembers ([20-voices.md](20-voices.md), "Volume"): in every version
+the pair of the sound that had the voice before, if that ended by itself or was an effect; 0, 0 if there was
+none or it was a stream that was stopped; after a 0x1B or a step of 0x22 the pair of that, where they write; and
+after a stop 0, 0.  A replacement does the same.
 
 **Handles of other sounds.** 0x2D to 0x33, 0x4F and word 5 of 0x2C are only for handles of streams. The
 original does not check this: with the handle of a sound that plays but is no stream, it takes that sound's
@@ -711,8 +712,8 @@ A game cannot rely on these, and a new driver should not have them.
 - **VPK voices.** The voices for channels from the second on are not checked: if none is free, memory outside
   the voice table is written. And if a VPK plays in its turn behind a VPK (flag 8), the first one's voices from
   the second channel on are never given back: 0x42 goes on showing them, after 0x34 and 0x35 too. The stream
-  buffers of these channels are lost with them, until streaming is set up anew. This was seen in 2.9.5. A new
-  driver must free both.
+  buffers of these channels are lost with them, until streaming is set up anew. This was seen in 2.9.5 and PAL.
+  A new driver must free both.
 - **Fast reuse.** If a stream is stopped while its *queued* file is being read, the buffer is given back at
   once. A stream started into it before the read is done takes the old data for its own header: it ends with
   cause 0x45, or plays with the other file's rate and length. The same happens to a file queued behind another

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Block sounds: volume, pan and priority of tones, children, the ways to end, exported functions, whole programs at
-random, and the disc's own sounds (60-blocks.md, 2, 3, 5 to 7, 10 and 11)."""
+random, and the disc's own sounds (60-blocks.md, 2, 3, 5 to 7, 10, 11 and PAL)."""
 
 import random
 
@@ -404,7 +404,20 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.9.8",))
+def a_parent_with_a_voice_on_core_1(d):
+    """The end of its child leaves it alone. The US original forgets it, which is a fault not to be copied."""
+    d.start()
+    b = d.bank(bank(sound([tone(volume=9)] * 24 + [wait()]), sound([tone(), child(2)]), sound([tone(SHORT)])))
+    play(d, b, 0)
+    h = play(d, b, 1)
+    d.ticks(40)
+    alive(d, "alive", h, True)
+    stop(d, h)
+    alive(d, "alive", h, False)
+
+
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def a_parent_can_wait_for_ever(d):
     """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain."""
     d.start()
@@ -426,7 +439,7 @@ def a_parent_can_wait_for_ever(d):
         alive(d, "stopped", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def a_waiting_parent_and_a_stopped_child(d):
     """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
     it; one that has grains left does not."""
@@ -481,7 +494,7 @@ def fades_before_the_first_tone(d):
 
 @scenario(versions=SINCE_282)
 def a_silent_sound_in_the_middle(d):
-    """A child without voices between two others: it and all before it stay."""
+    """A child without voices between two others: US keeps it and all before it, PAL does not."""
     d.start()
     b = d.bank(
         bank(
@@ -653,7 +666,7 @@ def release_part_with_jumps(d):
         alive(d, "over", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def release_part_and_children(d):
     """A stop goes to the children after the release part has run, also to one it started; each runs its own."""
     d.start()
@@ -784,7 +797,7 @@ def first_sounds_with_release_parts(d):
         )
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
 def a_release_part_starts_a_child(d):
     """In a sound without any before it: the child is stopped in the same go."""
     d.start()
@@ -903,7 +916,7 @@ def one_grain(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def a_changed_record(d):
     """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
     d.start()
@@ -952,10 +965,10 @@ def reverb_fades_cut_short(d):
     d.ticks(20)
 
 
-# ---- from 2.9.5 on ----
+# ---- PAL ----
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def registers_from_outside(d):
     """Commands 0x5C to 0x5F: registers given at the start, read and set; bad numbers and handles."""
     d.start()
@@ -982,7 +995,7 @@ def registers_from_outside(d):
     d.check("stopped", d.reply[1], 0)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def children_by_name(d):
     """In any bank, also stopped by name; an unknown name starts nothing after its random numbers are drawn."""
     d.start()
@@ -1010,7 +1023,7 @@ def children_by_name(d):
     d.ticks(15)
 
 
-@scenario(versions=("2.9.5",), skip=("callback",))
+@scenario(versions=("2.9.5", "2.9.8"), skip=("callback",))
 def a_grain_calls_a_plug_in(d):
     """Grain 0x07: the function's result is more delay, or below 0 the end; without a plug-in it is 0.
 
@@ -1118,8 +1131,9 @@ def random_programs(seed):
     def one(d):
         rng = random.Random(seed)
         d.start()
-        for channel in range(3):
-            d.cmd(0x4E, channel, 0, 23)
+        if d.version < "2.9.8":  # stay on core 0: see a_parent_with_a_voice_on_core_1
+            for channel in range(3):
+                d.cmd(0x4E, channel, 0, 23)
         sounds = [sound([tone(SHORT, volume=60)]), sound([tone(ONE_SHOT, volume=30, pan=90), wait(20)])]
         for i in range(10):
             sounds.append(
@@ -1173,11 +1187,11 @@ for _seed in range(12):
     random_programs(_seed)
 
 
-# The sectors of the block banks on the discs of Sly Cooper (the prototype and US), and how many sounds they have.
-BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96)), "2.9.3": ((771966, 80), (776611, 169), (782334, 136), (785151, 121), (802213, 102), (805926, 98), (871394, 65))}
+# The sectors of the block banks on the discs of Sly Cooper (the prototype and US) and Sly Raccoon (PAL), and how many sounds they have.
+BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96)), "2.9.3": ((771966, 80), (776611, 169), (782334, 136), (785151, 121), (802213, 102), (805926, 98), (871394, 65)), "2.9.8": ((417181, 80), (436530, 169), (451929, 136), (465346, 121), (526807, 102), (546447, 98), (846450, 65))}
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def the_games_own_sounds(d):
     """Every sound of the first block banks of the disc, one started each 5 ticks, 8 at a time."""
     d.start()
@@ -1199,7 +1213,7 @@ def the_games_own_sounds(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def the_games_children_and_oscillators(d):
     """A long run of the sounds of the disc that start others, with volume, pan and bend moving."""
     d.start()

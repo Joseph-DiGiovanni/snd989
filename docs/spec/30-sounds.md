@@ -1,7 +1,7 @@
 # Sounds and their handles
 
-This page was confirmed by running the original in the simulator with banks made for the purpose
-and with the disc's own; what was not run is marked *(read, not run)*.
+This page was confirmed by running the original, US and PAL, in the simulator with banks made for the purpose
+and with the discs' own; what was not run is marked *(read, not run)*.
 
 A *sound* is one thing started by a play command: a tone sound, a piece of music, a block sound or a stream.
 This page says how sounds are numbered, started, changed, faded, paused and ended, whatever their type. What
@@ -46,8 +46,8 @@ the value given for them below.
 
 One kind of invented value is not stale in the original: the value of a slot that is free. That is a handle
 with bit 31 cleared after its sound has ended and before the slot is used again (0x05000007 after
-0x85000007), and, for a slot not used yet, the serial number 1 (0x05000001; 1 for the first tone sound).
-While the sound plays, the same value is stale. The driver never gives out such a value, so a game does
+0x85000007), and, for a slot not used yet, the serial number 1 (0x05000001; 1 for the first tone sound in
+US). While the sound plays, the same value is stale. The driver never gives out such a value, so a game does
 not have one. Every command that takes a handle accepts it as a sound that plays:
 
 - 0x19 and 0x21 return the value, 0x1D and 0x28 what the last sound left there;
@@ -199,7 +199,7 @@ sound -1 and a sound name. Neither the index nor whether the bank has such data 
 | 0x26-0x29 registers | - | - | 0x28, 0x29 | - | - |
 
 The registers are on [50-midi.md](50-midi.md): 0x26 and 0x27 read and set one global value and take no
-handle; 0x28 and 0x29 read and set the 16 registers of a group. Nothing outside can reach the
+handle; 0x28 and 0x29 read and set the 16 registers of a group. In US nothing outside can reach the
 registers of a block sound.
 
 Changes to volume, pan and pitch are written to the voices' registers inside the command, not in the next
@@ -353,8 +353,8 @@ there. Values from 0 on are the ones to use otherwise.
 
 - **Streams**: base is the volume the stream was started with. A stream started at volume 512 (63 of 127)
   can only be raised to 63 by a ramp to 1024, while 0x1B with 1024 gives 127.
-- **Group music**: base is 0, because the driver does not set it for this type.
-  Every ramp of a group's volume therefore goes to silence, whatever volume is asked for.
+- **Group music**: base is 0, because the driver does not set it for this type in
+  either version. Every ramp of a group's volume therefore goes to silence, whatever volume is asked for.
 - **Block sounds**: each step sets the volume n as 0x1B with the volume -n does, so the volume the next step
   starts from is
 
@@ -533,7 +533,7 @@ next tick. Voices keyed on or off during the walk reach the sound chip together 
 
 A game can notice how long the driver takes over a batch of commands. It can ask its next question in the
 same frame if the answer comes early enough, otherwise a frame later, and a faster driver then starts the
-sounds after it a frame early. So the work described here is part of the behavior.
+sounds after it a frame early. So the work described here is part of the behavior, in both versions.
 
 To find the voices of a sound the driver examines **all 48 voices**, from the first to the last, and asks of
 each whether it is one of the sound's. It does not end early when it has found all of them, nor when the sound
@@ -584,16 +584,16 @@ Tone sounds are like block sounds in all this.
 The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
 one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
 
-| | Instructions |
-|---|---|
-| 0x1B with a new volume | 1472 / 2010 |
-| 0x1F | 1301 / 1557 |
-| 0x21, new volume, modifier and bend | 4099 / 5149 |
-| 0x15 | 1603 / 1780 |
-| 0x15 while paused | 1650 / 1898 |
-| 0x1F, no voice | 1173 |
-| 0x1F, two children, a voice each | 3748 |
-| 0x1F, stale handle | 145 |
+| | US | PAL |
+|---|---|---|
+| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 |
+| 0x1F | 1301 / 1557 | 1304 / 1560 |
+| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 |
+| 0x15 | 1603 / 1780 | 1614 / 1793 |
+| 0x15 while paused | 1650 / 1898 | 1662 / 1914 |
+| 0x1F, no voice | 1173 | 1176 |
+| 0x1F, two children, a voice each | 3748 | 3761 |
+| 0x1F, stale handle | 145 | 146 |
 
 ## Exported functions
 

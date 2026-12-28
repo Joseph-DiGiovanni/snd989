@@ -375,9 +375,9 @@ def voices_and_stop_all(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def voices_region_size(d):
-    """The second word, from 2.9.5 on: the region of each channel."""
+    """PAL's second word: the region of each channel."""
     d.start()
     before = d.cmd(0x4A)
     ring = open_ring(d, SLOT, format=VOICE, spu_size=0x2000)

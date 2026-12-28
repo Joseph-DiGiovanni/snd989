@@ -271,7 +271,7 @@ def play_streams(d, items, times):
     for n, item in enumerate(items):
         cued = n % 2 == 0
         times.append((item.sector, d.sim.time))
-        words = [item.sector, 0, 0x400 << 16, 0, 2, 0] + [int(cued)]
+        words = [item.sector, 0, 0x400 << 16, 0, 2, 0] + ([0] if d.version >= "2.9.8" else []) + [int(cued)]
         handle = d.cmd(0x2C, *words)
         d.check(f"start {item.sector}", handle)
         if cued:
@@ -353,7 +353,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.5")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.8")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

@@ -140,7 +140,7 @@ def begun(d, handle):
 def play(d, name, second=None, volume=1024, pan=0, channel=2, behind=0, flags=0, tag=0, offsets=(0, 0), what="handle"):
     first = FILES[name][0] if isinstance(name, str) else name
     words = [first, FILES[second][0] if second else 0, volume << 16 | offsets[0], (pan & 0xFFFF) << 16 | offsets[1], channel, behind]
-    handle = d.cmd(0x2C, *words, *[], flags)
+    handle = d.cmd(0x2C, *words, *([tag] if d.version >= "2.9.8" else []), flags)
     d.check(what, handle)
     return handle
 
@@ -614,7 +614,7 @@ def stream_queue_added_late(d):
 def stream_queue_full(d):
     setup(d)
     handle = play(d, "middle", flags=CUED)
-    d.check("taken", [d.cmd(0x2C, FILES["short"][0], 0, 1024 << 16, 0, 2, handle, *[], 0) for _ in range(66)])
+    d.check("taken", [d.cmd(0x2C, FILES["short"][0], 0, 1024 << 16, 0, 2, handle, *([0] if d.version >= "2.9.8" else []), 0) for _ in range(66)])
     d.check("files", d.cmd(0x30, handle))
     d.cmd(0x2F, handle)
     finish(d, handle)
@@ -924,7 +924,7 @@ def later_channel_is_outside_from_the_key_on(d):
 
 @stream_scenario()
 def queued_file_answers_for_the_first(d):
-    """0x4F is 1 before the first key-on if a queued file that fits in one half is in the chip."""
+    """0x4F is 1 before the first key-on if a queued file that fits in one half is in the chip; of a pair up to PAL."""
     for queued, pair, early in (("short", False, True), ("= H", False, True), ("H + 16", False, False), ("2H", False, False),
                                 ("short", True, True)):
         setup(d, 4)
@@ -1153,9 +1153,10 @@ def exports_read_to_iop(d):
 def exports_of_streams(d):
     setup(d, 3)
     sector = FILES["middle"][0]
-    a = call(d, 49, sector, 0, 0, 0, 1024, 90, 2, 0, *[], 0)
-    b = call(d, 49, sector, 0, 0, 0, 512, -1, 2, 0, *[], REVERB)
-    c = call(d, 49, sector, 0, 0, 0, 512, -2, 2, 0, *[], CUED)
+    tag = [0] if d.version >= "2.9.8" else []
+    a = call(d, 49, sector, 0, 0, 0, 1024, 90, 2, 0, *tag, 0)
+    b = call(d, 49, sector, 0, 0, 0, 512, -1, 2, 0, *tag, REVERB)
+    c = call(d, 49, sector, 0, 0, 0, 512, -2, 2, 0, *tag, CUED)
     d.check("handles", [a, b, c])
     d.ticks(100)
     voices(d)
@@ -1201,6 +1202,8 @@ def take_drive(d):
 def drive_refuses_reads(d):
     """A read that can not even be started: the error is -1 when the drive has none to report."""
     setup(d)
+    if d.version >= "2.9.8":
+        errors(d)       # US reports an error too many here, 0x40, for what the drive does for others
     take_drive(d)
     finish(d, play(d, "middle"))
     d.ticks(30)
@@ -1212,10 +1215,11 @@ def drive_refuses_reads(d):
     take_drive(d)
     d.check("for the IOP", [call(d, 62, FILES["data"][0], 4, at), call(d, 64, 0), call(d, 66)], [1, 0, -1])
     d.ticks(30)
-    read_data(d, 3, 2)
-    d.ticks(60)
-    d.check("then right", data_sum(d, 2))
-    finish(d, play(d, "short"))
+    if d.version < "2.9.8":       # in PAL the original takes the next read for a failed one
+        read_data(d, 3, 2)
+        d.ticks(60)
+        d.check("then right", data_sum(d, 2))
+        finish(d, play(d, "short"))
 
 
 @stream_scenario(options={"cd_seek": 0.05})
@@ -1632,12 +1636,12 @@ def stream_loop_with_largest_right_offset(d):
         finish(d, handle)
 
 
-# ---- files in memory, tags, two voices ----
+# ---- only in PAL ----
 
 PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
 
 
-@stream_scenario(versions=("2.9.5",))
+@stream_scenario(versions=("2.9.5", "2.9.8"))
 def pal_two_voices(d):
     setup(d)
     handle = play(d, "middle", flags=TWO_VOICES, pan=30)
@@ -1654,7 +1658,7 @@ def pal_two_voices(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.5",))
+@stream_scenario(versions=("2.9.5", "2.9.8"))
 def pal_queue_flags(d):
     setup(d, 2)
     d.check("only behind", play(d, "short", behind=0x84000077, flags=ONLY_BEHIND, what="nothing to queue behind"))
@@ -1669,7 +1673,7 @@ def pal_queue_flags(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.5",))
+@stream_scenario(versions=("2.9.5", "2.9.8"))
 def pal_only_behind(d):
     """Flag 0x10 with no handle, a stale one and one of a stream that plays."""
     setup(d, 2)
@@ -1709,7 +1713,7 @@ def seam_with_a_last_piece_of_two_blocks(d):
 
 @stream_scenario()
 def volume_before_the_header(d):
-    """0x1B and 0x22 go by the file whose header was last read into the buffer."""
+    """0x1B and 0x22 go by the file whose header was last read into the buffer; in 2.9.8 0x2A forgets it."""
     half, full = (0x1FBE, 0x3F80) if d.version < "2.9.3" else (0x1FFE, 0x3FFF)
 
     def written(before):
@@ -1728,6 +1732,8 @@ def volume_before_the_header(d):
         finish(d, handle)
         d.ticks(4)
     setup(d, 2)
+    if d.version >= "2.9.8":                # before, it is what the memory holds
+        check("a new buffer", 0, 0)
     for name, second, wanted in (("long", None, (half, half)), ("long", "long2", (full, 0)), ("vpk", None, (full, 0))):
         handle = play(d, name, second)
         d.ticks(40)
@@ -1735,6 +1741,10 @@ def volume_before_the_header(d):
         finish(d, handle)
         d.ticks(4)
         check(f"after {name}, {second}", *wanted)
+    if d.version >= "2.9.8":
+        d.cmd(0x35)
+        d.cmd(0x2A, 2, 2 * H, 1, 1)
+        check("after 0x2A", 0, 0)
 
 
 @stream_scenario()
@@ -1785,7 +1795,8 @@ def stream_started_while_all_are_stopped(d):
     begin = d.sim.tick
     stop = d.sim.start_call(d.sim.function("snd989", 57), priority=20)
     d.run(1 / 4800)
-    start = d.sim.start_call(d.sim.function("snd989", 49), FILES["long2"][0], 0, 0, 0, 1024, 0, 2, 0, LOOP, priority=10)
+    tag = [0] if d.version >= "2.9.8" else []
+    start = d.sim.start_call(d.sim.function("snd989", 49), FILES["long2"][0], 0, 0, 0, 1024, 0, 2, 0, *tag, LOOP, priority=10)
     d.run(1 / 4800)
     new = d.sim.finish_call(start)
     d.check("started", new)
@@ -1826,10 +1837,10 @@ def calls_wait_for_the_lock_while_a_stream_plays(d):
 
 # ---- files of the game's disc ----
 
-RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631)}
+RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631), "2.9.8": (12345, 12363)}
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def retail_streams(d):
     """As the game plays them: one buffer of 8 KiB, cued and let go."""
     setup(d)
@@ -1841,7 +1852,7 @@ def retail_streams(d):
         finish(d, handle)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def retail_stream_and_data(d):
     setup(d)
     handle = play(d, RETAIL[d.version][1], volume=700, pan=45)
@@ -1853,7 +1864,7 @@ def retail_stream_and_data(d):
     d.check("stopped", begun(d, handle))
 
 
-@stream_scenario(versions=("2.9.5",))
+@stream_scenario(versions=("2.9.5", "2.9.8"))
 def pal_vpk_with_two_voices(d):
     """A VPK has a voice for each channel, whatever the flag says."""
     setup(d, 2)
@@ -1863,3 +1874,56 @@ def pal_vpk_with_two_voices(d):
     state(d, handle)
     d.check("voices", len(d.playing()))
     finish(d, handle)
+
+
+@stream_scenario(versions=("2.9.8",), options=dict(other_fault=0x400000))
+def file_in_main_memory_that_can_not_be_read(d):
+    """The stream ends with cause 0x6E."""
+    setup(d)
+    errors(d)
+    at = d.ee_data(FILES["two"][1])
+    handle = play(d, at, flags=IN_EE)
+    d.ticks(4)
+    d.check("ended", d.cmd(0x4F, handle), -1)
+    d.check("causes", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x6E, 0)])
+
+
+@stream_scenario(versions=("2.9.8",))
+def voices_let_go_go_by_the_place_of_their_stream(d):
+    """Whether 0x09 writes to a voice that dies away, and whether it triggers a ducker: always, also when the stream
+    that had it was paused, or the one that has its place in the table by now is."""
+    for ended in ("plays", "cued", "paused"):
+        for new in (None, 0, CUED):
+            setup(d, 4)
+            for channel, voice in ((5, 0), (1, 0), (2, 10), (4, 20)):
+                d.cmd(0x4E, channel, voice, voice)
+            b = d.bank(grains.bank(grains.sound([grains.tone(adsr2=0x9FD0, priority=50), grains.wait()], channel=5),
+                                   grains.sound([grains.tone(), grains.wait()], channel=4)))
+            d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+            d.ticks(5)
+            old = play(d, "two", channel=1, flags=CUED if ended == "cued" else 0)
+            d.ticks(2)                                      # it has the voice, and is stopped before its key-on
+            if ended == "paused":
+                d.cmd(0x2D, old)
+            d.cmd(0x2F, old)
+            d.ticks(25)
+            if new is not None:
+                handle = play(d, "long", channel=2, flags=new)
+                d.check("the place", handle >> 16 & 0xFF, old >> 16 & 0xFF)
+                d.ticks(3)
+            name = f"{ended} {new}"
+            d.check(f"{name}: dies away", d.cmd(0x42, 0) & 1, 1)
+            before = len(d.sim.trace())
+            d.cmd(0x09, 1, 700)
+            d.check(f"{name}: written", any(r.register == "VOLL" for r in d.sim.trace()[before:]), True)
+            d.cmd(0x09, 1, 1024)
+            d.cmd(0x11, b, 1, 1024, 0, 0, 0)
+            d.ticks(4)
+            d.cmd(0x60, 0, 1, 1 << 4, 0, 0, 0, 0)           # channel 1 turns channel 4 down to 0
+            d.ticks(8)
+            d.check(f"{name}: triggers", d.voice(20)["volume_left"] == 0, True)
+            d.cmd(0x60, 0, -1, 0, 0, 0, 0, 0)
+            d.cmd(0x18)
+            d.ticks(400)
+            d.cmd(0x35)
+            d.cmd(0x0D, 0, 0)

@@ -10,8 +10,8 @@ COMMANDS, LOADS = 0x123456, 0x123457
 ERROR = 100                                     # the number of the callback that stands for the error handler
 SOUND_MEMORY = 0x200000 - 0x5040
 # Sectors of a bank of effects and of a stream on the games' discs
-EFFECTS = {"2.6.8": 123171, "2.8.2": 38210, "2.9.3": 771966}
-STREAM = {"2.6.8": 186638, "2.8.2": 37923, "2.9.3": 12345}
+EFFECTS = {"2.6.8": 123171, "2.8.2": 38210, "2.9.3": 771966, "2.9.8": 417181}
+STREAM = {"2.6.8": 186638, "2.8.2": 37923, "2.9.3": 12345, "2.9.8": 12345}
 LOOPING = 5                                     # one of its sounds, which goes on until it is stopped
 
 
@@ -131,7 +131,7 @@ scenario("do_rpc_without_a_number", args=("do_rpc",))(no_remote_calls)
 def startup(d):
     d.start()
     d.check("started", export(d, 6))
-    d.check("volumes", [d.cmd(0x0A, c) for c in range(7)] + [d.cmd(0x0A, 8)])
+    d.check("volumes", [d.cmd(0x0A, c) for c in range(7)] + [d.cmd(0x0A, 8 if d.version < "2.9.8" else 16)])
     d.check("mode", d.cmd(0x0C))
     d.check("free voices", [d.cmd(0x42, c) for c in (0, 1)])
     memory(d, "sound memory")
@@ -196,7 +196,7 @@ def shutdown_with_reverb(d):
     memory(d, "all sound memory free")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def shutdown_unloads_banks_and_stops_their_sounds(d):
     d.start()
     bank = d.load(3, EFFECTS[d.version], 0)
@@ -206,6 +206,14 @@ def shutdown_unloads_banks_and_stops_their_sounds(d):
     reply(d, 1)
     d.start()
     memory(d, "all sound memory free")
+
+
+@scenario(versions=("2.9.8",))
+def startup_flags(d):
+    d.start(3)
+    catch_errors(d)
+    d.cmd(0x47, 0x400000)
+    errors(d, "the handler is called although messages are off")
 
 
 # ---- the tick ----
@@ -252,7 +260,7 @@ def key_requests_wait_for_the_tick(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True, options={"cd_seek": 30.0})
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True, options={"cd_seek": 30.0})
 def disc_that_does_not_answer(d):
     """The driver breaks a read off after 2400 ticks; the watch starts anew with each read. 2.8.2 does not."""
     d.start()
@@ -294,7 +302,7 @@ def which_commands_leave_the_reply_word(d):
     d.start()
     d.cmd(9, 3, 0x155)
     kept = []
-    for number in range(0x53 if d.version < "2.8.2" else 0x54 if d.version < "2.9.3" else 0x5C if d.version < "2.9.5" else 0x60):
+    for number in range(0x53 if d.version < "2.8.2" else 0x54 if d.version < "2.9.3" else 0x5C if d.version < "2.9.5" else 0x60 if d.version < "2.9.8" else 0x65):
         arguments = HARMLESS.get(number, (0,) * 12)
         if arguments is None:
             continue
@@ -331,7 +339,7 @@ def batch_results_in_order(d):
     d.check("the word after the end mark", batch(d, [(0x0A, 1)], extra=2))
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def batch_pads_arguments_to_words(d):
     d.start()
     d.check("results", batch(d, [
@@ -340,14 +348,14 @@ def batch_pads_arguments_to_words(d):
         (9, struct.pack("<IHB", 4, 99, 0)), (0x0A, b"\x04\x00\x00"), (0x0A, 2)]))
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def batch_in_a_batch(d):
     d.start()
     inner = pack([(0x0A, 1), (9, 1, 300), (0x0A, 1)], d.version)
     d.check("results", batch(d, [(0x4B,), (0x4D, inner), (0x0A, 2)], extra=2))
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def batch_of_256(d):
     d.start()
     commands = [(9, i // 2 % 7, i) if i % 2 == 0 else (0x0A, i // 2 % 7) for i in range(256)]
@@ -359,7 +367,7 @@ def batch_of_256(d):
 def batch_runs_within_a_tick(d):
     d.start()
     d.ticks(2)
-    batch(d, [(9, 8, v) for v in (0x400, 0x300, 0x200, -5, 0x500)])
+    batch(d, [(9, 8 if d.version < "2.9.8" else 16, v) for v in (0x400, 0x300, 0x200, -5, 0x500)])
     d.ticks(1)
 
 
@@ -371,7 +379,7 @@ def unknown_function_of_the_load_service(d):
 
 # ---- argument words ----
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def halfword_arguments_ignore_the_high_half(d):
     d.start()
     bank = d.load(3, EFFECTS[d.version], 0)
@@ -390,7 +398,7 @@ def halfword_arguments_ignore_the_high_half(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def fade_out_and_stop_with_sign_extension(d):
     d.start()
     bank = d.load(3, EFFECTS[d.version], 0)
@@ -403,11 +411,11 @@ def fade_out_and_stop_with_sign_extension(d):
         d.check("ended", d.cmd(0x19, sound))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def stream_arguments_are_packed_in_halves(d):
     d.start()
     d.check("set up", d.cmd(0x2A, 1, 0x2000, 1, 0xF0))      # any nonzero word becomes a result of 1
-    last = [2, 0] + [0]
+    last = [2, 0] + ([0] if d.version >= "2.9.8" else []) + [0]
     sound = d.cmd(0x2C, STREAM[d.version], 0, 0x300 << 16, 90 << 16, *last)
     d.sim.run(1)
     d.cmd(0x2F, sound)
@@ -633,7 +641,7 @@ def exports_for_sounds_that_are_not_there(d):
     d.check("playing", signed(export(d, 25, -1)))
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def sound_memory_by_export(d):
     d.start()
     first = export(d, 75, 0x100)
@@ -726,13 +734,13 @@ def extensions(d):
     d.check("and again", (export(d, 93, two), d.cmd(0x4C, 2, 0, 0, 0, 0, 0, 0)))
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def callback_for_volumes(d):
     d.start()
     table = d.sim.alloc(8)
     d.sim.write(table, [0, d.sim.callback(2)])
     export(d, 107, table)
-    reserved, master = (7, 8)
+    reserved, master = (7, 8) if d.version < "2.9.8" else (15, 16)
     for channel, volume in ((0, 5000), (3, -3), (master, 0x200), (reserved, 0x100)):
         d.cmd(9, channel, volume)
     called(d, "calls", 2, 2)
@@ -744,7 +752,7 @@ def callback_for_volumes(d):
     called(d, "removed", 2, 2)
 
 
-@scenario(versions=("2.9.3",), iso=True)
+@scenario(versions=("2.9.3", "2.9.8"), iso=True)
 def callback_for_banks(d):
     d.start()
     table = d.sim.alloc(8)
@@ -770,7 +778,7 @@ def error_handler(d):
     d.start()
     catch_errors(d)
     texts = len(d.sim.printed())
-    for number, arguments in ((9, (7, 0)), (6, (0,)), *([(6, (-1,))] if d.version >= "2.9.3" else []), (0x19, (-1,)),
+    for number, arguments in ((9, (7 if d.version < "2.9.8" else 15, 0)), (6, (0,)), *([(6, (-1,))] if d.version >= "2.9.3" else []), (0x19, (-1,)),
                               (0x13, (-1,)), (0x19, (0x85FF0000,)), (0x36, (0,)), (0x2C, (0,) * 8),
                               (0x38, (0, 1, 0))):
         d.cmd(number, *arguments)
@@ -798,7 +806,7 @@ def packet_of_refused_reads(d):
     errors(d, "errors")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def packet_of_a_read(d):
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)
@@ -809,7 +817,7 @@ def packet_of_a_read(d):
         d.check(name, (d.packet_words()[0], d.packet_words()[4]))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def packet_of_a_failed_read(d):
     d.start()
     catch_errors(d)
@@ -822,7 +830,7 @@ def packet_of_a_failed_read(d):
     d.check("over", d.cmd(0x36, 0))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def packet_of_a_bank_load(d):
     d.start()
     d.sim.write(d.packet, [7, 0, 0, 0, 7, 0, 0, 0], d.sim.ee)
@@ -830,7 +838,7 @@ def packet_of_a_bank_load(d):
     d.check("packet", (d.packet_words()[0], d.packet_words()[4]))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def no_packet_at_address_0(d):
     d.sim.rpc(COMMANDS, 0, [0, 0], 12)
     d.check("loaded", d.load(3, EFFECTS[d.version], 0) != 0)

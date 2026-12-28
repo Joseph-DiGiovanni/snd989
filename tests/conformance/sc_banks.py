@@ -8,8 +8,8 @@ import makebank as mb
 from harness import SINCE_293, scenario
 
 # Sectors of a music bank and of a block bank.
-DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210), "2.9.3": (771764, 771966)}
-SEQUENCES_AT = {"2.6.8": 0x863C0, "2.8.2": 0x5AB78, "2.9.3": 0x5AB78}       # where the third part of that music bank begins
+DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210), "2.9.3": (771764, 771966), "2.9.8": (477618, 417181)}
+SEQUENCES_AT = {"2.6.8": 0x863C0, "2.8.2": 0x5AB78, "2.9.3": 0x5AB78, "2.9.8": 0x5AB78}       # where the third part of that music bank begins
 
 
 def waves(count, seed=0):
@@ -238,7 +238,7 @@ def reused_hole(d):
 
 @scenario()
 def no_samples(d):
-    """An empty part 2: refused in US, a bank like others from 2.9.5 on."""
+    """An empty part 2: refused in US, a bank like others in PAL."""
     d.start()
     bank = d.bank(mb.block_bank([mb.sound([mb.grain(0)])], []))
     d.check("loaded", bank != 0, d.version >= "2.9.5")
@@ -273,7 +273,7 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
-@scenario(versions=("2.9.3", "2.9.5"), skip=("callback",))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"), skip=("callback",))
 def bank_hook(d):
     """Export 107: the game's function hears of every bank that comes and goes; export 110 repeats the block banks."""
     d.start()
@@ -623,7 +623,7 @@ def files_that_end_too_soon(d):
     d.ticks(4)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def files_of_the_disc(d):
     """cdrom0: names. The disc has no bank as a file."""
     d.start()
@@ -704,7 +704,7 @@ def little_iop_memory_for_music(d):
     d.ticks(4)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def no_samples_from_iop_memory(d):
     """0x59 with an empty part 2."""
     d.start()
@@ -715,7 +715,35 @@ def no_samples_from_iop_memory(d):
     state(d, "unloaded")
 
 
-@scenario(versions=("2.9.5",))
+# ---- PAL: the place of the samples, and exports ----
+
+@scenario(versions=("2.9.8",), options=dict(root=tempfile.gettempdir()), iso=True)
+def place_of_the_samples(d):
+    """The exports 9, 10, 111 and 113 with an address, a size, both or neither."""
+    d.start()
+    data = effects()
+    main, iop = d.ee_data(data), d.sim.alloc(len(data))
+    d.sim.write(iop, data)
+    with files(bank=data) as folder:
+        title = name(folder, "bank")
+        at = d.sim.alloc(len(title))
+        d.sim.write(at, title)
+        for what, words in (("file", (9, at, 0)), ("main memory", (111, main)), ("IOP memory", (113, iop)), ("disc", (10, DISC["2.9.8"][1], 0))):
+            for address, size in ((0, 0), (0x100000, 0), (0, 0x90000), (0x123400, 0xA0000)):
+                bank = d.sim.call("snd989", *words, address, size)
+                d.cmd(8)
+                case = f"{what} {address:#x} {size:#x}"
+                d.check(case, bank != 0, True)
+                d.check(f"{case}: size", d.sim.call("snd989", 118, bank))
+                state(d, case)
+                d.check(f"{case}: sound", play(d, bank) != 0)
+                d.ticks(2)
+                d.cmd(6, bank)
+                d.ticks(2)
+                state(d, f"{case} unloaded")
+
+
+@scenario(versions=("2.9.5", "2.9.8"))
 def place_of_the_samples_taken(d):
     """An address in use fails; one that the header names is not looked at when another is given."""
     d.start()
@@ -729,7 +757,7 @@ def place_of_the_samples_taken(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def size_of_the_samples_too_small(d):
     """The load goes on with the size given; part 2 is sent whole."""
     d.start()
@@ -743,7 +771,7 @@ def size_of_the_samples_too_small(d):
         state(d, "unloaded")
 
 
-@scenario(versions=("2.9.5",))
+@scenario(versions=("2.9.5", "2.9.8"))
 def packet_for_music(d):
     """0x5C and export 114 with a music bank: by index only; the volume of the flags."""
     d.start()
@@ -761,7 +789,7 @@ def packet_for_music(d):
 
 # ---- export 106 ----
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def data_of_a_sound(d):
     """By index and by name, in one bank or, without a bank's name, in all; and what is not found."""
     d.start()
@@ -781,7 +809,7 @@ def data_of_a_sound(d):
 
 # ---- the disc ----
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_reads_of_a_music_bank(d):
     """Which sectors are read, in how many reads, for a bank in three parts."""
     d.start()
@@ -796,7 +824,7 @@ def disc_reads_of_a_music_bank(d):
     state(d, "unloaded")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
     _, block = DISC[d.version]
@@ -806,7 +834,7 @@ def disc_reads_of_a_block_bank(d):
     d.ticks(60)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_byte_offsets(d):
     """A sector less and 2048 bytes more is the same place."""
     d.start()
@@ -820,7 +848,7 @@ def disc_byte_offsets(d):
     d.check("last error", d.cmd(0x52))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_sequence_file(d):
     """Sequences alone: useless before their bank is there; the sector in the buffer is not read twice."""
     d.start()
@@ -840,7 +868,7 @@ def disc_sequence_file(d):
     d.ticks(100)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_errors(d):
     """A read fails in each part of a load; the load after it is good."""
     d.start()
@@ -854,7 +882,7 @@ def disc_errors(d):
     d.check("good: last error", d.cmd(0x52))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_reads_with_streaming_on(d):
     """With command 0x2A the reads are cut into halves of its buffer."""
     d.start()
@@ -866,7 +894,7 @@ def disc_reads_with_streaming_on(d):
     d.ticks(10)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8"), iso=True)
 def disc_byte_reader(d):
     """Export 98 at every kind of place and size."""
     d.start()

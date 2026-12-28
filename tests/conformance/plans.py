@@ -30,15 +30,18 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   sounds with children use voices of core 0 only (section 5). No bank has both children and release parts, whose
   chains the original cuts. A sound that is a child itself starts none with flag 2: an older one before it in its
   chain would be stopped with it, and no command to the family reaches the new one (section 13).
+  In PAL a child that starts others begins with a tone or a delay ("PAL", "families of more than two").
 - 70-streams.md: no pairs of files shorter than half a buffer ("Short stereo files"), started or queued, no single
   file behind a pair, no VPK in a queue, no file of one block, no 0x37 while a stream plays, time after a stream with a queue is
   stopped and before 0x35, and no such stop while another stream has a queue. With 2.8.2 no data read is under way at 0x35.
   The ring is opened a tick after the last command,
-  and files with a header offset over 1984 do not loop. No VPK is played once 0x4E has left a volume channel few voices.
+  and files with a header offset over 1984 do not loop. In PAL no VPK from the disc is played after a file
+  from the IOP's memory. No VPK is played once 0x4E has left a volume channel few voices.
   Files of ragged size are over four halves long, so that all buffers a voice can run through have been filled, have
   31 bytes or more in their last piece, do not loop, and are not in the IOP's memory, where what lies behind them
-  would be played. Their position is not asked for. 0x1B is sent to a stream only when it is loaded (0x4F): until
-  then the volumes may be what the memory of its buffer holds.
+  would be played. Their position is not asked for. In PAL 0x20 makes no stream faster than 156 kHz, so
+  that no half lasts less than 11 ticks. Before PAL 0x1B is sent to a stream only when it is loaded (0x4F): until then
+  the volumes may be what the memory of its buffer holds.
 - 60-blocks.md, "Great steps": nothing is done against a sine whose step target 5 lifts over a period. That can happen
   in one of a thousand or two of the banks, and then the original sounds from other memory.
 - 30-sounds.md, 2.6.8: nothing is done against a tone sound that takes back all the voices it has got. About one plan in
@@ -196,13 +199,16 @@ def block_bank(seed, version):
     children = children and version >= "2.8.2"         # 2.6.8 has no grains that start others
     sounds, limits = [], None
     for i in range(count):
-        channel = CHILD_CHANNEL if children else r.choice([0, 0, 0, 1, 2, 3, 4, 6])
+        channel = CHILD_CHANNEL if children and version < "2.9.8" else r.choice([0, 0, 0, 1, 2, 3, 4, 6])
         sounds.append(g.sound(block_grains(r, i, count, children, release and r.random() < 0.6, version),
                               r.choice([127, 127, 100, r.randint(0, 127)]), channel,
                               r.choice([0, 0, r.randint(0, 359)]), r.choice([0, 0, 1, 2, 3, 4, 6])))
     for n in {i for sound in sounds for i in goals_of(sound)}:
         for i in goals_of(sounds[n]):
             sounds[i]["flags"] &= ~2
+        kind, delay, data = sounds[n]["grains"][0]
+        if version >= "2.9.8" and kind != 1 and goals_of(sounds[n]):
+            sounds[n]["grains"][0] = kind, max(delay, 1), data      # it does not run out of grains in its start
     if version < "2.9.3":
         for sound in sounds:
             sound["grains"] = [without_pan_of_register(x) for x in sound["grains"]]
@@ -426,7 +432,7 @@ class Planner:
         self.r, self.version, self.pool = random.Random(f"plan {seed}"), version, seed % 64
         self.length, self.shutdowns, self.fast = length, shutdowns, seed % 2 == 0
         self.out, self.next, self.ragged = [], 0, set()     # the last: streams with a file of ragged size
-        self.master, self.channels = (8, range(7))
+        self.master, self.channels = (8, range(7)) if version < "2.9.8" else (16, range(15))
         self.no_pauses = False      # see "20-voices.md, 2.8.2" above
         self.started()
 
@@ -588,7 +594,7 @@ class Planner:
 
     def volumes(self):
         r = self.r
-        channel = r.choice([*self.channels, self.master, self.master, 7])
+        channel = r.choice([*self.channels, self.master, self.master, 7 if self.version < "2.9.8" else 15])
         self.op("cmd", 9, channel, r.choice([1024, 1024, r.randint(0, 1024), r.randint(-50, 2000)]))
         if r.random() < 0.3:
             self.op("cmd", 0x0A, channel)
@@ -743,6 +749,14 @@ class Planner:
         if first.startswith("ragged"):
             flags &= ~4
         source, tag = 0, 0
+        if self.version >= "2.9.8":
+            tag = r.randrange(4)
+            if not behind and r.random() < 0.3 and first != "junk":
+                source = r.choice([0x800, 0x2000]) if not first.startswith("ragged") else 0x2000
+            if source == 0x800:
+                self.iop_files = True
+            elif self.iop_files and first.startswith("vpk"):
+                first = "3H"        # the original forgets flags of one after files from IOP memory
         if self.version >= "2.9.5":
             if not behind and not second and not first.startswith("vpk") and r.random() < 0.15:
                 flags |= 0x20
@@ -767,7 +781,12 @@ class Planner:
                    [0x32, h], [0x33, h], [0x19, h], [0x4F, h],
                    [0x1B, h, self.volume(), r.choice([-1, -2, r.randint(0, 359)])],
                    [0x36, 0], [0x2F, h], [0x15, h]]
+        if self.version >= "2.9.8":
+            choices += [[0x20, h, r.randint(-3000, 3000)],
+                        [0x63, h, r.choice([-1, 0, 1, 2]), r.randint(0, 1024), r.randint(0, 359)]]
         words = r.choice(choices)
+        if words[0] == 0x20:
+            words[2] = min(words[2], 1000)
         if words[0] in (0x31, 0x32) and h[1] in self.ragged:
             words = [0x33, h]
         if words[0] in (0x2F, 0x15) and h[1] in self.queued and len(self.queued) > 1:
@@ -891,7 +910,8 @@ class Player:
     def do_cmd(self, number, *words):
         if number == 0x49 and not words[0]:
             return None             # there was nothing to free
-        if (number == 0x1B and words[0] >> 24 & 0x1F == 4 and self.d.cmd(0x4F, words[0]) != 1):
+        if (number == 0x1B and self.d.version < "2.9.8" and words[0] >> 24 & 0x1F == 4
+                and self.d.cmd(0x4F, words[0]) != 1):
             return None             # the stream is not loaded, or gone
         result = self.d.cmd(number, *words)
         if number == 0x66:
@@ -973,7 +993,7 @@ class Player:
                         return 0
                     d.sim.write(words[i], data + bytes(0x5000))     # the original sends what is behind it too
         words += [volume << 16 | offsets[0], pan << 16 | offsets[1], channel, behind]
-        return d.cmd(0x2C, *words, *[], flags | source)
+        return d.cmd(0x2C, *words, *([tag] if d.version >= "2.9.8" else []), flags | source)
 
     def do_read(self, first, count, ticks):
         d = self.d

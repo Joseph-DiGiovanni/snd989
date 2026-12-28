@@ -12,7 +12,8 @@ are those of ps2sdk's `libsd-common.h`; `[0]` and `[1]` after a name is the core
 hexadecimal.
 
 *(read, not run)* also holds for: what happens when a thread can not be created at load; the figure of 4170
-microseconds; and the exports 62 to 66, 87, 98, 109 and 111 to 113.
+microseconds; the exports 62 to 66, 87, 98, 109 and 111 to 113; and of PAL flag bit 0 of startup and the
+exports 114 to 119 and 121 to 123.
 
 ## The module file
 
@@ -168,18 +169,18 @@ stands behind the command that does the same.
 | `02` to `05`, `57`, `59` (9, 10, 12, 13, 111, 113), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
-| `0A` to `0F`, `10`, `4E`, `50`, `51`, `53` (17 to 23, 96, 101, 102); 84, 92 | not held |
+| `0A` to `0F`, `10`, `4E`, `50`, `51`, `53`, `60`, `64` (17 to 23, 96, 101, 102, 119, 123); 84, 92 | not held |
 | `11`, `12`, `54`, `55`, `5C` (24, 105, 114) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
 | `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound with its family, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
-| `16`, `17` (67, 68); 30 | held, once for all sounds |
+| `16`, `17`, `61` (67, 68); 30 | held, once for all sounds |
 | `18` (31) | held, once for all sounds; with streams see the table above |
 | `19`, `1A`, `1C` (25, 26, 34); `41`, `42` (70); 69 | not held |
 | `21` | see the table above |
 | `26`, `27`, `28` (47, 46, 45) | not held |
 | `29` (44) | held, for a piece of music |
 | 81, 82, 83, 85; 86 | held; not held |
-| `2A`, `36`, `37`, `38`, `4F` (48, 61, 65, 63, 99); 62, 64, 66 | not held |
-| `2C` to `2F`, `30`, `31`, `33` (49, 50, 52, 55, 53, 58, 60); 54 | held; `2C` with a pair and a VPK, too |
+| `2A`, `36`, `37`, `38`, `4F`, `62` (48, 61, 65, 63, 99, 121); 62, 64, 66 | not held |
+| `2C` to `2F`, `30`, `31`, `33`, `63` (49, 50, 52, 55, 53, 58, 60, 122); 54 | held; `2C` with a pair and a VPK, too |
 | 51 | see the table above |
 | `32`, `34`, `35` (59, 57, 56) | see the table above |
 | `3B` | held only while voices are taken, for a ring that has some |
@@ -191,7 +192,7 @@ stands behind the command that does the same.
 | `4D` | see the table above |
 | `56` (106) | not held |
 | `5D`, `5E`, `5F` (115, 116, 117); 87, 109 | held; 109 once for all sounds that play the record |
-| 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110; `2B` | not held |
+| 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110, 120; `2B` | not held |
 
 **Other threads.** The hold keeps off the tick alone: another thread on the IOP is not kept out by it, and can have
 its turn within a function that holds the tick. Only what takes the voice lock waits for it.

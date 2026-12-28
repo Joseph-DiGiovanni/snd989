@@ -1,9 +1,9 @@
 # The ring
 
-This page was confirmed by running the original in the simulator, except where a statement is
-marked *(read, not run)*. What the game sends is known from its own code.
+This page was confirmed by running both builds of the original in the simulator, except where a statement is
+marked *(read, not run)*. What the two games send is known from their own code.
 
-The *ring* is one sound that the main processor produces while it plays, in the game the sound of the movies.
+The *ring* is one sound that the main processor produces while it plays, in the games the sound of the movies.
 The driver only gives a buffer, starts the sound chip on it and says how far the chip is. It never looks at
 the data, does not know what has been written, and does not notice when the writer is late: the chip then
 plays the old data again.
@@ -14,8 +14,8 @@ voices, those of a ring in voice mode too. It works in one of two modes:
 
 | Mode | Chosen by | Data | Played by |
 |---|---|---|---|
-| block mode | any format but 3; the game sends 2 | 16-bit PCM, 48,000 Hz, stereo | the chip's block input of one core, fed by DMA from IOP memory in a loop |
-| voice mode | format 3; not used by the game | the chip's ADPCM, any rate, one or two channels | one or two voices that loop in SPU memory |
+| block mode | any format but 3; the games send 2 | 16-bit PCM, 48,000 Hz, stereo | the chip's block input of one core, fed by DMA from IOP memory in a loop |
+| voice mode | format 3; only PAL's movies with several languages | the chip's ADPCM, any rate, one or two channels | one or two voices that loop in SPU memory |
 
 ## Commands
 
@@ -63,11 +63,11 @@ ring is open, bank loads, streams and reverb have only the other DMA channel.
 ## Block mode
 
 **Data.** The chip takes blocks of 0x400 bytes: 256 samples of the left channel, then 256 of the right, s16.
-So the size should be a multiple of 0x400. 0x6000 bytes, which the game uses, last 128 ms.
+So the size should be a multiple of 0x400. 0x6000 bytes, which both games use, last 128 ms.
 
-**Writing.** The main processor writes into the ring by its own SIF DMA; no command is needed. The game fills
-all of the ring before the start. Then it asks for the position with 0x40 and keeps 0x400 bytes free between
-its write position and it:
+**Writing.** The main processor writes into the ring by its own SIF DMA; no command is needed. The games fill
+all of the ring before the start. Then they ask for the position with 0x40 and keep 0x400 bytes free between
+their write position and it:
 
     free = (position - ring address - write position - 0x400) mod size
 
@@ -83,7 +83,7 @@ does not compare them with those of 0x3B. In this order:
 The sound begins at once, not at the next tick.
 
 **Position, 0x40.** The result of `sceSdBlockTransStatus(channel, 0)`, unchanged. The low 24 bits are the IOP
-address that the DMA has reached; the high 8 bits are libsd's own. The game masks with 0xFFFFFF.
+address that the DMA has reached; the high 8 bits are libsd's own. The games mask with 0xFFFFFF.
 
 **Stop, 0x3D.** `BVOLL` = 0, `BVOLR` = 0, `MMIX` without the bits 0xC0, then `sceSdBlockTrans(channel, 2, 0,
 0)`. The ring stays open, its data as it is. A new start is possible.
@@ -95,7 +95,7 @@ result, the address reached, is the command's, low 24 bits only. `MMIX` is not c
 ## Voice mode
 
 The two channels lie in SPU memory at place 0 and place `4 * size` of the SPU block. Each channel loops
-through its `4 * size` bytes, for example four *slots* of *size* bytes (0x400, that is 1792 samples).
+through its `4 * size` bytes, in the games four *slots* of *size* bytes (0x400, that is 1792 samples).
 
 **Writing.** The main processor puts one piece at the *beginning* of the IOP buffer, then sends 0x5A with the
 piece's size and its place in the SPU block:
@@ -132,7 +132,8 @@ The first voice's position stands for both channels. Neither the end of the voic
 watched; if the data ends them, the ring is silent but remains started.
 
 **Position, 0x5B.** The address the first voice has reached (`sceSdGetAddr` of `NAX`) less the SPU block's:
-the place in channel 0's region.
+the place in channel 0's region. In the games: position times the number of channels, against the bytes
+written in all.
 
 **Stop, 0x3D.** The key-offs of both voices are queued for the next tick. With release rate 0 they end at once
 then. The resume place keeps its value.
@@ -159,7 +160,7 @@ there, giving r. Block mode writes r to `BVOLL` and `BVOLR` as 16 bits. Voice mo
 to `VOLL` and `VOLR` as above.
 
 *w* is not limited, but L and R are kept as s16: above 1024 they overflow, and 2048 is silent. A negative *w*
-turns both signs. The game sends 0 to 1024.
+turns both signs. The games send 0 to 1024.
 
 Examples in block mode, *c* = 1024, output mode 0, given one after the other to 0x58 while the ring plays,
 after a start with volume 1024 and pan 180:
@@ -201,7 +202,7 @@ In voice mode the voices are free at once, while their key-offs wait for the nex
 - The same goes for an open that failed in step 3.
 - **Once a ring in voice mode has been open, every later close frees its SPU memory again**, that of a ring in
   block mode too. The memory list then holds the same bytes twice, and two later users can get the same SPU
-  memory. The game plays only in block mode.
+  memory. US plays only in block mode; PAL's movies use both.
 
 A new driver should free once.
 
@@ -214,17 +215,18 @@ A new driver should free once.
 | 0x67 | bytes asked | no SPU memory |
 | 0x68 | | fewer than two voices to be had |
 
-The game takes the ring's address as valid unless it is negative, so it goes on after a result of 0.
+The US game takes the ring's address as valid unless it is negative, so it goes on after a result of 0.
 
-## What the game sends
+## What the games send
 
-| When | Command | Words |
-|---|---|---|
-| movie start | 0x3B | 0x6000, 1024, 0, 2, 2 |
-| the ring is full | 0x3E | address, 0x6000, address, 0, 0 |
-| while it plays | 0x40 | |
-| to read the sound's header again | 0x3D | |
-| end | 0x3C | |
+| | US | PAL, movies with one sound track | PAL, movies with five languages |
+|---|---|---|---|
+| when | movie start | header of the sound read | the same |
+| 0x3B | 0x6000, 1024, 0, 2, 2 | 0x6000, 0, 1024, 0, 2, 2 | 0x400, 0x1000, 1024, 0, 2, 3 |
+| 0x3E, when the ring is full | address, 0x6000, address, 0, 0 | the same | address, 0x1000, 0, 44100, 2 |
+| while it plays | 0x40 | 0x40 | 0x5A for each 0x400 bytes, 0x5B |
+| to read the sound's header again | 0x3D | 0x3D | 0x3D |
+| end | 0x3C | 0x3C | 0x3C |
 
 ## 2.6.8
 

@@ -179,7 +179,7 @@ def first_delta_time_of_a_part(d):
     d.check("key ons", ticks_of(d), [1, 43])
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def first_delta_time_of_a_part_long(d):
     """Of a first delta time of two bytes the second is then an event without a status."""
     play(d, bank([on(240) + end()]))
@@ -343,7 +343,7 @@ def ignored_controllers(d):
     playing(d, True)
 
 
-@scenario(versions=("2.9.3", "2.9.5"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def unknown_events(d):
     """What ends the sequence, and the system-exclusive event that is only passed over."""
     d.start()
@@ -1441,7 +1441,7 @@ def muted_channels(d):
 
 # ---- the games' music ----
 
-DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625), "2.9.3": (771764, 774816, 776369, 779103)}  # the first sectors of music banks
+DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625), "2.9.3": (771764, 774816, 776369, 779103), "2.9.8": (391672, 392302, 395273, 397636)}  # the first sectors of music banks
 
 
 def disc_music(d, which):

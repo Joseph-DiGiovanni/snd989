@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Version 2.9.5, which has no music: the sections "2.9.5" of all pages. What it
-shares with 2.9.3 is checked by the other files."""
+"""Version 2.9.5, which stands between 2.9.3 and 2.9.8 and has no music: the sections "2.9.5" of all pages. What it
+shares with either of them is checked by their scenarios."""
 import functools
 import struct
 import grains
@@ -102,7 +102,7 @@ def random_registers_with_high_below_low(d):
     show_all(d, sound([grain(0x1A, -5), tone(), wait()]), times=12, ticks=6)
 
 
-@any_scenario(versions=("2.9.5",))
+@any_scenario(versions=("2.9.5", "2.9.8"))
 def the_lowest_center_note(d):
     """-128 has no positive number in 8 bits; its pitch is not near that of -127."""
     d.start()

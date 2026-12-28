@@ -67,8 +67,8 @@ class Version(str):
         return self in MUSIC
 
 
-MUSIC = ("2.6.8", "2.8.2", "2.9.3")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5")))
+MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8")
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
@@ -148,9 +148,9 @@ class Driver:
     # ---- calls ----
 
     def start(self, *extra):
-        """Command 0, with the status packet's address and extra words, and a
+        """Command 0, with the status packet's address and extra words (PAL's flags, 0 unless given), and a
         tick."""
-        self.cmd(0, self.packet, *extra)
+        self.cmd(0, self.packet, *(extra or ([0] if self.version >= "2.9.8" else [])))
         self.ticks(1)
 
     def cmd(self, number, *words, reply=3):
