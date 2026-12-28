@@ -1186,6 +1186,17 @@ The module's version is 2.9 (`0x0209`), the library's 1.8. It asks for thbase 1.
 sysclib 1.3, and also takes sceCdStatus from cdvdman. A library function that is called with interrupts off
 comes back with them off.
 
+**Startup.** The flags have three more bits:
+
+| Bit | Meaning |
+|---|---|
+| 2 (4) | leave the sound chip alone: no sceSdInit and none of the writes of step 5, only the master volume of step 6. For a game that has set up the chip itself |
+| 3 (8) | the digital output says that the medium is a DVD: `0x800` in the mode below |
+| 4 (`0x10`) | the digital output may be copied: `0x80` is left out of the mode below |
+
+Step 5 writes the core attribute SPDIF mode with `0x80`, plus or minus these bits, in place of 0. Effect enable
+= 0 is written for core 0 only, as in PAL.
+
 **Commands.** There are 104, up to `0x67`. As in PAL are arguments and results of `00` to `64`, with what the
 pages say of what they do, but:
 

@@ -132,10 +132,13 @@ static void set_type(int core, s32 type, s32 delay, s32 feedback)
 
 #define FOR_EACH_CORE(core, mask) for (int core = 0; core < CORES; core++) if ((mask) >> core & 1)
 
+/* A core can have none yet, and be told to keep that. */
+static bool can_be_set(int core, s32 type) { return type_exists(type) || type == cores[core].type; }
+
 void snd_set_reverb_type(u32 mask, s32 type)
 {
-    if (type_exists(type))
-        FOR_EACH_CORE (core, mask)
+    FOR_EACH_CORE (core, mask)
+        if (can_be_set(core, type))
             set_type(core, type, 0, 0);
 }
 
@@ -149,10 +152,10 @@ void snd_set_reverb_depth(u32 mask, s32 left, s32 right)
 
 void snd_set_reverb(u32 mask, s32 type, s32 depth, s32 delay, s32 feedback)
 {
-    if (!type_exists(type))
-        return;
     FOR_EACH_CORE (core, mask) {
         struct core_reverb *r = &cores[core];
+        if (!can_be_set(core, type))
+            continue;
         set_type(core, type, delay, feedback);
         tick_hold();
         r->depth[LEFT] = r->depth[RIGHT] = depth;

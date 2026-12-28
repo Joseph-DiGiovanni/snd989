@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: MIT
+"""Sounds and handles from 2.9.13 on: limits on instances, volumes, ramps, families, stopping (30-sounds.md, "2.9.13")."""
+from grains import *  # noqa: F403
+from sc_grains3 import (FROM_13, begin, errors, errors_so_far, mono, scenario, writes)
+
+LONG_RELEASE = 0x1FCE                   # so that a tone can be heard for some time after its key-off
+LIMITED, QUIETEST, OLDEST = 8, 0x10, 0x20
+
+
+def states(d, handles):
+    return [int(d.cmd(0x19, h) == h) for h in handles]
+
+
+def start(d, b, index=0, volume=1024, pan=0):
+    return d.cmd(0x11, b, index, volume, pan, 0, 0)
+
+
+HOLD = [tone(), wait()]
+
+
+@scenario(versions=FROM_13)
+def ramps_are_given_back(d):
+    """The 64 ramps last for any number of sounds that end while theirs run."""
+    d.start()
+    b = d.bank(bank(sound(HOLD)))
+    for _ in range(100):
+        h = start(d, b)
+        d.cmd(0x22, h, 0, 1000, 0)
+        d.cmd(0x23, h, 90, 0, 1000, 0)
+        d.ticks()
+        d.cmd(0x18)
+    h = start(d, b)
+    d.cmd(0x1F, h, 100)
+    d.cmd(0x25, h, 0, 50, 0)
+    d.ticks(10)
+    d.check("a ramp still takes its time", d.sim.call("snd989", 37, h), 80)
+
+
+@scenario(versions=FROM_13)
+def bend_ramps(d):
+    """Steps of 1 with a period, both ways, and one that replaces another in mode 3: the time is for the way between the two
+    targets."""
+    d.start()
+    b, h = begin(d, sound(HOLD))
+
+    def bend():
+        return (d.sim.call("snd989", 37, h) & 0xFFFF ^ 0x8000) - 0x8000
+
+    for target, ticks, seen in (5, 50, [0, 0, 1, 1, 2]), (-1, 60, [5, 5, 4, 4, 3]):
+        d.cmd(0x25, h, target, ticks, 0)
+        out = []
+        for _ in range(5):
+            out.append(bend())
+            d.ticks(5)
+        d.check(f"to {target}", out, seen)
+        d.ticks(80)
+        d.check("there", bend(), target)
+    d.cmd(0x1F, h, 0)
+    d.cmd(0x25, h, 10000, 100, 0)
+    d.ticks(10)
+    d.check("a tenth", bend(), 1000)
+    d.cmd(0x25, h, 0, 50, 3)                    # 1000 * 50 / 10000 ticks
+    d.ticks(1)
+    d.check("back", bend(), 800)
+    d.ticks(4)
+    d.check("back at 0", bend(), 0)
+    d.cmd(0x25, h, 10000, 100, 0)
+    d.ticks(10)
+    d.cmd(0x25, h, 10000, 100, 3)
+    d.check("the same target in mode 3", bend(), 10000)
+
+
+@scenario(versions=FROM_13)
+def a_pan_ramp_with_an_oscillator(d):
+    """It steps from the one with the oscillator's part in it, which comes on top again
+    each time, so that this one goes round and does not end."""
+    d.start()
+    b, h = begin(d, sound([tone(), lfo(0, 2, 2, 256, 1000), wait()]), pan=10)
+    d.ticks(3)
+    t = d.sim.tick
+    d.cmd(0x23, h, 100, 1, 90, 0)
+    d.ticks(100)
+    d.check("steps", len(writes(d, t, "VOLL")), 100)
+
+
+@scenario(versions=FROM_13)
+def a_pan_ramp_from_a_pan_outside_the_circle(d):
+    d.start()
+    b, h = begin(d, sound(HOLD), pan=-350)
+    d.ticks(2)
+    t = d.sim.tick
+    d.cmd(0x23, h, 40, 0, 10, 0)
+    d.ticks(20)
+    d.check("writes", writes(d, t, "VOLL", "VOLR"))
+    t = d.sim.tick
+    d.cmd(0x23, h, 40, 0, 0, 0)
+    d.check("where it is already", len(writes(d, t, "VOLL")), 0)
+
+
+# ---- stopping ----
+
+@scenario(versions=FROM_13)
+def a_stopped_sound(d):
+    """Its handle lasts until the last voice has died away, and it can be changed."""
+    mono(d)
+    b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), tone(volume=60), wait()]))
+    d.ticks(3)
+    d.cmd(0x15, h)
+    d.check("at once", states(d, [h]), [int(False)])
+    d.ticks(3)
+    d.check("later", states(d, [h]), [int(False)])
+    t = d.sim.tick
+    d.cmd(0x1B, h, 700, -2)
+    d.cmd(0x20, h, 1536)
+    d.check("changes", writes(d, t, "VOLL", "PITCH"), [])
+    d.cmd(0x13, h)
+    d.ticks(2)
+    d.check("paused", d.sim.voice(0).pitch, 4096)
+    d.cmd(0x14, h)
+    d.ticks(400)
+    d.check("in the end", (states(d, [h]), d.playing()), ([0], []))
+
+
+@scenario(versions=FROM_13)
+def a_second_stop(d):
+    """It takes the handle away; the release goes on."""
+    d.start()
+    b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait()]))
+    d.ticks(3)
+    for expected in int(False), 0:
+        d.cmd(0x15, h)
+        d.check("handle", states(d, [h]), [expected])
+        d.ticks(2)
+        d.check("voices", d.playing(), [0])
+
+
+@scenario(versions=FROM_13)
+def a_paused_sound_is_stopped(d):
+    """It stays with its voices, which are silent, until their envelopes have ended."""
+    d.start()
+    b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait()]))
+    d.ticks(3)
+    d.cmd(0x13, h)
+    d.cmd(0x15, h)
+    d.check("handle", states(d, [h]), [int(False)])
+    d.ticks(400)
+    d.check("in the end", states(d, [h]), [0])
+
+
+@scenario(versions=FROM_13, music=False)
+def handles_of_other_kinds(d):
+    """Only 4, streams, and 5, block sounds, are looked at; all others are stale without an error."""
+    d.start()
+    errors(d)
+    for h in (0x80000001, 1, 0x81200001, 0x82040001, 0x83000001, 0x86000001, 0x9F000001):
+        d.check(f"{h:#x}", (d.cmd(0x19, h), d.cmd(0x1D, h), d.sim.call("snd989", 37, h), d.cmd(0x21, h, 31, 0, 0, 0, 0)), (0, 0, 0, 0))
+        for number, *words in (0x13,), (0x14,), (0x15,), (0x1B, 0, 0), (0x1E, 0), (0x1F, 0), (0x20, 0), (0x22, 0, 9, 0), (0x23, 0, 0, 9, 0), (0x5E, 0, 0):
+            d.cmd(number, h, *words)
+    d.check("no errors", errors_so_far(d), [])
+    d.cmd(0x19, 0x85400001)
+    d.cmd(0x15, 0x84000001)
+    d.cmd(0x15, 0xFFFFFFFF)
+    d.check("errors", errors_so_far(d), [(101, 0x85400001), (101, 0x84000001), (100, 0)])
+
+
+@scenario(versions=FROM_13)
+def a_full_pool(d):
+    """64 sounds; those that die away take places as well."""
+    d.start()
+    b = d.bank(bank(sound([tone(adsr2=LONG_RELEASE), wait()]), sound([wait()])))
+    hs = [start(d, b) for _ in range(20)] + [start(d, b, 1) for _ in range(44)]
+    d.check("full", start(d, b, 1), 0)
+    d.ticks(3)
+    d.cmd(0x15, hs[0])
+    d.check("one was stopped", start(d, b, 1) != 0, True)
+
+
+@scenario(versions=FROM_13)
+def one_at_a_time_comes_before_the_limit(d):
+    """Flag 2 with a limit of 1 that refuses: the old one is gone, so the new one starts."""
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED | 2)), [1]))
+    first = start(d, b)
+    d.ticks(3)
+    d.check("starts", start(d, b) != 0, True)
+    d.ticks(4)
+    d.check("the old one", states(d, [first]), [0])

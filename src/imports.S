@@ -77,7 +77,7 @@
         function strtol, 36
         end_library
 
-        library "thbase", 0x101
+        library "thbase", 0x102
         function CreateThread, 4
         function DeleteThread, 5
         function StartThread, 6
@@ -99,7 +99,7 @@
         function PollSema, 9
         end_library
 
-        library "timrman", 0x102
+        library "timrman", 0x103
         function AllocHardTimer, 4
         function FreeHardTimer, 6
         function SetTimerHandler, 20
@@ -132,6 +132,7 @@
         function sceCdGetError, 8
         function sceCdSync, 11
         function sceCdStop, 15
+        function sceCdStatus, 28
         function sceCdCallback, 37
         function sceCdBreak, 39
         end_library

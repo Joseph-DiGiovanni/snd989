@@ -111,7 +111,8 @@ enum snd_command {
     CMD_PAUSE_CHANNELS_2,
     CMD_SET_BUFFER_RANGE,
     CMD_SET_STREAM_PART,
-    CMD_FEED_REVERB
+    CMD_FEED_REVERB,
+    CMD_DISC_STATUS
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -150,7 +151,13 @@ enum {
 };
 
 /* What the start takes */
-enum { SND_START_QUIET_NAMES = 1, SND_START_QUIET = 2 };
+enum {
+    SND_START_QUIET_NAMES = 1,
+    SND_START_QUIET = 2,
+    SND_START_LEAVE_CHIP = 4,           /* the game has set it up */
+    SND_START_DVD = 8,                  /* what the digital output says of the medium, */
+    SND_START_MAY_COPY = 0x10           /* and that it may be copied */
+};
 
 /* The argument of CMD_PLAY_WITH */
 struct snd_play_params {

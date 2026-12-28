@@ -30,7 +30,9 @@ struct pan_entry {
 };
 extern const struct pan_entry linear_pan[180];
 
-void volume_start(void);
+/* The master volume, and unless the chip is to be left alone all that does not belong to a voice; the flags
+ * are those of the driver's start. */
+void volume_start(u32 flags);
 void volume_choose_pan_table(bool linear);
 
 /* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */

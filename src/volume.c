@@ -138,7 +138,7 @@ s32 snd_get_channel_volume(s32 channel)
 void snd_set_output_mode(s32 mode) { output_mode = mode; }
 s32 snd_get_output_mode(void) { return output_mode; }
 
-void volume_start(void)
+static void set_up_mixer(u32 flags)
 {
     static const struct {
         u16 entry, value;
@@ -152,8 +152,15 @@ void volume_start(void)
 
     for (size_t i = 0; i < COUNT_OF(settings); i++)
         sceSdSetParam(settings[i].entry, settings[i].value);
-    sceSdSetCoreAttr(SD_CORE_SPDIF_MODE, 0);
+    sceSdSetCoreAttr(SD_CORE_SPDIF_MODE, (flags & SND_START_DVD ? SD_SPDIF_MEDIA_DVD : 0) |
+                                             (flags & SND_START_MAY_COPY ? 0 : SD_SPDIF_COPY_PROHIBIT));
     sceSdSetCoreAttr(SD_CORE_EFFECT_ENABLE | 0, 0);
+}
+
+void volume_start(u32 flags)
+{
+    if (!(flags & SND_START_LEAVE_CHIP))
+        set_up_mixer(flags);
     for (s32 channel = NO_CHANNEL; channel < CHANNELS; channel++)
         channel_volumes[channel] = SND_VOLUME_FULL;
     for (s32 channel = 0; channel < SOUND_CHANNELS; channel++)

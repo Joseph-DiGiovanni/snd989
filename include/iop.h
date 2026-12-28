@@ -134,6 +134,7 @@ enum { CD_READ_DONE = 1 };                                  /* what the callback
 enum { CD_SYNC_WAIT = 0, CD_SYNC_POLL = 1, CD_SYNC_WAIT_COMMAND = 0x10, CD_SYNC_POLL_COMMAND = 0x11 };
 int sceCdRead(u32 sector, u32 count, void *to, struct cd_mode *mode);
 int sceCdGetError(void);
+int sceCdStatus(void);
 int sceCdSync(int mode);
 int sceCdStop(void);
 int sceCdBreak(void);
@@ -149,6 +150,7 @@ enum {
     SD_VMIXER = 0x1B00, SD_EEA = 0x1D00, SD_SSA = 0x2040, SD_LSAX = 0x2140, SD_NAX = 0x2240
 };
 enum { SD_CORE_EFFECT_ENABLE = 2, SD_CORE_SPDIF_MODE = 10 };
+enum { SD_SPDIF_COPY_PROHIBIT = 0x80, SD_SPDIF_MEDIA_DVD = 0x800 };
 enum { SD_TRANS_WRITE = 0, SD_TRANS_STOP = 2, SD_TRANS_WRITE_FROM = 3, SD_TRANS_LOOP = 0x10 };
 struct sd_effect {
     int core, mode;

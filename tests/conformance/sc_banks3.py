@@ -7,7 +7,9 @@ import tempfile
 
 import harness
 import makebank as mb
-from sc_banks import effects, play
+from harness import scenario
+from sc_banks import effects, play, state
+FROM_13 = ("2.9.13",)
 
 DISC = {}
 
@@ -80,3 +82,16 @@ def disc():
                 f.write(data)
         atexit.register(os.unlink, _image)
     return _image
+
+
+@scenario(versions=FROM_13)
+def tones_do_not_play(d):
+    """A music bank without sequences loads; its records start nothing."""
+    d.start()
+    bank = d.bank(mb.music_bank([mb.program([mb.tone(0)])], records=[mb.tone_record()]))
+    d.check("loaded", bank != 0, True)
+    state(d, "loaded")
+    d.check("starts", play(d, bank), 0)
+    d.check("first bank", d.cmd(0x11, -1, 0, 0x400, 0, 0, 0), 0)
+    d.cmd(6, bank)
+    d.check("memory", d.cmd(0x4A), 0x1FAFC0)

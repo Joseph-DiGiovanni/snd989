@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+"""The ring of samples in version 2.9.13 (docs/spec/80-ring.md, the sections at its end)."""
+from harness import scenario
+from sc_ring import CHANNEL, SIZE, SLOT, VOICE, open_ring, start_pcm
+from sc_streams import call
+from sc_streams3 import SINCE_2913, mark, since, writes
+
+
+def new_scenario(**options):
+    return scenario(**{"versions": SINCE_2913, **options})
+
+
+def level(volume, pan):
+    """BVOLL and BVOLR for a pan from 270 through 0 to 90, the channel's volume being 1024: nothing is squared."""
+    a, i = 258 * (volume * 127 >> 10), (pan + 90) % 360
+    if i == 180:
+        return 0, a
+    assert i < 180
+    return a * (16383 if i <= 90 else 182 * (180 - i)) // 16383, a * (182 * i if i < 90 else 16383) // 16383
+
+
+def ring_on_a_core(first, last, free_core):
+    def run(d):
+        """The core whose block input is used, by the voices that the volume channel may use."""
+        d.start()
+        d.cmd(0x4E, CHANNEL, first, last)
+        ring = open_ring(d)
+        start = mark(d)
+        start_pcm(d, ring)
+        d.ticks(2)
+        d.check("core", [w[:2] for w in writes(d, start, "BVOLL", "BVOLR", "MMIX")],
+                [("BVOLL", 0), ("BVOLR", 0), ("MMIX", 0)])
+        d.check("the other channel is free", call(d, 88), 1 - 0)
+        d.cmd(0x3C)
+        d.check("then both are", call(d, 88), 0)
+    return run
+
+
+for _first, _last, _core in ((0, 23, 0), (24, 47, 1), (0, 47, 0), (20, 30, 0)):
+    new_scenario(name=f"ring for voices {_first} to {_last}", versions=SINCE_2913)(ring_on_a_core(_first, _last, _core))
+
+
+@new_scenario(versions=SINCE_2913)
+def ring_voices_wait_for_any_channel(d):
+    """In voice mode either channel will do."""
+    d.start()
+    d.cmd(0x4E, CHANNEL, 24, 47)
+    d.check("both taken", [call(d, 88), call(d, 88)], [0, 1])
+    opening = d.sim.rpc_start(0x123456, 0x3B, [SLOT, 0, 1024, 0, CHANNEL, VOICE], 12)
+    d.ticks(3)
+    d.check("waits", d.sim.rpc_poll(opening) is None, True)
+    call(d, 89, 0)
+    d.ticks(3)
+    d.check("open", d.sim.rpc_poll(opening) is not None, True)
+    d.cmd(0x3C)
+    d.ticks(2)

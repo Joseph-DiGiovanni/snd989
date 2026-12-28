@@ -34,7 +34,7 @@ extern struct export_table exports;
 struct module_options module_options = {
     .tick_priority = 9, .command_priority = 58, .stream_priority = 60, .serve_commands = 1};
 
-#define VERSION "2.9.8"
+#define VERSION "2.9.13"
 
 static bool started;
 
@@ -118,10 +118,11 @@ s32 snd_start(u32 flags)
     sounds_reset();
     transfers_reset();
     reverb_reset();
-    sceSdInit(0);
+    if (!(flags & SND_START_LEAVE_CHIP))
+        sceSdInit(0);
     snd_start_ticks();
     snd_set_output_mode(OUTPUT_STEREO);
-    volume_start();
+    volume_start(flags);
     started = true;
     return 0;
 }
@@ -139,10 +140,10 @@ s32 snd_stop(void)
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
     ring_close();
     snd_end_streaming();
-    sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);
-    sceSdSetSwitch(SD_KOFF | 1, 0xFFFFFF);
     snd_stop_ticks();
-    for (int core = 0; core < 2; core++) {
+    for (int core = 0; core < CORES; core++)
+        sceSdSetSwitch(SD_KOFF | core, 0xFFFFFF);
+    for (int core = 0; core < CORES; core++) {
         sceSdSetSwitch(SD_VMIXL | core, 0);
         sceSdSetSwitch(SD_VMIXR | core, 0);
     }

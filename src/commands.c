@@ -148,6 +148,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
     case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
     case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
+    case CMD_DISC_STATUS: *result = sceCdStatus(); break;
     case CMD_BREAK_READ: *result = snd_break_read(); break;
     case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
 
