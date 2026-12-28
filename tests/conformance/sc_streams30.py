@@ -1,10 +1,39 @@
 # SPDX-License-Identifier: MIT
 """What 3.0.0 does with streams unlike 2.9.13 (docs/spec/70-streams.md, "3.0.0")."""
-from sc_streams import FILES, H, LOOP, SECTOR, errors, finish, play, setup
-from sc_streams3 import RING_EE, Source, causes, mark, new_scenario, since, start_source
+import harness
+import makebank
+import sc_streams as old
+from grains import sound, tone, wait
+from sc_streams import FILES, H, HEADER, LOOP, SECTOR, call, errors, finish, play, setup, vag
+from sc_streams3 import RING_EE, Source, causes, mark, new_scenario, pieces, since, start_source
 
 ONLY = dict(versions=("3.0.0",))
 RING_EE_BLOCK, RING_IOP = 0x8000, 0x10000       # two more flags
+
+
+@new_scenario(iso=old.disc, **ONLY)
+def piece_that_waits_goes_behind_a_bank(d):
+    """The end of a bank's transfer gives the channel to a piece that waits."""
+    setup(d, 2)
+    errors(d)
+    data = makebank.block_bank([sound([tone(), wait()])], [vag(0x30000 // 16 * 28)[HEADER:]])
+    at = d.sim.alloc(len(data))
+    d.sim.write(at, data)
+    handle = play(d, "long")
+    while not d.cmd(0x31, handle):
+        d.ticks(1)
+    d.ticks(33)                             # two before the first change of halves
+    d.check("a channel", call(d, 88), 0)
+    start = mark(d)
+    load = d.sim.rpc_start(harness.LOADS, 0x59, [at, 0, 0], 4)
+    d.ticks(20)
+    d.check("the bank", d.sim.rpc_poll(load) is not None, True)
+    d.check("the piece", [p[1] == H for p in pieces(d, start)], [False, True])
+    d.ticks(100)
+    d.check("goes on", (d.cmd(0x4F, handle), causes(d)), (1, []))
+    call(d, 89, 0)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
 
 
 # ---- files from a ring in the main processor's memory ----

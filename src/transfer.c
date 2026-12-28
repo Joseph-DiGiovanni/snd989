@@ -9,7 +9,6 @@
 
 static volatile bool channel_taken[TRANSFER_CHANNELS];
 static int channel_free;                        /* a semaphore: one has been given back since the last wait */
-static int arrived;                             /* and one for the transfer that a load waits for */
 
 /* Streams have one thread that starts transfers, and a less urgent one for what follows from the end of each.
  * Both wait for a semaphore, so that wakeups do not add up. The second one can be kept waiting by the first for
@@ -27,10 +26,8 @@ static volatile bool start_works, done_works;   /* the threads are not asleep */
 
 void transfers_reset(void)
 {
-    if (!channel_free) {
+    if (!channel_free)
         channel_free = sema_make(0);
-        arrived = sema_make(0);
-    }
     for (int i = 0; i < TRANSFER_CHANNELS; i++)
         channel_taken[i] = false;
 }
@@ -88,28 +85,28 @@ void transfers_wait_until_free(void)
 
 static int transfer_arrived(int channel, void *arg)
 {
-    (void)arg;
+    *(volatile bool *)arg = true;
     channel_taken[channel] = false;
     iSignalSema(channel_free);
-    iSignalSema(arrived);
+    if (done_semaphore)
+        iSignalSema(done_semaphore);    /* pieces of streams may have waited for it */
     return 0;
 }
 
 bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 {
-    int channel;
+    volatile bool arrived = false;
+    int channel = transfer_take_channel_and_wait();
 
-    while ((channel = take_channel(false)) == NO_TRANSFER_CHANNEL)
-        DelayThread(SLOW_POLL);
-    while (PollSema(arrived) == 0)
-        ;
-    sceSdSetTransIntrHandler(channel, transfer_arrived, NULL);
+    sceSdSetTransIntrHandler(channel, transfer_arrived, (void *)&arrived);
     if (sceSdVoiceTrans(channel, SD_TRANS_WRITE, from, spu_address, size) < (int)size) {
         sceSdSetTransIntrHandler(channel, NULL, NULL);
         snd_give_transfer_channel(channel);
         return false;
     }
-    WaitSema(arrived);
+    /* The original does not sleep here either. Threads of a lower priority stand still for so long. */
+    while (!arrived)
+        ;
     return true;
 }
 
