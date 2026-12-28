@@ -94,8 +94,8 @@ bool voices_are_mine(void);
 
 /* What follows is for whoever has the lock, or runs in the tick. */
 
-/* Takes a voice for a channel, a free one or one of another sound that is not more important. NULL if there
- * is none. */
+/* Takes a voice for a channel, a free one or one of another sound that is not more important, and silences
+ * it. NULL if there is none. */
 struct voice *voice_allocate(s32 channel, s32 priority);
 void voice_free(struct voice *v);
 

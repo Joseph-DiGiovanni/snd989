@@ -297,6 +297,23 @@ static struct voice *find_victim(s32 first, s32 last, s32 priority)
     return best;
 }
 
+/* Sets or clears the bit of a voice in a switch of its core. */
+static void switch_voice(u16 entry, const struct voice *v, bool on)
+{
+    u32 mask;
+
+    entry |= voice_core(v);
+    mask = sceSdGetSwitch(entry);
+    sceSdSetSwitch(entry, on ? mask | voice_bit(v) : mask & ~voice_bit(v));
+}
+
+/* What a voice has played is not to be heard on until the new key-on. */
+static void quiet(const struct voice *v)
+{
+    voice_write_volume_pair(v, 0, 0);
+    switch_voice(SD_NON, v, false);
+}
+
 struct voice *voice_allocate(s32 channel, s32 priority)
 {
     u32 place = min_u32(channel, NO_CHANNEL);
@@ -320,6 +337,7 @@ struct voice *voice_allocate(s32 channel, s32 priority)
     v->start_tick = tick_count;
     v->priority = priority;
     v->channel = channel;
+    quiet(v);
     return v;
 }
 
@@ -389,11 +407,8 @@ void voice_write_silence(const struct voice *v)
 
 void voice_join_dry_mix(const struct voice *v)
 {
-    int core = voice_core(v);
-    u32 bit = voice_bit(v);
-
-    sceSdSetSwitch(SD_VMIXL | core, sceSdGetSwitch(SD_VMIXL | core) | bit);
-    sceSdSetSwitch(SD_VMIXR | core, sceSdGetSwitch(SD_VMIXR | core) | bit);
+    switch_voice(SD_VMIXL, v, true);
+    switch_voice(SD_VMIXR, v, true);
 }
 
 /* Starting and stopping */
