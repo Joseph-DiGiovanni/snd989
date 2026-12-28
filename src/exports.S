@@ -128,7 +128,7 @@ exports:
         .word   snd_set_register
         .word   snd_set_registers
         .word   snd_bank_spu_size
-        .word   nothing
+        .word   snd_set_ducker
         .word   nothing                       /* 120 */
         .word   nothing
         .word   nothing

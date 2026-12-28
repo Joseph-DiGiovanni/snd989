@@ -5,6 +5,7 @@
 
 #include "bank.h"
 #include "callbacks.h"
+#include "ducker.h"
 #include "error.h"
 #include "iop.h"
 #include "load.h"
@@ -110,6 +111,7 @@ s32 snd_start(u32 flags)
         return -1;
     messages_on = !(flags & SND_START_QUIET);
     name_messages_on = messages_on && !(flags & SND_START_QUIET_NAMES);
+    duckers_reset();
     spu_memory_reset();
     snd_set_memory_functions(NULL, NULL);
     voices_reset();

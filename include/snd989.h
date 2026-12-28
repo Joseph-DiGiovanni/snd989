@@ -169,6 +169,15 @@ enum {
     SND_WITH_MODIFIER = 0x10, SND_WITH_BEND = 0x20, SND_WITH_REGISTERS = 0x40
 };
 
+/* A ducker: a channel that turns others down while it has sound */
+struct snd_ducker {
+    s32 trigger;            /* channel, or -1 for none */
+    u32 channels;           /* mask of those it turns down */
+    s32 level;              /* down to this, 0x10000 for full */
+    s32 time_down, time_up; /* 1/65536ths of half a second */
+    s32 unused;
+};
+
 /* What a module can hang into the driver */
 struct snd_extension {
     s32 number;
@@ -338,6 +347,7 @@ s32 snd_get_register(u32 handle, s32 number);                                   
 void snd_set_register(u32 handle, s32 number, s32 value);
 void snd_set_registers(u32 handle, const s8 *values);
 u32 snd_bank_spu_size(s32 bank);
+void snd_set_ducker(s32 number, const struct snd_ducker *ducker);
 void snd_feed_reverb(s32 on);
 
 #endif

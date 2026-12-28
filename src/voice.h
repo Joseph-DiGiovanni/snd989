@@ -136,6 +136,8 @@ void voices_disown(const struct sound *owner);
 
 /* Writes the volumes of the voices of channels again, a bit for each. */
 void voices_write_channel_volumes(u32 channels);
+/* The channels, a bit for each, that have voices. */
+u32 voices_active_channels(void);
 /* The voices of a core that are not free, a bit for each. */
 u32 voices_in_use(int core);
 

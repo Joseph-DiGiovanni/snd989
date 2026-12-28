@@ -5,6 +5,7 @@
 #include "tick.h"
 
 #include "disc.h"
+#include "ducker.h"
 #include "error.h"
 #include "interrupts.h"
 #include "module.h"
@@ -43,6 +44,8 @@ static void tick_once(void)
     reverb_tick();
     if (tick_count % 2 == 0)
         oscillators_tick();
+    if (tick_count % 4 == 0)
+        duckers_tick();
 }
 
 static void tick_thread(void *arg)

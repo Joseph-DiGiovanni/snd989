@@ -165,8 +165,9 @@ the same *(the latter read, not run)*.
 Release (0x46, export 74) always frees the lock, whoever holds it, and wakes a waiting thread. It may be
 called in an interrupt handler. Called by a thread that has disabled interrupts, it frees the lock but wakes
 nobody, and nothing is reported. A thread that waits then goes on waiting until the lock is next taken and
-released in the normal way, by a command that uses it. A replacement may wake them at the next tick. (Error 0x51 is
-meant for a result of the kernel that is neither "done" nor "already disabled"; it was never seen.)
+released in the normal way, by a command that uses it or, in PAL, by the ducking of every fourth tick. A replacement
+may wake them at the next tick. (Error 0x51 is meant for a result of the kernel that is neither "done" nor "already
+disabled"; it was never seen.)
 
 The lock does not count and does not know its owner. Commands 0x44 and 0x45 do not take it. After a successful
 0x43, any later command that takes the lock itself (starting a sound, 0x09 for channels 0 to 6, and so on)
@@ -738,9 +739,49 @@ returns 0.
   of 0x0D does.
 - Export 90 has a third argument, which sets (not 0) or clears the voice's reverb mark.
 - Plain tone sounds (types 1 to 3) are gone: starting one returns 0.
+- In every tick whose count is a multiple of 4, after everything else in it, the ducking below is run.
 
 Everything else on this page, the pan tables and reverb sizes included, is the same.
 
 ### Ducking (PAL only)
 
+Up to four *duckers* turn channels down while another channel has voices. Command 0x60 (export 119, which
+takes the number and a pointer to the rest) sets one:
+
+| Word | Meaning |
+|---|---|
+| 0 | ducker, 0 to 3; others are ignored |
+| 1 | the channel that triggers it, or -1 to switch it off (export: a null pointer does the same) |
+| 2 | mask of the channels it turns down, bit 0 for channel 0, up to bit 14 |
+| 3 | level it turns them down to, 0x10000 for full |
+| 4 | time to go down |
+| 5 | time to come back |
+| 6 | not used |
+
+The times are in units of 1/65536 of half a second: each becomes `s = (time * 30) >> 16` steps of four ticks,
+at least 1, and the change for each step is `trunc((0x10000 - level) / s)`, at least 1. The ducker's present
+level starts at 0x10000.
+
+Each channel 0 to 14 has a factor, 0x10000 at start-up. It enters the volume before the scaling given above:
+`c = trunc(channel volume * factor / 65536)`.
+
+In each run, a channel counts as triggered when a voice of it is in state 1 or 4, which includes releasing and
+paused voices. The duckers that are on are taken from 0 to 3:
+
+1. Triggered: the present level goes down by its step to no less than the target level. Not triggered: it goes
+   up by its step to no more than 0x10000.
+2. If the level was not already where it was going, the ducker's mask is added to the set of changed channels,
+   which is empty at the start of the run.
+3. If the set is not empty: the first time in the run, all 15 factors are put back to 0x10000; then, for every
+   channel in the set, the factor becomes the smaller of itself and this ducker's present level.
+
+At the end the volumes of all voices of the channels in the set are written again, as command 0x09 does.
+
 Faults:
+
+- The level of a ducker is applied to the whole set, so also to channels that only an earlier ducker of the
+  same run covers.
+- A ducker that has come to rest before a later one moves loses its effect, because the factors were put back
+  and it is not applied again until it moves. Its channels are not in the set, so voices that sound stay low
+  until their volume is written for another reason; new ones start at full volume.
+- Switching a ducker off leaves its channels' factors as they are, until another ducker moves.

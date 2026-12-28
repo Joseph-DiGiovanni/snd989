@@ -167,6 +167,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_FREE_VOICE: snd_free_voice(a[0]); break;
     case CMD_UNLOCK_VOICES: snd_unlock_voices(); break;
     case CMD_SET_VOICE_RANGE: snd_set_voice_range(a[0], a[1], a[2]); break;
+    case CMD_SET_DUCKER: snd_set_ducker(a[0], (const struct snd_ducker *)&a[1]); break;
     case CMD_PAUSE_CHANNELS_2: snd_pause_channels(a[0]); break;
     case CMD_FEED_REVERB: snd_feed_reverb(a[0]); break;
     case CMD_CALL_EXTENSION: *result = call_extension(a); break;

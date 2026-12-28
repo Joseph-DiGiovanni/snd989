@@ -626,6 +626,16 @@ void voices_write_channel_volumes(u32 channels)
     voices_unlock();
 }
 
+u32 voices_active_channels(void)
+{
+    u32 channels = 0;
+
+    for (const struct voice *v = voices; v < voices + VOICES; v++)
+        if (has_sound(v))
+            channels |= 1u << v->channel;
+    return channels;
+}
+
 u32 voices_in_use(int core)
 {
     u32 mask = 0;

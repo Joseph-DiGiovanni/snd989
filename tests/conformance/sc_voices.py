@@ -1017,6 +1017,67 @@ def tone_sounds_gone(d):
     expect(d, "voices", busy(d), 0)
 
 
+# ---- ducking ----
+
+@scenario(versions=("2.9.8",))
+def duck(d):
+    """PAL's ducker: channels go down while another has a voice, and come back."""
+    d.start()
+    bank = d.bank(effect_bank(plain(1), plain(2), plain(3)))
+    a, b = play(d, bank, 0), play(d, bank, 2)
+    d.ticks(4)
+    d.cmd(0x60, 0, 2, 0b1010, 0x4000, 0x4000, 0x8000, 0)     # 7 steps down, 15 up
+    d.ticks(12)
+    expect(d, "nothing yet", registers(d, 0)[0], register(23168))
+    while d.cmd(0x41) % 4 != 3:
+        d.ticks(1)
+    h = play(d, bank, 1)
+    factor, down, up = 0x10000, trunc(0xC000, 0x4000 * 30 >> 16), trunc(0xC000, 0x8000 * 30 >> 16)
+    for i in range(10):
+        factor = max(0x4000, factor - down)
+        while True:
+            d.ticks(1)
+            if d.cmd(0x41) % 4 == 0:
+                break
+        expect(d, f"down {i}", [registers(d, v)[0] for v in (0, 1, 2)],
+               [register(23168, 1024 * factor >> 16)] * 2 + [register(23168)])
+    d.cmd(0x15, h)
+    d.ticks(2)
+    for i in range(18):
+        factor = min(0x10000, factor + up)
+        while True:
+            d.ticks(1)
+            if d.cmd(0x41) % 4 == 0:
+                break
+        expect(d, f"up {i}", registers(d, 0)[0], register(23168, 1024 * factor >> 16))
+    d.check("sounds", (d.cmd(0x19, a) != 0, d.cmd(0x19, b) != 0))
+
+
+@scenario(versions=("2.9.8",))
+def duck_channel_volume(d):
+    """The ducker's factor and the channel's volume multiply, for new sounds too; two duckers take the lower."""
+    d.start()
+    bank = d.bank(effect_bank(plain(1), plain(2)))
+    d.cmd(0x09, 1, 0x2FF)
+    d.cmd(0x60, 1, 2, 0b10, 0x8000, 0, 0, 0)               # one step
+    d.cmd(0x60, 3, 2, 0b10, 0x3000, 0, 0, 0)
+    d.cmd(0x60, 4, 2, 0b10, 0, 0, 0, 0)                    # there is no fifth
+    h = play(d, bank, 1)
+    d.ticks(9)
+    play(d, bank, 0)
+    expect(d, "lowered", registers(d, 1)[0], register(23168, 0x2FF * 0x3000 >> 16))
+    d.cmd(0x09, 1, 0x400)
+    expect(d, "new volume", registers(d, 1)[0], register(23168, 0x400 * 0x3000 >> 16))
+    d.cmd(0x15, h)
+    d.ticks(10)
+    expect(d, "back", registers(d, 1)[0], register(23168))
+    d.cmd(0x60, 1, -1, 0, 0, 0, 0, 0)
+    d.cmd(0x60, 3, -1, 0, 0, 0, 0, 0)
+    play(d, bank, 1)
+    d.ticks(9)
+    expect(d, "switched off", registers(d, 1)[0], register(23168))
+
+
 # ---- many together ----
 
 @scenario()

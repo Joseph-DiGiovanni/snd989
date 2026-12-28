@@ -4,6 +4,7 @@
 #include "volume.h"
 
 #include "callbacks.h"
+#include "ducker.h"
 #include "error.h"
 #include "iop.h"
 #include "ring.h"
@@ -86,6 +87,7 @@ s32 volume_scale(s32 value, s32 channel)
     if (channel >= SOUND_CHANNELS)
         return value;
     volume = channel_volumes[channel];
+    volume = ducker_scale(volume, channel);
     value = min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
     return value < 0 ? -(value * value / LEVEL_MAX) : value * value / LEVEL_MAX;
 }

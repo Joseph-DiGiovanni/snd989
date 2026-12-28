@@ -1116,11 +1116,14 @@ Startup sets 0 to 14 and then 16; shutdown sets 16 to 0. The volume channel mask
 | 0 | do not print a message when a sound or bank is not found by its name |
 | 1 | print nothing: no errors (a handler is still called), no message about names, the disc watchdog, `limit_2meg`, streams or reads. The banner has long been printed |
 
+It also switches all four duckings (command `60`) off.
+
 **Commands.** There are 101, up to `0x64`. These differ from US:
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
 | `3B` | open the ring; six words **W** | bytes; bytes for each channel in the sound chip (0: four times the first); volume; pan; volume channel; format | address, or 0 | 80 |
+| `60` | set a ducking | its number, 0 to 3; six words | none | 20 |
 | `61` | the same as `16` | mask | none | 30 |
 | `64` | only the second half of `0D`: core 0 into core 1's reverb | nonzero for on | none | 20 |
 
@@ -1130,4 +1133,9 @@ own (the commands pass 0); 49 takes the tag before the flags. New:
 
 | Ord. | Function | Page |
 |---|---|---|
+| 119 | `60`: (number, pointer to its six words, or 0 to switch it off) | 20 |
 | 123 | `64` | 20 |
+
+**The tick** does the same steps in the same order, and after the oscillators, when the tick counter is a
+multiple of 4, the *ducking* set by command `60`: some volume channels are lowered while another has sound
+([voices](20-voices.md)).
