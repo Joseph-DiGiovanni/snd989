@@ -92,6 +92,7 @@ struct block_start {
     s32 volume, pan;
     s16 modifier, bend;
     s32 base_volume, base_pan;      /* -1 for the record's */
+    const s8 *registers;            /* first values, or NULL */
 };
 /* NULL when nothing plays after the first grains */
 struct block_sound *block_start(struct block_bank *bank, s32 index, const struct block_start *start);

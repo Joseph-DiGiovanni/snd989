@@ -114,8 +114,8 @@ exports:
         .word   snd_reserve_reverb
         .word   snd_load_error
         .word   snd_print_spu_memory
-        .word   nothing
-        .word   nothing
+        .word   snd_play_named                  /* 105 */
+        .word   snd_find_sound_data
         .word   nothing
         .word   nothing
         .word   nothing

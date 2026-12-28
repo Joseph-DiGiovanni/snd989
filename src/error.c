@@ -2,7 +2,7 @@
 #include "error.h"
 
 static snd_error_handler error_handler;
-bool messages_on = true;
+bool messages_on = true, name_messages_on = true;
 
 void snd_set_error_handler(snd_error_handler handler) { error_handler = handler; }
 

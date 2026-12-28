@@ -334,6 +334,35 @@ def unload_releases_music(d):
     d.ticks(20)
 
 
+# ---- names and user data ----
+
+NAMES = ["alpha", "beta", "alphb", "ablpha", "a name of sixteen"[:16], "zz"]      # "alpha" and "alphb" share a hash
+
+
+@scenario(versions=SINCE_293)
+def names(d):
+    """Names that share a hash, one of full length, and the data by name and by index."""
+    d.start()
+    load(d, effects(2, name="FIRST", names=[("other", 0), ("beta", 1)], user=[bytes(16)] * 2))
+    bank = load(d, effects(len(NAMES), name="SECOND", names=[(n, i) for i, n in enumerate(NAMES)],
+                           user=[bytes([0x30 + i]) * 16 for i in range(len(NAMES))]))
+    title = struct.unpack("<2I", b"SECOND\0\0")
+    at = d.ee_data(bytes(16))
+
+    def look(what, *words):
+        d.sim.ee[at:at + 16] = bytes(16)
+        d.check(what, d.cmd(0x56, *words, at))
+        d.check(f"{what}: data", bytes(d.sim.ee[at:at + 16]))
+
+    for name in NAMES + ["nothing", "alpha2"]:
+        words = struct.unpack("<4I", name.encode().ljust(16, b"\0"))
+        look(f"{name} by handle", bank, -1, 0, 0, *words)
+        look(f"{name} by bank name", 0, -1, *title, *words)
+        look(f"{name} anywhere", 0, -1, 0, 0, *words)
+    for index in range(len(NAMES)):
+        look(f"index {index}", bank, index, 0, 0, 0, 0, 0, 0)
+
+
 # ---- links ----
 
 @scenario()
@@ -653,6 +682,26 @@ def little_iop_memory_for_music(d):
     bank = load(d, data)
     d.check("group", play(d, bank) != 0, True)
     d.ticks(4)
+
+
+# ---- export 106 ----
+
+@scenario(versions=("2.9.3",))
+def data_of_a_sound(d):
+    """By index and by name, in one bank or, without a bank's name, in all; and what is not found."""
+    d.start()
+    first = load(d, effects(2, name="FIRST", names=[("one", 1)], user=[b"first 0", b"first 1"]))
+    load(d, effects(2, name="SECOND", names=[("one", 0), ("two", 1)], user=[b"second 0", b"second 1"]))
+    music = load(d, song())
+    at = d.sim.alloc(64)
+    for what, bank, title, index, sound in (
+            ("index", first, "", 0, ""), ("index before name", first, "", 0, "one"), ("name", first, "", -1, "one"),
+            ("bank by name", 0, "SECOND", 1, ""), ("both names", 0, "SECOND", -1, "one"), ("any bank", 0, "", -1, "two"),
+            ("first of any bank", 0, "", -1, "one"), ("no such sound", first, "", -1, "two"), ("nowhere", 0, "", -1, "three"),
+            ("no such bank", 0, "THIRD", 0, ""), ("index without a bank", 0, "", 0, ""), ("music bank", music, "", 0, "")):
+        d.sim.write(at, sound.encode().ljust(16, b"\0") + title.encode().ljust(16, b"\0") + b"\xEE" * 32)
+        result = d.sim.call("snd989", 106, bank, at + 16 if title else 0, index & 0xFFFFFFFF, at if sound else 0, at + 32)
+        d.check(what, [result, bytes(d.sim.ram[at + 32:at + 64])])
 
 
 # ---- the disc ----

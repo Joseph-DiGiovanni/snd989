@@ -95,7 +95,10 @@ enum snd_command {
     CMD_RESERVE_REVERB,
     CMD_LOAD_ERROR,
     CMD_CHOOSE_PAN_TABLE,
-    CMD_LOAD_BANK_MAIN = 0x57,
+    CMD_PLAY_NAMED,
+    CMD_PLAY_NAMED_NO_RESULT,
+    CMD_FIND_SOUND_DATA,
+    CMD_LOAD_BANK_MAIN,
     CMD_LOAD_BANK_IOP = 0x59
 };
 
@@ -167,8 +170,8 @@ enum snd_error {
     ERR_LOCK_WAIT, ERR_UNLOCK_INTERRUPTS, ERR_VOICE_TWICE, ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK,
     ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE, ERR_GROUP_NO_MUSIC,
     ERR_MUSIC_NOT_LOADED, ERR_MUSIC_BANK_NOT_LOADED, ERR_MUSIC_REGISTER, ERR_SPU_FREE_NOTHING,
-    ERR_DATA_NO_SECTORS, ERR_UNKNOWN_GRAIN, ERR_META_EVENT, ERR_SYSTEM_EVENT, ERR_EVENT, ERR_HANDLE = 0x64,
-    ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER
+    ERR_DATA_NO_SECTORS, ERR_UNKNOWN_GRAIN, ERR_META_EVENT, ERR_SYSTEM_EVENT, ERR_EVENT,
+    ERR_DATA_RECORD_NOT_SENT, ERR_HANDLE, ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_UNKNOWN_GRAIN == 0x5F,
                "the errors keep their numbers");
@@ -275,6 +278,7 @@ s32 snd_load_error(void);
 void snd_print_spu_memory(void);
 u32 snd_play_named(s32 bank, const char *bank_name, const char *name, s32 volume, s32 pan, s32 modifier,
                    s32 bend);                                                                       /* 105 */
+s32 snd_find_sound_data(s32 bank, const char *bank_name, s32 index, const char *name, void *to);
 s32 snd_load_bank_main(u32 address);
 s32 snd_load_bank_iop(u32 address);                                                                 /* 113 */
 

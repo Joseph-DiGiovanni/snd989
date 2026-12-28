@@ -396,6 +396,8 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->game_bend = start->bend;
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
+    if (start->registers)
+        memcpy(b->registers, start->registers, sizeof b->registers);
     /* Both are brought into range at the first tone. A ramp from before that can tell. */
     b->sound.volume = min_s32(b->game_volume * b->base_volume >> 10, FULL_VOLUME);
     b->sound.pan = b->game_pan;
@@ -456,7 +458,7 @@ const struct sound_class block_class = {
 
 u32 snd_play_grain(s32 handle, s32 index, s32 grain)
 {
-    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0, -1, -1};
+    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0, -1, -1, NULL};
     struct block_bank *bank = (struct block_bank *)handle;
     const struct block_record *record;
     struct block_sound *b = NULL;

@@ -45,6 +45,19 @@ static u32 play_stream(const u32 *a)
                            a[6]);
 }
 
+/* The names' words: 1 is not used, 2 and 3 the bank's, both 0 for none, 4 to 7 the sound's. */
+static u32 play_named(const u32 *a)
+{
+    const char *bank_name = a[2] | a[3] ? (const char *)&a[2] : NULL;
+
+    return snd_play_named(a[0], bank_name, (const char *)&a[4], a[8], a[9], a[10], a[11]);
+}
+
+static u32 find_sound_data(const u32 *a)
+{
+    return bank_send_sound_data(a[0], (const char *)&a[2], a[1], (const char *)&a[4], a[8]);
+}
+
 static u32 call_extension(const u32 *a)
 {
     bool found;
@@ -83,6 +96,9 @@ static void run_command(u32 command, const u32 *a, u32 *result)
 
     case CMD_PLAY: *result = snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
     case CMD_PLAY_NO_RESULT: snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
+    case CMD_PLAY_NAMED: *result = play_named(a); break;
+    case CMD_PLAY_NAMED_NO_RESULT: play_named(a); break;
+    case CMD_FIND_SOUND_DATA: *result = find_sound_data(a); break;
     case CMD_PAUSE: snd_pause(a[0]); break;
     case CMD_CONTINUE: snd_continue(a[0]); break;
     case CMD_STOP_SOUND: snd_stop_sound(a[0]); break;

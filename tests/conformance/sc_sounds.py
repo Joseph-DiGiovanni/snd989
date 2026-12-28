@@ -421,6 +421,54 @@ def named(d):
             d.bank(block_bank([[play()]])))
 
 
+NAME_CASES = (("any bank", 0, "", "same"), ("any bank, second", 0, "", "other"), ("one hash", 0, "", "cther"),
+              ("bank by name", 0, "SECOND", "same"), ("no such bank", 0, "THIRD", "same"), ("handle before name", 2, "FIRST", "same"),
+              ("not in this bank", 1, "", "other"), ("bank without names", 3, "", "same"), ("no such sound", 0, "", "none"),
+              ("a longer name", 0, "", "same2"), ("music bank", 4, "", "same"))
+
+
+@scenario(versions=("2.9.3",))
+def play_by_name(d):
+    d.start()
+    banks = (0, *named(d), d.bank(sequences_bank(127)))
+    for name, bank, bank_name, sound in NAME_CASES:
+        h = d.cmd(0x54, banks[bank], 0, *words(bank_name, 8), *words(sound, 16), 900, -1, 50, 0)
+        d.ticks()
+        d.check(name, [int(h != 0), registers(d)])
+        d.cmd(0x15, h)
+        d.ticks()
+    d.cmd(0x55, 0, 0, 0, 0, *words("other", 16), 900, -1, 50, 0)
+    d.ticks()
+    d.check("without a result", registers(d))
+
+
+@scenario(versions=("2.9.3",))
+def play_by_name_export(d):
+    d.start()
+    banks = (0, *named(d), d.bank(sequences_bank(127)))
+    at = d.sim.alloc(32)
+    for name, bank, bank_name, sound in NAME_CASES:
+        d.sim.write(at, sound.encode().ljust(16, b"\0") + bank_name.encode().ljust(8, b"\0"))
+        h = d.sim.call("snd989", 105, banks[bank], at + 16 if bank_name else 0, at, 900, -1 & 0xFFFFFFFF, 50, 0)
+        d.ticks()
+        d.check(name, [int(h != 0), registers(d)])
+        d.cmd(0x15, h)
+        d.ticks()
+
+
+@scenario(versions=("2.9.3",))
+def sound_data(d):
+    d.start()
+    banks = (0, *named(d), d.bank(sequences_bank(127)))
+    at = d.ee_data(b"\xEE" * 32)
+    cases = (("by index", 2, 1, "", ""), ("by name", 2, -1, "", "other"), ("bank by name", 0, -1, "SECOND", "same"),
+             ("no bank name", 0, -1, "", "other"), ("no such sound", 2, -1, "", "none"), ("music bank", 4, 0, "", ""))
+    for name, bank, index, bank_name, sound in cases:
+        result = d.cmd(0x56, banks[bank], index, *words(bank_name, 8), *words(sound, 16), at)
+        d.check(name, [result, d.sim.ee[at:at + 32].tobytes()])
+    d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
+
+
 # ---- volume, pan, pitch ----
 
 @scenario()

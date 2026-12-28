@@ -12,6 +12,7 @@
 #include "spu_memory.h"
 #include "tick.h"
 #include "tone_sound.h"
+#include "transfer.h"
 
 enum { PROGRAM_TONES = 32 };            /* as many as a note looks at */
 
@@ -42,6 +43,11 @@ static bool is_block_bank(const struct bank *bank) { return bank->tag == TAG_BLO
 
 /* What a load has brought */
 
+static void name_block_prepare(struct name_block *names)
+{
+    RELOCATE(names->names, names);
+}
+
 void block_bank_prepare(struct block_bank *bank)
 {
     RELOCATE(bank->sounds, bank);
@@ -51,6 +57,12 @@ void block_bank_prepare(struct block_bank *bank)
     for (s32 i = 0; i < bank->grain_count; i++)
         if (bank->grains[i].type == GRAIN_TONE)
             bank->grains[i].tone.sample += bank->spu_address;
+    if (bank->head.flags & BANK_HAS_NAMES) {
+        RELOCATE(bank->names, bank);
+        name_block_prepare(bank->names);
+    }
+    if (bank->head.flags & BANK_HAS_USER_DATA)
+        RELOCATE(bank->user_data, bank);
     LIST_APPEND(first_block_bank, bank);
 }
 
@@ -415,7 +427,7 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     if (!bank)
         return 0;
     if (is_block_bank(bank)) {
-        const struct block_start start = {volume, pan, modifier, bend, -1, -1};
+        const struct block_start start = {volume, pan, modifier, bend, -1, -1, NULL};
         return block_play((struct block_bank *)bank, index, &start);
     }
     r = music_record(bank, index);
@@ -460,4 +472,118 @@ s32 snd_bank_note(s32 handle, s32 index)
         return BLOCK_NOTE * 128;
     r = music_record(bank, index);
     return r && r->kind >= RECORD_TONE_1 && r->kind <= RECORD_TONE_3 ? r->note * 128 + r->fine : 0;
+}
+
+/* Sounds by name */
+
+static bool same_name(const char *a, const char *b, int size)
+{
+    while (size-- > 0)
+        if (*a++ != *b++)
+            return false;
+    return true;
+}
+
+static s32 find_in_bank(const struct block_bank *bank, const char *name)
+{
+    const struct name_block *names = bank->names;
+    const struct sound_name *entry;
+    s32 sum = (s8)name[0] + (s8)name[4] + (s8)name[8] + (s8)name[12];
+
+    if (!(bank->head.flags & BANK_HAS_NAMES))
+        return -1;
+    entry = &names->names[names->first_of_hash[abs_s32(sum) % 32]];
+    for (; entry->name[0] | entry->name[1] | entry->name[2] | entry->name[3]; entry++)
+        if (same_name(entry->name, name, sizeof entry->name))
+            return entry->index;
+    return -1;
+}
+
+static struct block_bank *bank_of_name(const char *name)
+{
+    struct block_bank *b = first_block_bank;
+
+    while (b && !(b->head.flags & BANK_HAS_NAMES &&
+                  same_name(b->names->bank_name, name, sizeof b->names->bank_name)))
+        b = b->next;
+    if (!b && name_messages_on)
+        printf("989snd: no bank with the name %.8s\n", name);
+    return b;
+}
+
+bool bank_find_name(struct block_bank **bank, const char *name, s32 *index)
+{
+    struct block_bank *b = *bank ? *bank : first_block_bank;
+
+    for (; b; b = b->next) {
+        *index = find_in_bank(b, name);
+        if (*index >= 0) {
+            *bank = b;
+            return true;
+        }
+        if (*bank)
+            break;
+    }
+    if (name_messages_on)
+        printf("989snd: no sound with the name %.16s\n", name);
+    return false;
+}
+
+/* The block bank that a handle or, without one, a name stands for. False if there is none; *bank is NULL when
+ * both are missing. */
+static bool choose_bank(s32 handle, const char *bank_name, struct block_bank **bank)
+{
+    *bank = NULL;
+    if (handle) {
+        *bank = (struct block_bank *)handle;
+        return is_block_bank(&(*bank)->head);
+    }
+    if (bank_name)
+        *bank = bank_of_name(bank_name);
+    return !bank_name || *bank;
+}
+
+u32 snd_play_named(s32 handle, const char *bank_name, const char *name, s32 volume, s32 pan, s32 modifier,
+                   s32 bend)
+{
+    struct block_bank *bank;
+    s32 index;
+
+    if (!choose_bank(handle, bank_name, &bank) || !bank_find_name(&bank, name, &index))
+        return 0;
+    return snd_play((s32)bank, index, volume, pan, modifier, bend);
+}
+
+static const u8 *find_user_data(s32 handle, const char *bank_name, s32 index, const char *name)
+{
+    struct block_bank *bank;
+
+    if (!choose_bank(handle, bank_name, &bank))
+        return NULL;
+    if (index == -1 ? !bank_find_name(&bank, name, &index) : !bank)
+        return NULL;
+    return bank->head.flags & BANK_HAS_USER_DATA ? bank->user_data[index] : NULL;
+}
+
+s32 snd_find_sound_data(s32 handle, const char *bank_name, s32 index, const char *name, void *to)
+{
+    const u8 *data = find_user_data(handle, bank_name, index, name);
+
+    if (!data)
+        return 0;
+    memcpy(to, data, 16);
+    return 1;
+}
+
+s32 bank_send_sound_data(s32 handle, const char *bank_name, s32 index, const char *name, u32 address)
+{
+    const u8 *data = find_user_data(handle, bank_name, index, name);
+
+    if (!data)
+        return 0;
+    if (!send_to_main(data, (void *)address, 16)) {
+        report_error(ERR_DATA_RECORD_NOT_SENT);
+        return 0;
+    }
+    return 1;
 }

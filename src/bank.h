@@ -14,6 +14,7 @@ enum { TAG_SEQUENCE = TAG('M', 'I', 'D', ' '), TAG_GROUP = TAG('M', 'M', 'I', 'D
 enum bank_flags {
     BANK_CHOOSES_ADDRESS = 4,   /* the driver decides where the samples go */
     BANK_HAS_MUSIC = 8,         /* the driver's: loaded with sequences of its own */
+    BANK_HAS_NAMES = 0x100, BANK_HAS_USER_DATA = 0x200
 };
 
 /* What both kinds of banks begin with */
@@ -36,6 +37,18 @@ struct block_record {
 };
 enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4 };
 
+struct sound_name {
+    char name[16];
+    s16 index;
+    s16 unused;
+};
+struct name_block {
+    char bank_name[8];
+    struct sound_name *names;
+    u32 unused[3];
+    s16 first_of_hash[32];
+};
+
 struct block_bank {
     struct bank head;
     s16 unused_1;
@@ -46,8 +59,10 @@ struct block_bank {
     u32 sample_size;
     u32 spu_size;
     struct block_bank *next;
+    struct name_block *names;           /* these two only with their flags */
+    const u8 (*user_data)[16];
 };
-_Static_assert(sizeof(struct block_bank) == 0x34, "as in the file");
+_Static_assert(sizeof(struct block_bank) == 0x3C, "as in the file");
 
 struct program {
     s8 tone_count;
@@ -126,5 +141,9 @@ void block_bank_prepare(struct block_bank *bank);
 void music_bank_prepare(struct music_bank *bank);
 void music_prepare(struct music_block *music);
 
+/* The sound of a name, in one bank or in all: false if there is none. *bank is NULL for all. */
+bool bank_find_name(struct block_bank **bank, const char *name, s32 *index);
+/* The user data of a sound, sent to the main processor */
+s32 bank_send_sound_data(s32 bank, const char *bank_name, s32 index, const char *name, u32 address);
 
 #endif
