@@ -231,11 +231,20 @@ static struct sample_place sample_place(struct bank *bank)
     return (struct sample_place){&m->spu_address, &m->spu_size, m->spu_size};
 }
 
-static bool allocate_sample_memory(struct bank *bank)
+static bool allocate_sample_memory(struct bank *bank, u32 spu_address, u32 spu_size)
 {
     struct sample_place place = sample_place(bank);
     u32 got;
 
+    if (spu_size) {
+        *place.size = spu_size;
+        if (spu_size < place.needed)
+            report_error_with(ERR_SAMPLE_PLACE_SMALL, spu_size, place.needed, 0, 0);
+    }
+    if (spu_address) {
+        *place.address = spu_address;
+        bank->flags &= ~BANK_CHOOSES_ADDRESS;
+    }
     if (bank->flags & BANK_CHOOSES_ADDRESS)
         got = *place.address = snd_spu_alloc(*place.size);
     else
@@ -260,7 +269,7 @@ static bool send_samples(void *from, u32 spu_address, u32 size)
 
 /* Brings the samples into the chip's memory, piece by piece as the buffer allows. */
 static bool load_samples(const struct source *from, const struct file_part *samples, struct bank *bank,
-                         u8 *buffer, u32 buffer_size)
+                         u8 *buffer, u32 buffer_size, u32 spu_address, u32 spu_size)
 {
     struct sample_place place = sample_place(bank);
     bool allocated = false;
@@ -275,7 +284,7 @@ static bool load_samples(const struct source *from, const struct file_part *samp
             break;
         }
         if (!allocated)
-            allocated = allocate_sample_memory(bank);
+            allocated = allocate_sample_memory(bank, spu_address, spu_size);
         if (!allocated || !send_samples(buffer, *place.address + done, size)) {
             report_error(ERR_SAMPLES_NOT_SENT);
             break;
@@ -290,7 +299,7 @@ static bool load_samples(const struct source *from, const struct file_part *samp
 
 /* Fills the memory for the bank's body, and the chip's with its samples. */
 static struct bank *load_body(const struct source *from, const struct container *c, u8 *memory, u8 *buffer,
-                              u32 buffer_size)
+                              u32 buffer_size, u32 spu_address, u32 spu_size)
 {
     const struct file_part *body = &c->parts[PART_BANK], *samples = &c->parts[PART_SAMPLES];
     bool has_music = c->count == PARTS;
@@ -306,7 +315,7 @@ static struct bank *load_body(const struct source *from, const struct container 
     }
     if (samples->size == 0) {
         *sample_place(bank).size = 0;
-    } else if (!load_samples(from, samples, bank, buffer, buffer_size)) {
+    } else if (!load_samples(from, samples, bank, buffer, buffer_size, spu_address, spu_size)) {
         return NULL;
     }
     if (bank->tag == TAG_BLOCK_BANK)
@@ -316,7 +325,7 @@ static struct bank *load_body(const struct source *from, const struct container 
     return bank;
 }
 
-static struct bank *load_bank(const struct source *from)
+static struct bank *load_bank(const struct source *from, u32 spu_address, u32 spu_size)
 {
     struct container c;
     struct bank *bank;
@@ -340,7 +349,7 @@ static struct bank *load_bank(const struct source *from)
         return NULL;
     }
     buffer_size = c.parts[PART_SAMPLES].size;
-    if (!from->in_memory) {
+    if (!from->in_memory && buffer_size) {
         /* As much as there is; the samples then come in several pieces. */
         buffer = memory_alloc(c.parts[PART_SAMPLES].size, MEMORY_TRANSFER, &buffer_size);
         if (!buffer) {
@@ -350,7 +359,7 @@ static struct bank *load_bank(const struct source *from)
             return NULL;
         }
     }
-    bank = load_body(from, &c, memory, buffer, buffer_size);
+    bank = load_body(from, &c, memory, buffer, buffer_size, spu_address, spu_size);
     if (buffer)
         memory_free(buffer);
     if (!bank)
@@ -368,12 +377,12 @@ static struct bank *load_bank(const struct source *from)
     return bank;
 }
 
-static s32 load_bank_alone(const struct source *from)
+static s32 load_bank_alone(const struct source *from, u32 spu_address, u32 spu_size)
 {
     struct bank *bank;
 
     WaitSema(load_lock);
-    bank = load_bank(from);
+    bank = load_bank(from, spu_address, spu_size);
     SignalSema(load_lock);
     return (s32)bank;
 }
@@ -390,25 +399,25 @@ static s32 load_music_alone(const struct source *from)
 
 /* Commands */
 
-s32 snd_load_bank_disc(u32 sector, s32 offset)
+s32 snd_load_bank_disc(u32 sector, s32 offset, u32 spu_address, u32 spu_size)
 {
     const struct source from = {source_read_disc, sector, offset, false};
-    return load_bank_alone(&from);
+    return load_bank_alone(&from, spu_address, spu_size);
 }
 
-s32 snd_load_bank_main(u32 address)
+s32 snd_load_bank_main(u32 address, u32 spu_address, u32 spu_size)
 {
     const struct source from = {source_read_main, address, 0, false};
-    return load_bank_alone(&from);
+    return load_bank_alone(&from, spu_address, spu_size);
 }
 
-s32 snd_load_bank_iop(u32 address)
+s32 snd_load_bank_iop(u32 address, u32 spu_address, u32 spu_size)
 {
     const struct source from = {source_read_iop, address, 0, true};
-    return load_bank_alone(&from);
+    return load_bank_alone(&from, spu_address, spu_size);
 }
 
-s32 snd_load_bank_file(const char *name, s32 offset)
+s32 snd_load_bank_file(const char *name, s32 offset, u32 spu_address, u32 spu_size)
 {
     int file = open(name, O_RDONLY);
     const struct source from = {source_read_file, file, offset, false};
@@ -418,7 +427,7 @@ s32 snd_load_bank_file(const char *name, s32 offset)
         load_error = LOAD_NOT_OPENED;
         return 0;
     }
-    bank = load_bank_alone(&from);
+    bank = load_bank_alone(&from, spu_address, spu_size);
     close(file);
     return bank;
 }

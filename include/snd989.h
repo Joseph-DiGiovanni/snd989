@@ -180,7 +180,7 @@ enum snd_error {
     ERR_MUSIC_NOT_LOADED, ERR_MUSIC_BANK_NOT_LOADED, ERR_MUSIC_REGISTER, ERR_SPU_FREE_NOTHING,
     ERR_DATA_NO_SECTORS, ERR_UNKNOWN_GRAIN, ERR_META_EVENT, ERR_SYSTEM_EVENT, ERR_EVENT,
     ERR_DATA_RECORD_NOT_SENT, ERR_HANDLE, ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER, ERR_NO_RING_SPU_MEMORY,
-    ERR_RING_VOICES, ERR_TWO_VOICES_OF_MANY = 0x6A
+    ERR_RING_VOICES, ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_META_EVENT == 0x60 &&
                    ERR_RING_VOICES == 0x68,
@@ -194,8 +194,8 @@ s32 snd_stop(void);
 s32 snd_has_started(void);
 s32 snd_start_ticks(void);
 void snd_stop_ticks(void);
-s32 snd_load_bank_file(const char *file, s32 offset);
-s32 snd_load_bank_disc(u32 sector, s32 offset);
+s32 snd_load_bank_file(const char *file, s32 offset, u32 spu_address, u32 spu_size);                /* 9 */
+s32 snd_load_bank_disc(u32 sector, s32 offset, u32 spu_address, u32 spu_size);
 s32 snd_unload_bank(s32 bank);
 s32 snd_load_music_file(const char *file, s32 offset);
 s32 snd_load_music_disc(u32 sector, s32 offset);
@@ -293,8 +293,9 @@ void snd_set_callbacks(const struct snd_callbacks *callbacks);
 u32 snd_spu_free_piece(s32 from, u32 *address);
 void snd_record_changed(const void *record);
 void snd_announce_banks(void);                                                                      /* 110 */
-s32 snd_load_bank_main(u32 address);
+s32 snd_load_bank_main(u32 address, u32 spu_address, u32 spu_size);
 void snd_set_ring_volume(s32 volume, s32 pan);
-s32 snd_load_bank_iop(u32 address);                                                                 /* 113 */
+s32 snd_load_bank_iop(u32 address, u32 spu_address, u32 spu_size);
+u32 snd_bank_spu_size(s32 bank);
 
 #endif

@@ -28,12 +28,12 @@ static u16 high_half(u32 word) { return word >> 16; }
 static bool run_load(u32 command, const u32 *a, u32 *result)
 {
     switch (command) {
-    case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0]); return true;
-    case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1]); return true;
+    case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0], 0, 0); return true;
+    case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1], 0, 0); return true;
     case CMD_LOAD_MUSIC_FILE: *result = snd_load_music_file((const char *)&a[1], a[0]); return true;
     case CMD_LOAD_MUSIC_DISC: *result = snd_load_music_disc(a[0], a[1]); return true;
-    case CMD_LOAD_BANK_MAIN: *result = snd_load_bank_main(a[0]); return true;
-    case CMD_LOAD_BANK_IOP: *result = snd_load_bank_iop(a[0]); return true;
+    case CMD_LOAD_BANK_MAIN: *result = snd_load_bank_main(a[0], 0, 0); return true;
+    case CMD_LOAD_BANK_IOP: *result = snd_load_bank_iop(a[0], 0, 0); return true;
     default: return false;
     }
 }

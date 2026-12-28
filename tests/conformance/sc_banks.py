@@ -715,6 +715,34 @@ def no_samples_from_iop_memory(d):
     state(d, "unloaded")
 
 
+@scenario(versions=("2.9.5",))
+def place_of_the_samples_taken(d):
+    """An address in use fails; one that the header names is not looked at when another is given."""
+    d.start()
+    first = load(d, effects(2, flags=0, spu=0x80000))
+    at = d.ee_data(effects(flags=0, spu=0x80000))
+    d.check("taken", d.sim.call("snd989", 111, at, 0x80000, 0), 0)
+    d.check("taken: last error", d.cmd(0x52), 0x103)
+    d.check("elsewhere", d.sim.call("snd989", 111, at, 0x90000, 0) != 0, True)
+    state(d, "elsewhere")
+    d.check("first", play(d, first, 1) != 0, True)
+    d.ticks(2)
+
+
+@scenario(versions=("2.9.5",))
+def size_of_the_samples_too_small(d):
+    """The load goes on with the size given; part 2 is sent whole."""
+    d.start()
+    for data in (effects(3), song()):
+        bank = d.sim.call("snd989", 111, d.ee_data(data), 0x100000, 0x40)
+        d.check("loaded", bank != 0, True)
+        d.check("last error", d.cmd(0x52), 0)
+        d.check("size", d.sim.call("snd989", 118, bank), 0x40)
+        state(d, "loaded")
+        d.cmd(6, bank)
+        state(d, "unloaded")
+
+
 # ---- export 106 ----
 
 @scenario(versions=("2.9.3", "2.9.5"))

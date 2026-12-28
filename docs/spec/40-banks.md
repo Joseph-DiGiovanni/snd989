@@ -547,3 +547,16 @@ plays. The disc of the prototype has four different block banks, with 385 sounds
   parts too.
 - **0x07** looks at the link of every record of every music bank, whatever the record's kind. This makes no
   difference with valid banks *(read, not run)*.
+
+## 2.9.5
+
+- **Place and size of the samples**: exports 9, 10, 111 and 113 take two more arguments at the end, an SPU address
+  and a size; the commands pass 0 for both. A size other than 0 replaces the size to allocate (+0x2C); if it is
+  smaller than the bank asks (+0x2C of a music bank, +0x28 of a block bank), error 0x69 (given, needed) is reported
+  and the load goes on. An address other than 0 replaces the header's address and clears flag 0x4, so the block at
+  this address is taken.
+- **A bank with an empty part 2 loads**, by 0x59 too: no buffer and no SPU memory. None is freed at its unload if
+  +0x2C is 0. *Defect:* if it is not, that many bytes at the header's address are freed though they were never
+  taken, and the memory list is wrong from then on; a new driver should take +0x2C as 0 in this case.
+- **Export 118** returns the size of a bank's SPU memory (+0x2C, or the size given to the load). It does not check
+  the handle, not even for 0; a new driver should return 0 then.

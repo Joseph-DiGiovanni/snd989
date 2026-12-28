@@ -335,7 +335,8 @@ static void unload_bank(struct bank *bank)
         LIST_REMOVE(first_block_bank, b);
     else
         LIST_REMOVE(first_music_bank, m);
-    snd_spu_free(is_block ? b->spu_address : m->spu_address, spu_size);
+    if (spu_size)
+        snd_spu_free(is_block ? b->spu_address : m->spu_address, spu_size);
     memory_free(memory_of_bank(bank));
 }
 
@@ -594,4 +595,14 @@ s32 bank_send_sound_data(s32 handle, const char *bank_name, s32 index, const cha
         return 0;
     }
     return 1;
+}
+
+u32 snd_bank_spu_size(s32 handle)
+{
+    const struct bank *bank = (const struct bank *)handle;
+
+    if (!bank)
+        return 0;
+    return is_block_bank(bank) ? ((const struct block_bank *)bank)->spu_size
+                               : ((const struct music_bank *)bank)->spu_size;
 }

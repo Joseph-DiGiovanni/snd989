@@ -50,8 +50,8 @@ can not really happen. In bytes:
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
 | tick | 4096 | 3000 | 1096 | a script of music stops a sound; then grains, see below |
-| commands | 4096 | 3264 | 832 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 3016 | 1080 | the load of a bank over another; then grains |
+| commands | 4096 | 3280 | 816 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 3032 | 1064 | the load of a bank over another; then grains |
 | transfers | 2048 | 488 | 1560 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 648 | 1400 | the header of a file whose voices are taken from others |
 | disc results | 2048 | 632 | 1416 | the same |
@@ -69,8 +69,8 @@ loaded banks, volumes and grains), and its threads that call the driver's export
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-For the driver of an earlier tag it is `--version 2.8.2` and so on, and the original and the disc's image of
-that version. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
+For version 2.8.2 of the original, and a driver built from tag `v2.8.2`, it is `--version 2.8.2` and that
+disc's image. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
 'streams.stream_pair*'` those of a pattern, `--all` shows every difference, and `--exact` also compares the
 order of writes within a tick. The simulator needs a C compiler for Linux; it builds itself when it is first
 used.

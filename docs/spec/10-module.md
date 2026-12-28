@@ -1060,3 +1060,16 @@ for it too.
 must not go on with a number from 0x60 on; it may ignore it. These differ from US:
 
 `2B` still does nothing and gives no result.
+
+**Exports.** There are 119, 0 to 118. 4 takes no argument. 9, 10, 111 and 113 (bank loads) take two more arguments,
+an address and a size in the sound chip's memory for the samples, 0 for the bank's own (the commands pass 0). 49 has
+its nine arguments of US. Of music, 24 gives 0 for its sounds, 45 and 47 give 0, and 44, 46, 81, 82, 83, 85 and 86 do
+nothing. 105 and 106 still find sounds by name. New:
+
+| Ord. | Function | Page |
+|---|---|---|
+| 118 | bytes of a bank's samples in the sound chip: (bank) | [40](40-banks.md) |
+
+**Errors.** `69` (a place given for a bank's samples is too small: size given, size needed; the load goes on) and
+`6A` (a multichannel file played with a voice set aside for a second one) are new. Those of music, `1C`, `1D`, `4E`,
+`59`, `5C` and `60` to `62`, do not occur.
