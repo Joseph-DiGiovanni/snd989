@@ -5,6 +5,7 @@ import functools
 import struct
 import grains
 import makebank as mb
+import sc_ring
 from harness import scenario as any_scenario
 
 scenario = functools.partial(any_scenario, versions=("2.9.5",))
@@ -55,6 +56,24 @@ def play_by_an_empty_name(d):
     d.check("by its name", d.cmd(0x5C, *packet(b"FIRST", b"one")) != 0, True)
     d.check("without a bank", d.cmd(0x5C, *packet(b"", b"one")), 0)
     d.check("unknown sound", d.cmd(0x5C, *packet(b"FIRST", b"two")), 0)
+
+
+@scenario()
+def ring_region(d):
+    """0x3B has the size of a channel's region in the sound chip. 0 is not taken for four times the ring's size."""
+    d.start()
+    catch_errors(d)
+    free = d.cmd(0x4A)
+    d.check("a region of 0", d.cmd(0x3B, sc_ring.SLOT, 0, 0x400, 0, 2, sc_ring.VOICE), 0)
+    d.check("nothing taken", d.cmd(0x4A) == free, True)
+    errors(d, "no region", (0x67, 0))
+    d.cmd(0x3C)
+    ring = d.cmd(0x3B, sc_ring.SLOT, 0x1000, 0x400, 0, 2, sc_ring.VOICE)
+    d.check("taken", (ring != 0, free - d.cmd(0x4A)))
+    d.cmd(0x3C)
+    d.ticks(3)
+    d.check("given back", d.cmd(0x4A) == free, True)
+    errors(d, "errors")
 
 
 @any_scenario()

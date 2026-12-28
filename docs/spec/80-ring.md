@@ -286,3 +286,10 @@ With table 0, and *c* = 1024 unless it says otherwise:
 
 All else is the same: the errors 0x1E and 0x1F, the DMA channel, the buffer that a second 0x3C frees again, positions
 and stops. `sc_streams28.py` has the scenarios.
+
+## 2.9.5
+
+0x3B has six words: size, *SPU size for each channel*, volume, pan, volume channel, format. The second is used in
+voice mode, where it takes the place of `4 * size` everywhere on this page. A **0 is not taken for `4 * size`**: it
+fails with error 0x67 and the number 0, nothing is kept, and the result is 0. In block mode the word is not looked at.
+All else is as in US.

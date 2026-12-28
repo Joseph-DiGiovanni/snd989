@@ -47,7 +47,7 @@ static u32 play_stream(const u32 *a)
 
 static u32 open_ring(const u32 *a)
 {
-    return ring_open(a[0], 0, a[1], a[2], a[3], a[4]);
+    return ring_open(a[0], a[1], a[2], a[3], a[4], a[5]);
 }
 
 static u32 find_sound_data(const u32 *a)

@@ -375,6 +375,22 @@ def voices_and_stop_all(d):
     d.ticks(2)
 
 
+@scenario(versions=("2.9.5",))
+def voices_region_size(d):
+    """The second word, from 2.9.5 on: the region of each channel."""
+    d.start()
+    before = d.cmd(0x4A)
+    ring = open_ring(d, SLOT, format=VOICE, spu_size=0x2000)
+    d.check("taken", before - d.cmd(0x4A))
+    for slot in range(4):
+        for channel in (0, 1):
+            feed(d, ring, slot, channel, 0x2000)
+    start_voices(d, ring)
+    d.ticks(20)
+    d.cmd(0x3C)
+    d.ticks(2)
+
+
 # ---- limits ----
 
 @scenario(versions=SINCE_293)

@@ -7,7 +7,7 @@
 /* A ring of sound that the main processor fills while it plays, for movies */
 enum { RING_FORMAT_VOICES = 3 }; /* the chip's own format, played by voices; all others are 16-bit samples */
 
-/* The size of a channel's part of the chip's memory may be 0, for four times the ring's. */
+/* The voices play from two parts of the chip's memory, of channel_size each. */
 u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 format);
 void ring_close(void);
 void ring_start(void *ring, u32 size, void *from, u32 rate, u32 voice_count);

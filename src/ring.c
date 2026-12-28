@@ -79,7 +79,7 @@ static void free_voices(void)
     voices_unlock();
 }
 
-static bool open_voices(u32 size, u32 channel_size)
+static bool open_voices(u32 channel_size)
 {
     voices_lock();
     for (int i = 0; i < RING_VOICES; i++)
@@ -90,7 +90,7 @@ static bool open_voices(u32 size, u32 channel_size)
         report_error(ERR_RING_VOICES);
         return false;
     }
-    ring.channel_size = channel_size ? channel_size : 4 * size;
+    ring.channel_size = channel_size;
     ring.spu_memory = snd_spu_alloc(RING_VOICES * ring.channel_size);
     if (!ring.spu_memory) {
         free_voices();
@@ -118,7 +118,7 @@ u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 
     ring.channel = channel;
     ring.by_voices = format == RING_FORMAT_VOICES;
     ring.resume_place = 0;
-    if (ring.by_voices && !open_voices(size, channel_size)) {
+    if (ring.by_voices && !open_voices(channel_size)) {
         memory_free(ring.memory);
         return 0;
     }
