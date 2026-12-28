@@ -129,9 +129,9 @@ exports:
         .word   snd_set_registers
         .word   snd_bank_spu_size
         .word   snd_set_ducker
-        .word   nothing                       /* 120 */
+        .word   snd_function_gone               /* 120 */
         .word   nothing
-        .word   nothing
+        .word   snd_set_stream_part
         .word   snd_feed_reverb
         .word   0
 

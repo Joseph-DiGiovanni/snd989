@@ -65,7 +65,7 @@ struct sound *sound_take_place(enum sound_type type)
  * commands that do not go by the type, so that they are no errors elsewhere. */
 enum {
     ANY_TYPE = 0xFF, ALL_TYPES = 0x3F, WITH_NOTE = 1 << SOUND_TONE | 1 << SOUND_BLOCK,
-    WITH_MODIFIER = ALL_TYPES & ~(1 << SOUND_STREAM)
+    WITH_MODIFIER = ALL_TYPES
 };
 
 static struct sound *find_of_types(u32 handle, u32 types)

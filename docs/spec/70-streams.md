@@ -109,7 +109,7 @@ The audio starts in the next sector after the file's first sector, whatever the 
 of n * H bytes; each has H bytes for channel 0, then H bytes for channel 1, and so on. The last group has this
 form too, also if less of it is used. The first 48 bytes of each channel are not played.
 
-The part has no effect (it chooses one of 16 volumes that are always 127).
+The part has no effect in US (it chooses one of 16 volumes that are always 127); PAL can set them.
 
 A VPK takes n stream buffers that are neighbors in the order they were allocated in; the one the header was
 read into may be one of them. Without them the stream ends (cause 0x44). It ends too if the size at 0x0C
@@ -164,7 +164,7 @@ not cued. The voice is not keyed on, so nothing is heard, and a new driver need 
 **Queueing** (word 5 is a good handle): the file is put at the end of that stream's list and starts when all
 before it have ended. The result is 1, not a handle: the stream keeps its handle for all its files. Of the
 other words only the sectors, the offsets and flag 2 are used. Volume, pan and voices are the stream's, and
-**a queued file never loops**. See "Queued files" below. A stereo pair takes two of the 64 list entries
+**a queued file never loops in US**. See "Queued files" below. A stereo pair takes two of the 64 list entries
 that all streams share; without a free entry the result is 0, without a message.
 
 If the stream has one channel and word 1 is given, word 1 is ignored.
@@ -484,7 +484,7 @@ original does not check this: with the handle of a sound that plays but is no st
 record for a stream's. 0x30 and 0x4F then return nonsense, 0x31 to 0x33 can stop the IOP by a division by
 zero, 0x2D to 0x2F can write to wrong places, and 0x2C may return 1 and lose the file. A new driver should
 treat such a handle as a stale one: 0x2D to 0x2F do nothing, 0x30 to 0x33 return 0, 0x4F returns -1, and 0x2C
-starts a new stream.
+starts a new stream (with PAL's flag 0x10, nothing and 0).
 
 Pitch commands (0x1E, 0x1F, 0x20) and note and bend ramps have no effect on streams.
 
@@ -993,3 +993,59 @@ The parts of this page that are not named here are as in US.
 - **0x38** refused because a data read is under way: the packet gets the word 1, not 0, at +0, and that is sent
   before the error 0x13. The main processor goes on waiting until the running read ends.
 - **0x35** prints one line, when it has ended, and none if streaming was not set up.
+
+## PAL
+
+The parts of this page that are not named here are the same. New are:
+
+**0x2C has 8 words.** Word 6 is a *tag* (8 bits), a number the game gives to a file; the flags are word 7.
+Export 49 has the tag as its 9th argument and the flags as its 10th.
+
+| Flag | Meaning |
+|---|---|
+| 1, 2, 4 | as in US; 4 now works for queued files too |
+| 8 | do not load queued files ahead: the next one takes buffers and is read only when the present one has ended. Holds for the whole stream; also given by a queued file, and never taken back |
+| 0x10 | if word 5 is not 0 and not the handle of a stream that plays, do nothing and return 0 (0xFFFFFFFF also reports cause 100). Without the flag a new stream starts, as in US. With word 5 = 0 the flag has no effect: a new stream starts |
+| 0x20 | play a mono file on two voices, see below. Only for a new stream with word 1 = 0 |
+| 0x40 | this file has its own volume and pan, see below |
+| 0x1000 | a disc file whose read errors are not looked at, except a callback with a wrong reason |
+
+- **Two voices** (0x20): the file's voice gets the pan of the stream + 270, and a second voice plays the same
+  data with the left and right volumes exchanged, in all commands. At the start the second voice's registers
+  are written first, later the file's own voice's. A VPK gives the second voice up (cause 0x6A). If there is
+  no second voice, one plays alone with the stream's own pan.
+- **Own volume and pan** (0x40): the volume and pan words count for a queued file, and are set when it starts.
+  The first use of the flag in a stream makes this so for all its later files: one queued without the flag
+  then gets volume -1 and pan -1, practically silence. So give it to all or none.
+
+**New commands:**
+
+| Command | Export | Words | What |
+|---|---|---|---|
+| 0x2B | 120 | - | cause 0x6C, result 0: something not built in |
+| 0x63 | 122 | handle, tag, volume, pan | volume and pan by tag, see below |
+
+0x63, for a VPK: the tag is a part (0 to 15) of the header, and its volume becomes floor(volume * 127 / 1024),
+low 8 bits, at once; the pan is ignored. For a stream with flag 0x40: volume and pan are set, by the rules of
+0x1B, for each of its files whose tag matches: the one that plays, the one loaded and those in the list. A tag
+of -1 matches all. For other streams it does nothing. No result.
+
+**0x20, the pitch modifier, works on streams.** With m the modifier (1/128 of a semitone) and P the pitch of
+the file: let k = floor(|m| / 128) and f = |m| mod 128.
+
+- m > 0: P becomes floor(P * 69432 / 65536), k times over. Then P becomes P + floor((U - P) * f / 128), with U
+  = floor(P * 69432 / 65536).
+- m < 0: P becomes floor(P * 65536 / 69432), k times over. Then P becomes P - floor((P - L) * f / 128), with L
+  = floor(P * 65536 / 69432).
+
+The products are 32 bits unsigned and wrap: P * 69432 does so from P = 61859 on. The result is cut to 16 bits,
+not limited. It is written at once, or if the stream is paused, when it goes on. A new stream starts with 0.
+
+**Changed:**
+
+- The pan of 0x1B is brought to 0 to 359 when it is set.
+- 0x20 can make a stream so fast that all its changes of halves come too early ("The same without a loop", under
+  "Defects of the original"): a pair or a VPK of 48000 Hz ends with 0x36 after 85 ticks with a bend of 2700, after 39
+  with 3000.
+- 0x35 prints nothing, and other messages are printed only when messages are switched on
+  ([10-module.md](10-module.md)).

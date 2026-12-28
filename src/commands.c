@@ -42,7 +42,7 @@ static u32 play_stream(const u32 *a)
 {
     /* Volume and pan are not sign-extended, so that a negative one can not be given here. */
     return snd_play_stream(a[0], a[1], (u16)a[2], (u16)a[3], high_half(a[2]), high_half(a[3]), a[4], a[5],
-                           a[6]);
+                           a[6], a[7]);
 }
 
 static u32 open_ring(const u32 *a)
@@ -138,6 +138,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
     case CMD_STOP_STREAMS: snd_stop_streams(); break;
     case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_UNUSED_2B: *result = snd_function_gone(); break;
+    case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
     case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
     case CMD_BREAK_READ: *result = snd_break_read(); break;
     case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;

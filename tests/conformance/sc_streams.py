@@ -1639,6 +1639,13 @@ def stream_loop_with_largest_right_offset(d):
 # ---- only in PAL ----
 
 PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
+pal = dict(versions=("2.9.8",))
+
+
+@stream_scenario(**pal)
+def pal_unsupported_command(d):
+    setup(d)
+    d.check("result", d.cmd(0x2B))
 
 
 @stream_scenario(versions=("2.9.5", "2.9.8"))
@@ -1656,6 +1663,49 @@ def pal_two_voices(d):
     d.cmd(0x2E, handle)
     voices(d, "goes on")
     finish(d, handle)
+
+
+@stream_scenario(**pal)
+def pal_own_volumes_and_tags(d):
+    setup(d, 2)
+    handle = play(d, "middle", flags=OWN_VOLUME, tag=5)
+    play(d, "short", behind=handle, flags=OWN_VOLUME, tag=6, volume=512, pan=90, what="queued")
+    play(d, "two", behind=handle, flags=OWN_VOLUME, tag=7, volume=256, pan=270, what="queued")
+    play(d, "short", behind=handle, flags=OWN_VOLUME, tag=8, volume=1024, pan=45, what="queued")
+    d.ticks(100)
+    d.cmd(0x63, handle, 5, 700, 0)
+    voices(d, "the one that plays")
+    d.cmd(0x63, handle, 6, 128, -2)
+    d.cmd(0x63, handle, 7, 0x7FFFFFFF, 450)
+    d.cmd(0x63, handle, 9, 1024, 0)
+    voices(d, "others")
+    for i in range(60):
+        d.ticks(10)
+        voices(d, f"later {i}")
+    finish(d, handle)
+
+
+@stream_scenario(**pal)
+def pal_volumes_by_tag_of_others(d):
+    """All files with tag -1; parts of a VPK; nothing on a plain stream."""
+    setup(d, 2)
+    handle = play(d, "middle", flags=OWN_VOLUME, tag=5)
+    play(d, "short", behind=handle, flags=OWN_VOLUME, tag=6, what="queued")
+    d.ticks(100)
+    d.cmd(0x63, handle, -1, 300, 90)
+    voices(d)
+    finish(d, handle)
+    handle = play(d, "vpk parts")
+    d.ticks(60)
+    for part, volume in ((3, 512), (9, 1024), (4, 0), (-1, 0), (9, 100)):
+        d.cmd(0x63, handle, part, volume, 0)
+        voices(d, f"part {part} volume {volume}")
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    handle = play(d, "middle")
+    d.ticks(60)
+    d.cmd(0x63, handle, -1, 100, 0)
+    voices(d, "plain")
 
 
 @stream_scenario(versions=("2.9.5", "2.9.8"))

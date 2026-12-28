@@ -132,9 +132,20 @@ static void write_volumes(struct stream *s)
     }
 }
 
+/* The rate of the file, moved by the pitch modifier in 1/128ths of a semitone */
 static u16 stream_pitch(const struct stream *s)
 {
-    return pitch_of_rate(s->files[s->present].rate);
+    enum { UP = 69432, ONE = 0x10000 };         /* a semitone */
+    u32 pitch = pitch_of_rate(s->files[s->present].rate);
+    s32 modifier = s->sound.modifier;
+
+    if (!modifier)
+        return pitch;
+    for (s32 i = abs_s32(modifier) / 128; i > 0; i--)
+        pitch = modifier > 0 ? pitch * UP / ONE : pitch * ONE / UP;
+    if (modifier > 0)
+        return pitch + (pitch * UP / ONE - pitch) * (modifier % 128) / 128;
+    return pitch - (pitch - pitch * ONE / UP) * (-modifier % 128) / 128;
 }
 
 static void write_pitch(const struct stream *s)
@@ -493,7 +504,7 @@ static void set_volume_pan(struct sound *sound, s32 volume, s32 pan)
     if (pan == SND_PAN_OF_BANK)
         sound->pan = 0;
     else if (pan != SND_PAN_KEEP)
-        sound->pan = pan;
+        sound->pan = wrap_angle(pan);
     write_volumes(s);
     voices_unlock();
 }
@@ -537,8 +548,21 @@ static void stop(struct sound *sound, bool silence)
     cancel_transfers(stream_of(sound));
 }
 
+static void set_modifier(struct sound *sound, s16 modifier)
+{
+    struct stream *s = stream_of(sound);
+
+    sound->modifier = modifier;
+    if (sound->paused)
+        return;
+    voices_lock();
+    write_pitch(s);
+    voices_unlock();
+}
+
 const struct sound_class stream_class = {
     .step = step, .stop = stop, .pause = pause, .resume = resume, .set_volume_pan = set_volume_pan,
+    .set_modifier = set_modifier,
 };
 
 /* Setting up and closing */
@@ -697,7 +721,6 @@ void snd_end_streaming(void)
     sound_pool_set(SOUND_STREAM, NULL, 0, 0);
     tick_release();
     free_memory();
-    printf("989snd: streaming has ended\n");
 }
 
 /* Commands */
@@ -762,7 +785,7 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     }
     s->twin = left->flags & SND_STREAM_TWO_VOICES && !left->has_right && add_voice(s);
     s->not_ahead = left->flags & SND_STREAM_NOT_AHEAD;
-    s->own_volumes = false;
+    s->own_volumes = left->flags & SND_STREAM_OWN_VOLUME;
     s->sound.volume = s->sound.ramp_base = volume * FULL_VOLUME >> 10;
     s->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? 0 : pan;
     s->sound.paused = left->flags & SND_STREAM_CUED;
@@ -789,16 +812,20 @@ static u32 play_stream(const struct queued_file *left, const struct queued_file 
                        s32 channel, u32 behind)
 {
     struct stream *s = behind ? find_stream(behind) : NULL;
+    struct queued_file file = *left;
 
     if (!s)
         return behind && left->flags & SND_STREAM_ONLY_QUEUE
                    ? 0 : start_stream_of_call(left, right, volume, pan, channel);
     s->not_ahead |= !!(left->flags & SND_STREAM_NOT_AHEAD);
-    return queue_file(s, *left, *right);
+    s->own_volumes |= !!(left->flags & SND_STREAM_OWN_VOLUME);
+    if (!(left->flags & SND_STREAM_OWN_VOLUME))
+        file.volume = file.pan = -1;
+    return queue_file(s, file, *right);
 }
 
 u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
-                    u32 behind, u32 flags)
+                    u32 behind, s32 tag, u32 flags)
 {
     const struct queued_file right = {.place = place_2, .offset = offset_2};
     struct queued_file left = {.place = place_1,
@@ -809,6 +836,7 @@ u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 vo
                                .flags = flags};
     u32 result;
 
+    left.tag = tag;
     if (!stream_memory.count) {
         report_error(ERR_NOT_STREAMING);
         return 0;
@@ -952,4 +980,41 @@ u32 snd_stream_time_left(u32 handle)
         left = length_of(s) - position_of(s);
     tick_release();
     return left;
+}
+
+static void set_for_later(s16 *own_volume, s16 *own_pan, s32 volume, s32 pan)
+{
+    if (volume != SND_VOLUME_KEEP)
+        *own_volume = volume;
+    if (pan != SND_PAN_KEEP)
+        *own_pan = pan;
+}
+
+void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan)
+{
+    struct sound_change change = begin_change(handle);
+    struct stream *s = change.sound ? stream_of(change.sound) : NULL;
+
+    if (!s) {
+        /* nothing */
+    } else if (present_file(s)->interleaved) {
+        if (tag < 0 || tag >= STREAM_PARTS) {
+            sound_end_change(change);
+            return;
+        }
+        s->parts[tag] = volume * FULL_VOLUME >> 10;
+        voices_lock();
+        write_volumes(s);
+        voices_unlock();
+    } else if (s->own_volumes) {
+        struct stream_file *next = next_file(s);
+        if (tag == present_file(s)->tag || tag == -1)
+            set_volume_pan(&s->sound, volume, pan);
+        if (next->state != FILE_NONE && (tag == next->tag || tag == -1))
+            set_for_later(&next->volume, &next->pan, volume, pan);
+        for (struct queued_file *q = s->queue; q; q = q->next)
+            if (tag == q->tag || tag == -1)
+                set_for_later(&q->volume, &q->pan, volume, pan);
+    }
+    sound_end_change(change);
 }

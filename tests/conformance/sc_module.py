@@ -425,6 +425,21 @@ def stream_arguments_are_packed_in_halves(d):
     d.check("begun", d.cmd(0x4F, sound))
 
 
+@scenario(versions=("2.9.8",))
+def pal_commands(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(9, 3, 0x155)
+    for number in (0x2B, 0x54, 0x55, 0x5D, 0x5E, 0x5F, 0x61, 0x62, 0x63):
+        d.cmd(0x0A, 3)
+        d.check(f"{number:#x}", d.cmd(number, *(0,) * 8))
+    errors(d, "errors")
+    d.cmd(0x64, 1)
+    d.cmd(0x64, 0)
+    d.check("function that is gone", export(d, 120))
+    errors(d, "its error")
+
+
 # ---- sound chip memory ----
 
 @scenario()

@@ -1122,9 +1122,12 @@ It also switches all four duckings (command `60`) off.
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
+| `2B` | reports error `0x6C` | | 0 | this |
+| `2C` | play a stream; eight words | words 0 to 5 as in US; word 6: a tag for the file, u8 (see `63`); word 7: flags | handle, 1 when queued, or 0 | 70 |
 | `3B` | open the ring; six words **W** | bytes; bytes for each channel in the sound chip (0: four times the first); volume; pan; volume channel; format | address, or 0 | 80 |
 | `60` | set a ducking | its number, 0 to 3; six words | none | 20 |
 | `61` | the same as `16` | mask | none | 30 |
+| `63` | set the volume and pan of a part of a stream | handle; tag of a file queued with flag `40` (-1 for all of them), or part 0 to 15 of a multichannel file; volume; pan. Nothing for other streams | none | 70 |
 | `64` | only the second half of `0D`: core 0 into core 1's reverb | nonzero for on | none | 20 |
 
 **Exports.** 0 to 113 are as in US, with these changes: 4 takes the flags; 9, 10, 111 and 113 (bank loads)
@@ -1134,7 +1137,14 @@ own (the commands pass 0); 49 takes the tag before the flags. New:
 | Ord. | Function | Page |
 |---|---|---|
 | 119 | `60`: (number, pointer to its six words, or 0 to switch it off) | 20 |
+| 120 | reports error `0x6C`; 0 | this |
+| 122 | `63` | 70 |
 | 123 | `64` | 20 |
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `6A` | multichannel file played with a voice set aside for a second one | | 70 |
+| `6C` | function no longer there | | this |
 
 **The tick** does the same steps in the same order, and after the oscillators, when the tick counter is a
 multiple of 4, the *ducking* set by command `60`: some volume channels are lowered while another has sound

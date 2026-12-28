@@ -143,6 +143,7 @@ enum {
     SND_STREAM_NOT_AHEAD = 8,
     SND_STREAM_ONLY_QUEUE = 0x10,
     SND_STREAM_TWO_VOICES = 0x20,
+    SND_STREAM_OWN_VOLUME = 0x40,
     SND_STREAM_IGNORE_ERRORS = 0x1000
 };
 
@@ -281,7 +282,7 @@ void snd_set_level(s32 level);
 s32 snd_get_level(void);
 s32 snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);
 u32 snd_play_stream(u32 sector_1, u32 sector_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
-                    u32 behind, u32 flags);
+                    u32 behind, s32 tag, u32 flags);                                                /* 49 */
 void snd_pause_stream(u32 handle);                                                                  /* 50 */
 void snd_pause_streams(void);
 void snd_continue_stream(u32 handle);
@@ -348,6 +349,8 @@ void snd_set_register(u32 handle, s32 number, s32 value);
 void snd_set_registers(u32 handle, const s8 *values);
 u32 snd_bank_spu_size(s32 bank);
 void snd_set_ducker(s32 number, const struct snd_ducker *ducker);
+s32 snd_function_gone(void);                                                                        /* 120 */
+void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan);
 void snd_feed_reverb(s32 on);
 
 #endif

@@ -415,7 +415,7 @@ In mode 4 ticks is the time for 180 degrees: it becomes floor(ticks * |D| / 180)
 of 0 sets the pan at once.
 
 P is the pan as it was last set. For block sounds it was brought into 0..359; for other types it can lie
-outside, and then the first distance is wrong by as much.
+outside, and then the first distance is wrong by as much. (In PAL a stream's is brought into the range too.)
 
 The pan crosses between 359 and 0 on its way. A step goes from the present pan P to n, which "Stepping"
 gives:
@@ -744,6 +744,8 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
   of type 0 are stale without an error, and no command does anything for the type. 0x1A and 0x1C still
   answer for such records.
 - **Handle 0** is stale before anything else is looked at.
+- **0x20 works for streams** ([70-streams.md](70-streams.md)); the pan of a stream is brought to 0..359 when
+  it is set.
 - The messages about banks and sounds not found are printed only when messages are switched on
   ([10-module.md](10-module.md)).
 - Ramps, their rounding, the fading of block sounds, the loss of ramps and the sounds that a fade to -4
