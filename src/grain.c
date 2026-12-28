@@ -44,6 +44,11 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
     if (g->pan < 0)
         start.base_pan =
             is_random(g->volume) ? (s32)(random_next() % 360) : child_register(b, g->pan) * 360 / 127;
+    if (index < 0) {
+        bank = NULL;
+        if (!bank_find_name(&bank, g->name, &index))
+            return;
+    }
     child = block_start(bank, index, &start);
     if (child)
         sound_add_follower(&b->sound, &child->sound);
@@ -55,6 +60,11 @@ static void stop_children(struct block_sound *b, const struct child_grain *g)
     s32 index = g->index;
     struct sound *next;
 
+    if (index < 0) {
+        bank = NULL;
+        if (!bank_find_name(&bank, g->name, &index))
+            return;
+    }
     for (struct sound *s = b->sound.follower; s; s = next) {
         next = s->follower;
         if (s->record == &bank->sounds[index])
@@ -159,6 +169,15 @@ static bool test_register(s8 number, s32 test, s32 value)
     }
 }
 
+static s32 call_extension(struct block_sound *b, const struct extension_grain *g)
+{
+    const s32 arguments[5] = {b->sound.handle, (s32)g->arguments, (s32)b};
+    bool found;
+    s32 result = extension_call(g->extension, g->function, arguments, &found);
+
+    return found && result < 0 ? GRAIN_FAILED : result;
+}
+
 s32 grain_run(struct block_sound *b, const struct grain *g)
 {
     const s16 *numbers = g->numbers;
@@ -184,6 +203,8 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_STOP_CHILD:
         stop_children(b, &g->child);
         return 0;
+    case GRAIN_EXTENSION:
+        return call_extension(b, &g->extension);
     case GRAIN_LOOP_END:
         place = find_grain(b, GRAIN_LOOP_START, -1);
         if (place < 0)

@@ -550,6 +550,11 @@ plays. The disc of the prototype has four different block banks, with 385 sounds
 
 ## 2.9.5
 
+The format of block banks is that of US, but grains 0x05 and 0x06 can name a sound and there is a grain 0x07
+([60-blocks.md](60-blocks.md)). The disc of *Ratchet & Clank* has 21 different block banks, one by itself and 20 in
+compressed files: container kind 3 with two parts, part 1 at 0x18, flags 4, up to 305 sounds and 1,807,404 bytes; no
+names, user data or children. There is no music bank. The differences of the driver from US:
+
 - **Place and size of the samples**: exports 9, 10, 111 and 113 take two more arguments at the end, an SPU address
   and a size; the commands pass 0 for both. A size other than 0 replaces the size to allocate (+0x2C); if it is
   smaller than the bank asks (+0x2C of a music bank, +0x28 of a block bank), error 0x69 (given, needed) is reported

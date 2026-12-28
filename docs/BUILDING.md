@@ -49,15 +49,15 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 3000 | 1096 | a script of music stops a sound; then grains, see below |
-| commands | 4096 | 3280 | 816 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 3032 | 1064 | the load of a bank over another; then grains |
+| tick | 4096 | 3064 | 1032 | a script of music stops a sound; then grains, see below |
+| commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 | transfers | 2048 | 488 | 1560 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 648 | 1400 | the header of a file whose voices are taken from others |
 | disc results | 2048 | 632 | 1416 | the same |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be one at a
-time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 280
+time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 288
 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
 `grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
 

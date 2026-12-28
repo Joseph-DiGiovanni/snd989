@@ -16,6 +16,7 @@ enum grain_type {
     GRAIN_OSCILLATOR,
     GRAIN_START_CHILD,
     GRAIN_STOP_CHILD,
+    GRAIN_EXTENSION,
     GRAIN_WAIT = 0x14,
     GRAIN_LOOP_START,
     GRAIN_LOOP_END,
@@ -45,7 +46,12 @@ enum grain_type {
 struct child_grain {
     s32 volume, pan;
     u32 unused;
-    s32 index;
+    s32 index;              /* negative to look for the name in all banks */
+    char name[16];
+};
+struct extension_grain {
+    s32 extension, function;
+    u8 arguments[24];
 };
 struct choice_grain {
     s16 choices, size;
@@ -60,6 +66,7 @@ struct grain {
         struct tone tone;
         struct oscillator_grain oscillator;
         struct child_grain child;
+        struct extension_grain extension;
         struct choice_grain choice;
         s16 numbers[3];
         u8 room[32];

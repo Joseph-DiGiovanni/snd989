@@ -982,6 +982,67 @@ def registers_from_outside(d):
     d.check("stopped", d.reply[1], 0)
 
 
+@scenario(versions=("2.9.5",))
+def children_by_name(d):
+    """In any bank, also stopped by name; an unknown name starts nothing after its random numbers are drawn."""
+    d.start()
+    a = d.bank(
+        bank(
+            sound(
+                [
+                    child(-1, name="OTHER"),
+                    child(-1, name="MINE"),
+                    child(-1, -5, -5, name="NOBODY"),
+                    random_register(0, 1, 127),
+                    tone(volume=-1),
+                    stop_child(-1, delay=5, name="NOBODY"),
+                    stop_child(-1, delay=2, name="OTHER"),
+                    stop_child(1, delay=2),
+                    wait(),
+                ]
+            ),
+            sound([tone(volume=30), wait()]),
+            names=[("MINE", 1)],
+        )
+    )
+    d.bank(bank(sound([]), sound([tone(volume=60), wait()]), names=[("OTHER", 1)]))
+    play(d, a, 0)
+    d.ticks(15)
+
+
+@scenario(versions=("2.9.5",), skip=("callback",))
+def a_grain_calls_a_plug_in(d):
+    """Grain 0x07: the function's result is more delay, or below 0 the end; without a plug-in it is 0.
+
+    The calls are checked here and not compared, because two of their arguments are the driver's own addresses."""
+    d.start()
+    plug, functions = d.sim.alloc(0x40), [d.sim.callback(1, 5), d.sim.callback(2, 0), d.sim.callback(3, -1 & 0xFFFFFFFF)]
+    d.sim.write(plug, [77, len(functions), 0, 0, *functions])
+
+    def call(plug_in, function, delay=0):
+        return grain(7, delay=delay, data=struct.pack("<ii6I", plug_in, function, *range(6)))
+
+    d.check("registered", d.sim.call("snd989", 93, plug) != 0)
+    b = d.bank(
+        bank(*(sound([tone(volume=20), call(p, n, 3), tone(volume=50, delay=1), wait()]) for p, n in ((77, 0), (77, 1), (77, 2), (77, 3), (78, 0))))
+    )
+    seen = 0
+    for i in range(5):
+        h = play(d, b, i)
+        d.ticks(15)
+        alive(d, "alive", h, i != 2)
+        calls = d.sim.trace("callback")
+        want = [i + 1] if i < 3 else []
+        d.check("function called", [c.id for c in calls[seen:]], want)
+        for c in calls[seen:]:
+            d.check("handle", c.a0 & 0x7FFFFFFF == h & 0x7FFFFFFF, True)
+            d.check("bytes", d.sim.words(c.a1, 6), list(range(6)))
+            d.check("last word", c.a3, 0)
+        seen = len(calls)
+        d.cmd(0x15, h)
+        d.ticks(2)
+
+
 # ---- programs at random, and the disc ----
 
 

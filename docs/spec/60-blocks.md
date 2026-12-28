@@ -738,6 +738,15 @@ page's files that name the version. The format is that of US. The 21 banks of th
 grains of the types 0x01, 0x04, 0x14 to 0x16, 0x18 to 0x26, 0x28 to 0x2B, so unlike in *Sly Cooper* release parts
 are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volume channels 0 and 4.
 
+- **Grain `0x05`** with a negative index @20 looks for a sound by its name, 16 bytes @24, in all loaded banks
+  with names, from the first in the list. If there is none it does nothing, and prints one line with the name, which
+  cannot be turned off. The random numbers for volume and pan are drawn before that.
+- **Grain `0x06`** with a negative index does the same; without such a sound it stops nothing.
+- **Grain `0x07`** calls a function of a plug-in driver, as command `0x4C` does: s32 driver id @8, s32
+  function number @12. The function gets the handle of the sound, the address of the 24 bytes @16, the address
+  of the driver's record of the sound, 0 and 0. Its result is the grain's: negative ends the sound, else it is
+  the number of extra ticks. An unknown driver or function prints error 0x03 or 0x04 and counts as 0. Types `0x08`
+  to `0x13` fail as before.
 - **Command `0x5C`** starts a sound from a structure, [30-sounds.md](30-sounds.md). For a block sound, by the
   mask at +0x28: bit 2 volume (s32 +8), else 1024; bit 3 pan (s32 +12), else -1; bit 4 pitch offset (s16
   +0x20), else 0; bit 5 bend (s16 +0x22), else 0; bit 6 the four registers (s8 +0x24 to +0x27), else 0. The
@@ -746,3 +755,7 @@ are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volu
   extended; `0x5E` (handle, register, value) sets one, as s8; `0x5F` (handle, 4 bytes) sets all four. An
   unknown handle, or a register number above 3 for the first two, does nothing and gives 0. They act on that
   sound alone, not on its children.
+- When a sound is taken out of a chain and the one before it does not point to it, a line is printed and that one is
+  left as it is *(read, not run)*. The one after it is not checked.
+- All else is as in US, with the fault of section 5 that only the voices of core 0 are looked for. **A
+  replacement must not copy that fault**, as is said there.
