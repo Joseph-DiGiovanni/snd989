@@ -152,7 +152,8 @@ by zero and stops the console's sound processor *(read, not run)*. A replacement
 If the byte at the position has its top bit set it becomes the *status* and is passed over; otherwise the last
 status holds (running status). Unlike the MIDI standard, **every** status is kept, 0xF0 and 0xFF included: a
 data byte after a system-exclusive or meta event would be read as another one of that kind. The status is not
-reset by a rewind. Before the first status it is 0, and a data byte there counts as an event that is not known.
+reset by a rewind. Before the first status it is 0, and a data byte there gives error 0x62 with 0 and ends the
+sequence.
 
 `ch` is the low four bits of the status.
 
@@ -160,22 +161,16 @@ reset by a rewind. Before the first status it is 0, and a data byte there counts
 |---|---|---|
 | 0x80 | key, velocity | note off; the velocity is ignored |
 | 0x90 | key, velocity | velocity 0: note off, even on a muted channel. Otherwise note on, unless the channel is muted |
-| 0xA0 | | not known, see below |
+| 0xA0 | | error 0x62 with 0xA0; the sequence ends |
 | 0xB0 | controller, value | see "Controllers" |
 | 0xC0 | program | the channel's program for later notes |
 | 0xD0 | key | **note off**, with one data byte. This is the compact form the game's music uses for every note off. It is not channel pressure |
 | 0xE0 | low, high | pitch bend |
-| 0xF0 | | first data byte 0x75: script, see below. Otherwise everything through the next 0xF7 is passed over, without a message, and the sequence goes on |
-| 0xF1 to 0xFE | | not known, see below |
+| 0xF0 | | first data byte 0x75: script, see below. Otherwise everything through the next 0xF7 is passed over with error 0x61, and the sequence goes on |
+| 0xF1 to 0xFE | | error 0x62 with 0xF0; the sequence ends |
 | 0xFF | type | meta event, see below |
 
 0xF0 and 0xFF events have no length after them, except where the table below says so.
-
-*Events that are not known* are not reported, and do not end the sequence: **only the status is passed over**. What
-follows it, the type of a meta event included, is read as the next delta time, and the bytes after that as an event.
-So the music goes on, with a wait or notes that nobody wrote: A0 3C 01 waits for 60 pulses, then 01 is a data byte
-while the status is still A0, so that it is not passed over but read once more, as a wait of 1. A replacement has to do
-the same; music with such events is not known.
 
 ### Meta events
 
@@ -183,7 +178,7 @@ the same; music with such events is not known.
 |---|---|---|
 | 0x2F | (not read) | end of the track |
 | 0x51 | one byte, not looked at (3 in a standard file), then the tempo in three bytes, most significant first | new tempo and step. The delta time after the event already uses them |
-| other | | not known, see below |
+| other | | error 0x60 with the type as a signed byte; the sequence ends |
 
 **End of the track.** The repeat count of the sound record, an unsigned byte `r`, says how often the track
 plays:
@@ -245,13 +240,13 @@ All factors but the sound's volume are bytes of 0 to 127. There is no velocity c
 remainder, in this order:
 
     a = velocity * channel volume / 127
-    b = a * 256 * tone volume / 127
+    b = a * 258 * tone volume / 127
     c = b * instrument volume / 127
     level = c * sound volume / 127
 
     angle = channel pan + sound pan + tone pan + instrument pan    (degrees, taken modulo 360)
 
-`level` is at most 32512. The level and the angle become a left and right volume by the output mode and the
+`level` is at most 32766. The level and the angle become a left and right volume by the output mode and the
 pan table, and then the volume channel is applied; both are in [20-voices.md](20-voices.md).
 
 ### Pitch of a voice
@@ -292,10 +287,9 @@ on. A key-off of a voice already in its release changes nothing.
 A voice stays with its sequence for bends, volume, pan and pitch changes during its release, until it is free
 or taken by another sound.
 
-Unloading a bank silences the music that came with it at once ([40-banks.md](40-banks.md)). Other music that is
-unloaded is released, and that does not end the above in the original: a part of music loaded later that comes
-to lie at the same address takes such a voice for its own, and pauses, bends and volume changes reach it. A
-replacement should let go of the voices of music that is unloaded; they go on with their release.
+Unloading the music does not end that in the original: a part of music loaded later that comes to lie at the
+same address takes such a voice for its own, and pauses, bends and volume changes reach it. A replacement
+should let go of the voices of music that is unloaded; they go on with their release.
 
 ### Muted channels
 
@@ -351,7 +345,7 @@ defined, makes the original read or write wrong memory and can crash it. A repla
 | 0x00 | v | test: level > v |
 | 0x01 | v | test: level = **v + 1** (probably a fault; "level = v" was surely meant) |
 | 0x02 | v | test: level < v |
-| 0x03 | p | stop part p, as in "Stop"; for one that does not play see below. If p is the running part, the script ends and the part ends |
+| 0x03 | p | stop part p, as in "Stop"; nothing if it does not play. If p is the running part, the script ends and the part ends |
 | 0x04 | | begin block |
 | 0x05 | | end block |
 | 0x06 | r, v | test: register r < v |
@@ -373,10 +367,6 @@ defined, makes the original read or write wrong memory and can crash it. A repla
 
 Notes:
 
-- *Defect:* stopping a part (0x03) does not look whether the part plays. If it has ended or was stopped before, and the
-  part that started it has started others since, those are cut off from the group: they play on when the group is
-  stopped, and 0x18 then waits for them for ever. An example: start part 1, stop it, start part 2, stop part 1. A
-  replacement does nothing for a part that does not play.
 - *Starting* follows "Starting a part": a part that already plays is left alone and does not start again, so a
   script can repeat `12 p` at every beat to make sure that p plays. The one exception is a part stopped by
   0x03 earlier in the script, which does start again from its beginning.
@@ -410,8 +400,8 @@ registers the same way, but must not run macros left by a group whose bank is go
 | 0x28 | handle, register | the register's value, a signed byte widened to 32 bits; 0 if the handle is not of a playing group | the register number is not checked: above 15 the result is meaningless |
 | 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. Register above 15 (as unsigned): error 0x5C with the register and the value, and the write is still done, out of bounds; a replacement should not write |
 
-A handle of another kind of sound gives no message, and neither does one that looks like a group's with a place above
-3. The same four functions are in the
+A handle of another kind of sound gives no message; a handle that looks like a group's with a place above 3
+gives the usual error of a bad handle (0x65, [30-sounds.md](30-sounds.md)). The same four functions are in the
 exported library ([10-module.md](10-module.md)). None of them does anything to the sound by itself: scripts
 see the new values when they next test them.
 
@@ -471,6 +461,9 @@ A group counts as playing (command 0x19) until its last part ends; its parts hav
 | 0x4E | program number out of range |
 | 0x59 | kind 5 without data |
 | 0x5C | register number out of range (register, value) |
+| 0x60 | unknown meta event (type) |
+| 0x61 | system-exclusive event that is not a script |
+| 0x62 | unknown status (status with the low four bits cleared) |
 
 The form of the message is in [10-module.md](10-module.md).
 
@@ -478,21 +471,44 @@ The form of the message is in [10-module.md](10-module.md).
 
 Counted in all music of the disc, reading each track once from its first byte:
 
-- All music is kind 5: groups of 3 to 16 parts, `ppq` 480, record volume 127, in one bank 117, pan 0, volume channel
-  1.
-- Events: 0x90 with a velocity above 0, 0xD0, 0xC0, 0xE0, 0xB0, meta 0x2F, and scripts. No 0x80 and no change of
-  tempo. Running status is common.
-- Script operations: all the known ones but 0x01, 0x0E and 0x15.
-- Registers 0 to 7, macros 0 to 3, filters 0 to 13, and filters of up to 16 triples.
+- All music is kind 5: groups of 2 to 17 parts, `ppq` 480, record volume 127, pan 0, volume channel 1.
+- Events: 0x90 with a velocity above 0, 0xD0, 0xC0, 0xE0, meta 0x51 and 0x2F, and scripts. No controllers at
+  all, no 0x80. Running status is common.
+- Script operations: all the known ones but 0x01 and 0x15.
+- Registers 0 to 5, macros 0 to 4, filters 0 and 1, and filters of up to 16 triples.
 - Part 0 is a script that sets registers, defines macros and filters, and goes to another part with 0x11. Such
   a track has no 0x2F event.
+- The largest `tempo * p` is 0.79 of the 2^32 limit.
 
 ## 2.6.8
 
-As in 2.8.2, which the rest of this page describes, with these differences:
+As in 2.8.2, the section behind this one, with these differences:
 
 - **Paused music.** A volume, bend or pitch modifier set in a pause is written to its voices at once
   ([20-voices.md](20-voices.md)). A sequence that is paused does not go on, so events write nothing then.
 - **Command 0x29** (export 44) does not look at the number of the register, and error 0x5C does not exist.
   *Defect:* a number above 15 writes outside the sequence's registers. A replacement does nothing for it.
 - **Pan below 0**: a sum below -90 reads outside the table, see [20-voices.md](20-voices.md).
+
+## 2.8.2
+
+The differences from US. The scripts, groups, time, instruments and pitch are the same.
+
+**Level.** The constant is 256, not 258: b = a * 256 * tone volume / 127. The level is at most 32512
+([20-voices.md](20-voices.md)).
+
+**Events that are not known.** Errors 0x60, 0x61 and 0x62 do not exist, and no event ends a sequence but the end
+of its track and a bank that is not there. After a status 0xA0 or 0xF1 to 0xFE, and after 0xFF with a type other
+than 0x2F and 0x51, **only the status is passed over**. What follows it, the type of a meta event included, is
+read as the next delta time, and the bytes after that as an event. So the music goes on, with a wait or notes
+that nobody wrote: A0 3C 01 waits for 60 pulses, then 01 is a data byte while the status is still A0, so that it
+is not passed over but read once more, as a wait of 1. The same goes for a data byte before the first status. A
+replacement has to do the same; music with such events is not known. An exclusive event that is not a script is
+passed over up to its 0xF7, without a message.
+
+**Unloading** a bank silences its music at once ([40-banks.md](40-banks.md)).
+
+**Stopping a part** by a script (0x03) does not look whether the part plays. *Defect:* if it has ended or was
+stopped before, and the part that started it has started others since, those are cut off from the group: they
+play on when the group is stopped, and 0x18 then waits for them for ever. An example: start part 1, stop it,
+start part 2, stop part 1. A replacement does nothing for a part that does not play, as in US.

@@ -293,7 +293,8 @@ static enum event_result meta_event(struct sequence *q)
         q->position = p + 5;
         return set_tempo(q, p[2] << 16 | p[3] << 8 | p[4]);
     default:
-        return EVENT_DONE;
+        report_error_with(ERR_META_EVENT, (s8)p[0], 0, 0, 0);
+        return EVENT_ENDS_SEQUENCE;
     }
 }
 
@@ -305,13 +306,12 @@ static enum event_result system_event(struct sequence *q)
         q->position++;
         return script_run(q, &q->position);
     }
+    report_error(ERR_SYSTEM_EVENT);
     while (*q->position++ != END)
         ;
     return EVENT_DONE;
 }
 
-/* Of an event that the driver does not know only the status is passed over: what follows it counts as the
- * time until the next event, and so on. */
 static enum event_result event(struct sequence *q)
 {
     u32 channel;
@@ -354,7 +354,10 @@ static enum event_result event(struct sequence *q)
             return meta_event(q);
         if (q->status == 0xF0)
             return system_event(q);
-        break;
+        /* fall through */
+    default:
+        report_error_with(ERR_EVENT, q->status & 0xF0, 0, 0, 0);
+        return EVENT_ENDS_SEQUENCE;
     }
     return EVENT_DONE;
 }

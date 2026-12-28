@@ -179,6 +179,14 @@ def first_delta_time_of_a_part(d):
     d.check("key ons", ticks_of(d), [1, 43])
 
 
+@scenario(versions=("2.9.3",))
+def first_delta_time_of_a_part_long(d):
+    """Of a first delta time of two bytes the second is then an event without a status."""
+    play(d, bank([on(240) + end()]))
+    d.ticks(3)
+    playing(d, False)
+
+
 @scenario()
 def many_delta_times(d):
     """Random delta times and tempos: the carry must be right over a long time."""
@@ -333,6 +341,27 @@ def ignored_controllers(d):
     d.ticks(40)
     d.check("voices", len(d.playing()), 2)
     playing(d, True)
+
+
+@scenario(versions=("2.9.3",))
+def unknown_events(d):
+    """What ends the sequence, and the system-exclusive event that is only passed over."""
+    d.start()
+    for name, data, goes_on in (
+        ("A0", [0xA0, 60, 1], False),
+        ("F1", [0xF1, 1], False),
+        ("FE", [0xFE], False),
+        ("text", [0xFF, 1, 1, 65], False),
+        ("key", [0xFF, 0x59, 2, 0, 0], False),
+        ("exclusive", [0xF0, 1, 2, 3, 0xF7], True),
+        ("empty exclusive", [0xF0, 0xF7], True),
+    ):
+        play(d, bank([on() + event(12, *data) + on(12, 61) + end()]), start=False)
+        d.ticks(12)
+        d.check(name, len(key_ons(d)), 2 if goes_on else 1)
+        playing(d, goes_on)
+        d.cmd(0x15, d.h)
+        d.ticks(3)
 
 
 @scenario()
