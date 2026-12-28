@@ -432,11 +432,55 @@ def great_steps(d, *chosen):
             d.ticks(2)
 
 
+@any_scenario(versions=FROM_13)
+def oscillators_with_great_steps(d):
+    great_steps(d, 2, 3, 4, 5)
+
+
 @any_scenario(versions=FROM_13, skip=("set_param",))
 def a_sine_with_great_steps(d):
     """Only looked at where its point is in the period: the original reads other memory elsewhere, which nobody can follow. So
     what is written to the voices is not compared."""
     great_steps(d, 1)
+
+
+@scenario(versions=FROM_13)
+def oscillators_that_run_backwards(d):
+    """A step made negative by target 5: the point goes below 0 and is not brought back, and the straight lines of triangle
+    and saw go on from there; the square wave is high."""
+    d.start()
+    shapes = {3: lambda x: trunc(x * 32767, 512) if x < 512 else 32767 - trunc((x - 512) * 65534, 1024) if x < 1536
+              else trunc((x - 1536) * 32767, 512) - 32767,
+              4: lambda x: trunc(x * 32767, 1023) if x < 1024 else trunc((x - 1024) * 32767, 1024) - 32767,
+              2: lambda x: 32767 if x < 900 else -32767}
+    step, depth, start = 1 << 21, 2600, 1100
+    slowed = step + 256 * ((step // 256 * depth >> 10) * -32767 >> 15)
+    for shape, value in shapes.items():
+        at, wanted = (start << 16) + 2 * step, []
+        last = first = 595 * value(start) >> 15
+        for _ in range(40):
+            now = 595 * value(at >> 16) >> 15
+            at += 2 * slowed
+            if now != last:
+                wanted.append(now)
+            last = now
+        if d.sim.tick % 2 == 0:
+            d.ticks()
+        b, h = begin(d, sound([lfo(0, 3, shape, 100, step, width=900, start=start), lfo(1, 5, 2, depth, 0, width=0, other=0), tone(), wait()]))
+        t = d.sim.tick
+        d.ticks(80)
+        seen = [v for _, _, v in writes(d, t + 1, "PITCH")]
+        d.cmd(0x18)
+        d.ticks(2)
+        b, h = begin(d, sound([tone(), wait()]))
+        d.ticks()
+        pitches = []
+        for offset in wanted:
+            d.cmd(0x20, h, offset)
+            pitches.append(d.sim.voices()[-1].pitch)
+        d.check(f"shape {shape}", seen, pitches)
+        d.cmd(0x18)
+        d.ticks(2)
 
 
 @any_scenario(versions=("2.9.5", "2.9.8", "2.9.13"))

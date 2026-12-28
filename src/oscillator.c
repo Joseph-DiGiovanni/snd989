@@ -110,7 +110,8 @@ static bool store(s16 *to, s32 value)
 /* What a depth of 1024 for 1 makes of a number, and then a value of an oscillator of it */
 static s32 modulate(u32 number, u32 depth, s32 value) { return multiply(number * depth >> 10, value) >> 15; }
 
-/* Takes the value at the position and moves on. Returns whether a number of the sound has changed. */
+/* Takes the value at the position and moves on. A step that another oscillator has made negative leads below
+ * 0, where the shapes go on as they are. Returns whether a number of the sound has changed. */
 static bool evaluate(struct oscillator *o)
 {
     struct lfo_values *lfo = &o->sound->lfo;

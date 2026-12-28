@@ -29,8 +29,8 @@ struct lfo_values {
 struct oscillator {
     struct oscillator *next;        /* of those that run, in the order in which they were set up */
     struct block_sound *sound;
-    u32 position;                   /* a point of the period and 16 bits of fraction */
-    u32 step, set_step;             /* now, and as its grain had it */
+    s32 position;                   /* a point of the period and 16 bits of fraction */
+    s32 step, set_step;             /* now, and as its grain had it */
     s32 range;                      /* the most it adds, by its depth */
     u16 depth, set_depth;
     s32 held;                       /* the value of a random one */
