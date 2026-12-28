@@ -6,7 +6,7 @@
 
 /* Volume channels: some for sounds, one whose sounds are not scaled, and the master. */
 enum {
-    SOUND_CHANNELS = 7,
+    SOUND_CHANNELS = 15,
     NO_CHANNEL = SOUND_CHANNELS,
     MASTER_CHANNEL,
     CHANNELS = MASTER_CHANNEL + 8

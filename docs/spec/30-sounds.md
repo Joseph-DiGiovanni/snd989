@@ -737,3 +737,10 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
   other sounds they do nothing and give 0.
 - Children can be sounds of other banks, found by name ([60-blocks.md](60-blocks.md)).
 - **0x18** prints nothing. It waits in the same way.
+
+## PAL
+
+- The messages about banks and sounds not found are printed only when messages are switched on
+  ([10-module.md](10-module.md)).
+- Ramps, their rounding, the fading of block sounds, the loss of ramps and the sounds that a fade to -4
+  leaves behind are as in US.

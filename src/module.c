@@ -104,10 +104,12 @@ s32 snd_register_library(void)
     return 0;
 }
 
-s32 snd_start(void)
+s32 snd_start(u32 flags)
 {
     if (started)
         return -1;
+    messages_on = !(flags & SND_START_QUIET);
+    name_messages_on = messages_on && !(flags & SND_START_QUIET_NAMES);
     spu_memory_reset();
     snd_set_memory_functions(NULL, NULL);
     voices_reset();

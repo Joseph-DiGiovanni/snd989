@@ -654,7 +654,8 @@ loaded at the time.
 ## The exported library
 
 Signatures are C with 32-bit words. Where a command does the same, its number is given and the arguments are
-as there unless shown; a function without a result returns nothing useful.
+as there unless shown; a function without a result returns nothing useful. Numbers above 113 are only in
+PAL.
 
 | Ord. | Function | Page |
 |---|---|---|
@@ -1094,3 +1095,29 @@ nothing. 105 and 106 still find sounds by name. New:
 
 **Costs** are those of US, in instructions of the simulator: 274 in a tick without sounds (US 272), about 175 more
 for a block sound that waits (178), 1,340 to start one with command `11` (1,290), 1,470 for `1B`.
+
+## PAL
+
+Version 2.9.8; the banner has no prerelease number. The library is still version 1.8 and the module 2.9. The
+same as US are: arguments and defaults, both services and their buffers, the batch command, timer and rate,
+the memory kinds and `limit_2meg`, the sound chip's memory, transfer locks, the status packet, extensions
+and callbacks, and the order of the shutdown. The differences:
+
+**Stacks.** The tick and command threads have 4096 bytes.
+
+**Volume channels.** There are 17: 0 to 14 for sounds, 15 can not be set (error `0x53`), 16 is the master.
+Startup sets 0 to 14 and then 16; shutdown sets 16 to 0. The volume channel masks and ranges follow
+([voices](20-voices.md)).
+
+**Startup** (`0x00`, export 4) takes flags as a second word (the export's only argument):
+
+| Bit | Meaning |
+|---|---|
+| 0 | do not print a message when a sound or bank is not found by its name |
+| 1 | print nothing: no errors (a handler is still called), no message about names, the disc watchdog, `limit_2meg`, streams or reads. The banner has long been printed |
+
+**Commands.** There are 101, up to `0x64`. These differ from US:
+
+| No. | What it does | Arguments | Result | Page |
+|---|---|---|---|---|
+| `61` | the same as `16` | mask | none | 30 |

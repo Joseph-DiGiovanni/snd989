@@ -726,6 +726,13 @@ returns 0.
 
 ## PAL
 
+- There are 16 volume channels for sounds, 0 to 15, in place of 8: 0 to 14 are scaled and squared, 15 is "no
+  channel" (refused by 0x09 with error 0x53), 16 is the master. Ranges exist for 0 to 15; a channel above 15
+  counts as 15 for the choice of a voice. Command 0x0D sets the ranges of all 16, with channel 1 again the
+  exception.
+
+Everything else on this page, the pan tables and reverb sizes included, is the same.
+
 ### Ducking (PAL only)
 
 Faults:

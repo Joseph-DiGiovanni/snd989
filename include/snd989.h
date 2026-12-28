@@ -106,7 +106,12 @@ enum snd_command {
     CMD_PLAY_WITH,
     CMD_GET_REGISTER,
     CMD_SET_REGISTER,
-    CMD_SET_REGISTERS
+    CMD_SET_REGISTERS,
+    CMD_SET_DUCKER,
+    CMD_PAUSE_CHANNELS_2,
+    CMD_SET_BUFFER_RANGE,
+    CMD_SET_STREAM_PART,
+    CMD_FEED_REVERB
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -140,6 +145,9 @@ enum {
     SND_STREAM_TWO_VOICES = 0x20,
     SND_STREAM_IGNORE_ERRORS = 0x1000
 };
+
+/* What the start takes */
+enum { SND_START_QUIET_NAMES = 1, SND_START_QUIET = 2 };
 
 /* The argument of CMD_PLAY_WITH */
 struct snd_play_params {
@@ -216,7 +224,7 @@ _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_META_EVEN
 /* The library's functions, by number. Of modifiers, bends, values of music registers and numbers of grains
  * only the low 16 bits count. */
 s32 snd_register_library(void);                                                                     /* 0 */
-s32 snd_start(void);
+s32 snd_start(u32 flags);                                                                           /* 4 */
 s32 snd_stop(void);
 s32 snd_has_started(void);
 s32 snd_start_ticks(void);
