@@ -516,7 +516,6 @@ void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, 
         voice_write_noise_clock(v);
     } else {
         voice_write_pitch(v);
-        sceSdSetAddr(SD_LSAX | entry, FIRST_LOOP_ADDRESS);
         sceSdSetAddr(SD_SSA | entry, sample);
     }
     sceSdSetParam(SD_ADSR1 | entry, tone->adsr1);

@@ -12,6 +12,7 @@
 #include "music.h"
 #include "spu_memory.h"
 #include "tick.h"
+#include "tone_sound.h"
 #include "transfer.h"
 
 static struct block_bank *first_block_bank;
@@ -348,6 +349,10 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     if (!r)
         return 0;
     switch (r->kind) {
+    case RECORD_TONE_1:
+    case RECORD_TONE_EXCLUSIVE:
+    case RECORD_TONE_3:
+        return tone_sound_play(r->program_bank.bank, r, volume, pan, modifier, bend);
     case RECORD_SEQUENCE:
         return sequence_play(r, volume, pan, modifier);
     case RECORD_GROUP:

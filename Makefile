@@ -34,7 +34,7 @@ ifneq ($(STREAMS),0)
 SOURCES += disc.c feed.c stream.c stream_file.c
 endif
 ifeq ($(MUSIC),1)
-SOURCES += music.c script.c
+SOURCES += music.c script.c tone_sound.c
 endif
 OBJECTS := $(SOURCES:%=$(BUILD)/%.o)
 
