@@ -991,3 +991,4 @@ The parts of this page that are not named here are as in US.
   endless read is gone (the one after cause 0x42 is not).
 - **0x38** refused because a data read is under way: the packet gets the word 1, not 0, at +0, and that is sent
   before the error 0x13. The main processor goes on waiting until the running read ends.
+- **0x35** prints one line, when it has ended, and none if streaming was not set up.

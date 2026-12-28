@@ -385,7 +385,6 @@ void snd_stop_all(void)
     static const u32 all_voices[CORES] = {0xFFFFFF, 0xFFFFFF};
     struct sound_walk walk;
     struct sound *s;
-    bool told = false;
     enum voice_call call;
 
     tick_hold();
@@ -406,12 +405,8 @@ void snd_stop_all(void)
     voices_unlock();
     voices_end_call(call);
     tick_release();
-    while (*(struct sound *volatile *)&first_sound) {
-        if (!told)
-            printf("989snd: waiting for all sounds to stop\n");
-        told = true;
+    while (*(struct sound *volatile *)&first_sound)
         DelayThread(SLOW_POLL);
-    }
 }
 
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)

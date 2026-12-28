@@ -732,3 +732,4 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
   values, one byte each) sets all. The index must be 0 to 3, otherwise 0 is returned or nothing is set. For all
   other sounds they do nothing and give 0.
 - Children can be sounds of other banks, found by name ([60-blocks.md](60-blocks.md)).
+- **0x18** prints nothing. It waits in the same way.
