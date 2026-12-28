@@ -48,7 +48,7 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class tone_class, sequence_class, group_class, stream_class, block_class;
+extern const struct sound_class sequence_class, group_class, stream_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
 
 /* Sounds of a type live in an array of structures. */
@@ -60,7 +60,6 @@ static inline bool sound_plays(const struct sound *s) { return s->handle & SND_H
 struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
-void tones_reset(void);
 void music_reset(void);
 void blocks_reset(void);
 void sounds_tick(void);

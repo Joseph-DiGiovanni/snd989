@@ -568,3 +568,9 @@ names, user data or children. There is no music bank. The differences of the dri
   the handle, not even for 0; a new driver should return 0 then.
 - **Music banks, sequences and their files** load, are linked by 0x08, are given back and give the errors of US.
   Nothing can play them. The links between banks (kinds 6 and up) are made as in US.
+
+## PAL
+
+- Command 0x08 knows no links between banks: every record uses its own bank, whatever its kind and the id at
+  +4, and kinds 4 and 5 are connected to their sequences as in US.
+- Records of kinds 1 to 3 are linked but do not play ([30-sounds.md](30-sounds.md)).

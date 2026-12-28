@@ -12,7 +12,6 @@
 #include "music.h"
 #include "spu_memory.h"
 #include "tick.h"
-#include "tone_sound.h"
 #include "transfer.h"
 
 static struct block_bank *first_block_bank;
@@ -127,34 +126,11 @@ void music_prepare(struct music_block *music)
     }
 }
 
-/* Links. A record may be one of another bank, which it finds by an id or a number. The file's own values stay
- * in the record, so that each time is like the first. */
+/* Links */
 
 static bool is_music(const struct music_record *r)
 {
     return r->kind == RECORD_SEQUENCE || r->kind == RECORD_GROUP;
-}
-
-static void copy_linked_record(struct music_record *r, struct music_bank *bank, bool program_only)
-{
-    const struct music_record *from;
-
-    r->program_bank.bank = NULL;        /* it can not be played */
-    if (!bank || r->part < 0 || r->part >= bank->sound_count)
-        return;
-    from = &bank->sounds[r->part];
-    if (is_music(from))
-        return;
-    r->kind = from->kind;
-    r->program = from->program;
-    r->program_bank.bank = from->link_kind < RECORD_LINK ? bank : from->program_bank.bank;
-    if (program_only)
-        return;
-    r->note = from->note;
-    r->fine = from->fine;
-    r->volume = from->volume;
-    r->channel = from->channel;
-    r->pan = from->pan;
 }
 
 static void link_music(struct music_record *r)
@@ -168,36 +144,16 @@ static void link_music(struct music_record *r)
         report_error_with(ERR_MUSIC_NOT_LOADED, r->music_id, 0, 0, 0);
 }
 
-static void link_record(struct music_record *r)
-{
-    if (is_music(r)) {
-        link_music(r);
-        return;
-    }
-    switch (r->link_kind) {
-    case RECORD_LINK:
-    case RECORD_PROGRAM_LINK:
-        copy_linked_record(r, bank_of_id(r->link_id), r->link_kind == RECORD_PROGRAM_LINK);
-        break;
-    case RECORD_LINK_BY_NUMBER:
-    case RECORD_PROGRAM_LINK_BY_NUMBER:
-        copy_linked_record(r, bank_of_number(r->link_id), r->link_kind == RECORD_PROGRAM_LINK_BY_NUMBER);
-        break;
-    case RECORD_OTHER_PROGRAM:
-    case RECORD_OTHER_PROGRAM_2:
-    case RECORD_OTHER_PROGRAM_3:
-        r->kind = r->link_kind - RECORD_OTHER_PROGRAM;
-        r->program_bank.bank = bank_of_number(r->link_id);
-        break;
-    }
-}
-
 void snd_link_banks(void)
 {
     tick_hold();
     for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
-        for (s32 i = 0; i < bank->sound_count; i++)
-            link_record(&bank->sounds[i]);
+        for (s32 i = 0; i < bank->sound_count; i++) {
+            struct music_record *r = &bank->sounds[i];
+            r->program_bank.bank = bank;
+            if (is_music(r))
+                link_music(r);
+        }
     tick_release();
 }
 
@@ -420,10 +376,6 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     if (!r)
         return 0;
     switch (r->kind) {
-    case RECORD_TONE_1:
-    case RECORD_TONE_EXCLUSIVE:
-    case RECORD_TONE_3:
-        return tone_sound_play(r->program_bank.bank, r, volume, pan, modifier, bend);
     case RECORD_SEQUENCE:
         return sequence_play(r, volume, pan, modifier);
     case RECORD_GROUP:

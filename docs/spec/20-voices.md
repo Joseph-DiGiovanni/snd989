@@ -730,6 +730,7 @@ returns 0.
   channel" (refused by 0x09 with error 0x53), 16 is the master. Ranges exist for 0 to 15; a channel above 15
   counts as 15 for the choice of a voice. Command 0x0D sets the ranges of all 16, with channel 1 again the
   exception.
+- Plain tone sounds (types 1 to 3) are gone: starting one returns 0.
 
 Everything else on this page, the pan tables and reverb sizes included, is the same.
 

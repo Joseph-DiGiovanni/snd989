@@ -579,7 +579,7 @@ No pass is made for:
   and going on do make one pass for each sequence, those of a group each their own;
 - streams, whose voices are known from their parts *(read, not run)*.
 
-Tone sounds are like block sounds in all this.
+Tone sounds of US are like block sounds in all this. (PAL does not play them.)
 
 The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
 one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
@@ -740,6 +740,10 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
 
 ## PAL
 
+- **Tone sounds are gone.** Type 0 does not exist: records of kinds 1 to 3 do not play (result 0), handles
+  of type 0 are stale without an error, and no command does anything for the type. 0x1A and 0x1C still
+  answer for such records.
+- **Handle 0** is stale before anything else is looked at.
 - The messages about banks and sounds not found are printed only when messages are switched on
   ([10-module.md](10-module.md)).
 - Ramps, their rounding, the fading of block sounds, the loss of ramps and the sounds that a fade to -4

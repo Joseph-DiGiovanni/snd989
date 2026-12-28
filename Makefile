@@ -29,7 +29,7 @@ SOURCES := bank.c block_sound.c callbacks.c commands.c disc.c error.c grain.c lo
            oscillator.c ramp.c random.c reverb.c ring.c sound.c spu_memory.c stream.c stream_file.c \
            thread.c tick.c transfer.c voice.c volume.c imports.S exports.S
 ifeq ($(MUSIC),1)
-SOURCES += music.c script.c tone_sound.c
+SOURCES += music.c script.c
 endif
 OBJECTS := $(SOURCES:%=$(BUILD)/%.o)
 
