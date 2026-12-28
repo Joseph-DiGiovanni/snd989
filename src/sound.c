@@ -12,8 +12,7 @@
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_SEQUENCE] = MUSIC ? &sequence_class : NULL,
-    [SOUND_GROUP] = MUSIC ? &group_class : NULL, [SOUND_PART] = MUSIC ? &sequence_class : NULL,
+    [SOUND_SEQUENCE] = &sequence_class, [SOUND_GROUP] = &group_class, [SOUND_PART] = &sequence_class,
     [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
@@ -168,8 +167,7 @@ void sounds_reset(void)
     first_sound = last_sound = NULL;
     walks = NULL;
     ramps_reset();
-    if (MUSIC)
-        music_reset();
+    music_reset();
     blocks_reset();
 }
 

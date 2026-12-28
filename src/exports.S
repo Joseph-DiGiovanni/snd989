@@ -1,17 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
  * The library that other modules on the IOP can use. A function's place in the table is its number. */
-#if !MUSIC
-#define snd_set_music_register          nothing
-#define snd_get_music_register          nothing
-#define snd_set_level                   nothing
-#define snd_get_level                   nothing
-#define snd_music_note_on               nothing
-#define snd_music_note_off              nothing
-#define snd_music_bend                  nothing
-#define snd_music_let_go                nothing
-#define snd_music_reset_channels        nothing
-#endif
         .data
         .p2align 2
         .globl  exports

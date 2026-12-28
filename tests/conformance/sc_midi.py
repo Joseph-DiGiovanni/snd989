@@ -911,6 +911,37 @@ def registers_stay(d):
     d.check("afterwards", d.cmd(0x28, d.h, 2), 33)
 
 
+@scenario(versions=("2.9.8",))
+def register_out_of_range(d):
+    """PAL's command 0x29 leaves everything alone above register 15."""
+    play(
+        d,
+        bank(
+            [
+                script(*[x for i in range(16) for x in (0x13, i, 0)])
+                + script(0x0B, 0, 0x13, 0, 7, 0xF7)
+                + script(0x0C, 0, delta=48)
+                + end()
+            ]
+        ),
+    )
+    d.ticks(2)
+    for index in (16, 17, 18, 19, 100, -1):
+        d.cmd(0x29, d.h, index, 5)
+    d.ticks(12)
+    registers(d, 16, [7] + [0] * 15)
+
+
+@scenario(versions=("2.9.8",))
+def newer_register_commands(d):
+    """PAL's commands 0x5D to 0x5F on a group."""
+    play(d, bank([end()]))
+    d.cmd(0x5F, d.h, bytes(range(16)))
+    registers(d, 16, list(range(16)))
+    d.cmd(0x5E, d.h, 7, 99)
+    d.check("register 7", (d.cmd(0x5D, d.h, 7), d.cmd(0x28, d.h, 7)), (99, 99))
+
+
 # ---- scripts ----
 
 

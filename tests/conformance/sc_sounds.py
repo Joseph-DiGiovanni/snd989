@@ -509,6 +509,26 @@ def play_from_a_packet(d):
         d.ticks()
 
 
+@scenario(versions=("2.9.8",))
+def registers_from_outside(d):
+    d.start()
+    bank = d.bank(block_bank([[play()]]))
+    h = start(d, bank)
+    d.cmd(0x5E, h, 1, 200)
+    d.cmd(0x5E, h, 2, -1)
+    d.cmd(0x5E, h, 4, 9)
+    d.check("block", [d.cmd(0x5D, h, i) for i in range(6)], [0, -56, -1, 0, 0, 0])
+    d.cmd(0x5F, h, b"\x01\x02\xFF\x80")
+    d.check("all of a block", [d.cmd(0x5D, h, i) for i in range(4)], [1, 2, -1, -128])
+    g = start(d, d.bank(group_bank(LONG, id="GRP2")))
+    d.cmd(0x5E, g, 0, 100)
+    d.cmd(0x5E, g, 15, -5)
+    d.check("group", [d.cmd(0x5D, g, i) for i in (0, 15)], [100, 0])
+    d.cmd(0x5F, g, bytes(range(240, 256)))
+    d.check("all of a group", [d.cmd(0x5D, g, i) for i in range(16)], list(range(-16, 0)))
+    d.check("stale", [d.cmd(0x5D, h + 1, 0), d.cmd(0x5D, 0, 0)], [0, 0])
+
+
 # ---- volume, pan, pitch ----
 
 @scenario()

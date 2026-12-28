@@ -1,19 +1,12 @@
 # Building
 
     make
-    make MUSIC=1            # the driver with music
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
 original has on its disc, `989SND.IRX`.
-
-Version 2.9.5 was built without music for *Ratchet & Clank*, and so is this driver: it loads, connects and
-unloads music banks and sequences, but plays nothing of them. With `MUSIC=1` it has what version 2.9.3 can do with
-them, and the result is `build/music/989snd.irx`. `make size` and `make stack` take `MUSIC=1` too. The option leaves
-out whole files, `src/music.c`, `src/script.c` and `src/tone_sound.c`. What the others do for music they ask for with
-`if (MUSIC)`, a constant.
 
 ## What it needs
 
@@ -56,7 +49,7 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2752 | 1344 | a sound starts another; then grains, see below. With music 3064: a script stops a sound first |
+| tick | 4096 | 3072 | 1024 | a script of music stops a sound; then grains, see below |
 | commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 | transfers | 2048 | 480 | 1568 | a stream's first piece has arrived, and the file starts |
@@ -76,8 +69,8 @@ loaded banks, volumes and grains), and its threads that call the driver's export
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-For the driver of an earlier tag it is `--version 2.9.3` and so on, and the original and the disc's image of
-that version. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
+For version 2.9.3 of the original, and a driver built from tag `v2.9.3`, it is `--version 2.9.3` and that
+disc's image. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
 'streams.stream_pair*'` those of a pattern, `--all` shows every difference, and `--exact` also compares the
 order of writes within a tick. The simulator needs a C compiler for Linux; it builds itself when it is first
 used.

@@ -8,7 +8,6 @@
 #include "tick.h"
 
 enum { SEQUENCES = 32, GROUPS = 4 };
-enum { PROGRAM_TONES = 32 };            /* as many as a note looks at */
 enum { NOT_BEGUN = -1 };
 enum { HUNDREDTHS = 100, PAN_CENTER = 64 };
 
@@ -144,27 +143,6 @@ u32 group_play(const struct music_record *record, s32 volume, s32 pan, s16 modif
     return g->sound.handle;
 }
 
-/* Instruments, those of tone sounds as well */
-
-const struct program *bank_program(const struct music_bank *bank, s32 number)
-{
-    if (number < 0 || number >= bank->program_count) {
-        report_error(ERR_NO_PROGRAM);
-        return NULL;
-    }
-    return &bank->programs[number];
-}
-
-const struct tone *program_next_tone(const struct program *program, s32 note, const struct tone *after)
-{
-    const struct tone *end = program->tones + min_s32(program->tone_count, PROGRAM_TONES);
-
-    for (const struct tone *t = after ? after + 1 : program->tones; t < end; t++)
-        if (note >= t->low_note && note <= t->high_note)
-            return t;
-    return NULL;
-}
-
 /* Notes */
 
 static void set_level(const struct sequence *q, struct voice *v)
@@ -261,8 +239,10 @@ static enum event_result control(struct sequence *q, u32 channel, u32 controller
     switch (controller) {
     case BANK_SELECT:
         bank = bank_of_number(value);
-        if (!bank)
+        if (!bank) {
+            report_error_with(ERR_NO_BANK_OF_NUMBER, value, 0, 0, 0);
             return EVENT_ENDS_SEQUENCE;
+        }
         q->bank = bank;
         break;
     case VOLUME:
