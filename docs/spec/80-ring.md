@@ -291,10 +291,9 @@ and stops. `sc_streams28.py` has the scenarios.
 
 ## 2.9.5
 
-0x3B has six words: size, *SPU size for each channel*, volume, pan, volume channel, format. The second is used in
-voice mode, where it takes the place of `4 * size` everywhere on this page. A **0 is not taken for `4 * size`**: it
-fails with error 0x67 and the number 0, nothing is kept, and the result is 0. In block mode the word is not looked at.
-All else is as in US.
+0x3B has the six words of PAL, with the bytes for each channel in the sound chip as the second. But in voice mode a
+**0 is not taken for `4 * size`**: it fails with error 0x67 and the number 0, nothing is kept, and the result is 0.
+In block mode the word is not looked at. All else is as in US; the ring's voices are not taken out of the reverb.
 
 ## PAL
 

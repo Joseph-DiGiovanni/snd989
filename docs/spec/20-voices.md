@@ -722,8 +722,8 @@ and ends it for the second. A core whose type a replacement forgets counts as on
 ## 2.9.5
 
 As US in everything: volume channels 0 to 6, 7 for no channel, and the master 8, the ranges, reserved voices, which
-are stolen like others, the lock, pan tables, reverb. Only plain tone sounds (types 1 to 3) are gone: starting one
-returns 0.
+are stolen like others, the lock, pan tables, reverb. Commands 0x60 (ducking) and 0x64 and the third argument of
+export 90 are not there. Only plain tone sounds (types 1 to 3) are gone, as in PAL: starting one returns 0.
 
 ## PAL
 

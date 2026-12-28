@@ -324,8 +324,8 @@ Failures also call the error report with a code and up to four values ([10-modul
 A failure frees what was allocated, with one exception: **SPU memory is lost** when it was allocated and then
 a piece cannot be sent, or a piece after the first cannot be read, because nobody frees it.
 
-A bank whose part 2 is empty cannot be loaded: step 3 asks for 0 bytes, gets no buffer and fails with
-code 0x10.
+A bank whose part 2 is empty cannot be loaded in US: step 3 asks for 0 bytes, gets no buffer and fails with
+code 0x10. (See PAL.)
 
 ### From IOP memory (0x59)
 
@@ -336,7 +336,7 @@ not noticed**: the reports come and 0x52 tells the reason, but the load goes on 
 SPU memory the offsets of the tables have not been made into addresses, and step 6 writes to wild addresses
 *(read, not run)*. A new driver should return 0 here.
 
-An empty part 2 is no error here if +0x2C is not 0: that much SPU memory is taken, and a transfer of 0
+In US an empty part 2 is no error here if +0x2C is not 0: that much SPU memory is taken, and a transfer of 0
 bytes is made. With +0x2C = 0 too, it is the failure just described. A new driver may load such a bank without
 SPU memory.
 
@@ -556,21 +556,42 @@ The format of block banks is that of US, but grains 0x05 and 0x06 can name a sou
 compressed files: container kind 3 with two parts, part 1 at 0x18, flags 4, up to 305 sounds and 1,807,404 bytes; no
 names, user data or children. There is no music bank. The differences of the driver from US:
 
-- **Place and size of the samples**: exports 9, 10, 111 and 113 take two more arguments at the end, an SPU address
-  and a size; the commands pass 0 for both. A size other than 0 replaces the size to allocate (+0x2C); if it is
-  smaller than the bank asks (+0x2C of a music bank, +0x28 of a block bank), error 0x69 (given, needed) is reported
-  and the load goes on. An address other than 0 replaces the header's address and clears flag 0x4, so the block at
-  this address is taken.
-- **A bank with an empty part 2 loads**, by 0x59 too: no buffer and no SPU memory. None is freed at its unload if
-  +0x2C is 0. *Defect:* if it is not, that many bytes at the header's address are freed though they were never
-  taken, and the memory list is wrong from then on; a new driver should take +0x2C as 0 in this case.
-- **Export 118** returns the size of a bank's SPU memory (+0x2C, or the size given to the load). It does not check
-  the handle, not even for 0; a new driver should return 0 then.
+- **Place and size of the samples**: exports 9, 10, 111 and 113 take them, as in PAL, with error 0x69.
+- **A bank with an empty part 2 loads**, as in PAL, with the same defect if +0x2C is not 0 at its unload; a new
+  driver should take it as 0.
+- **Export 118** gives the size of a bank's memory in the sound chip, as in PAL.
 - **Music banks, sequences and their files** load, are linked by 0x08, are given back and give the errors of US.
   Nothing can play them. The links between banks (kinds 6 and up) are made as in US.
+- As in US and not as in PAL: the hash of names *(read, not run)*, the flags of the records of block sounds, of
+  which none is cleared, and messages, which are always printed.
 
 ## PAL
 
+The format is the same but for the grains named below. All 44 different banks of the US disc are on the PAL
+disc, byte for byte, and no others. Differences of the driver:
+
+- Exports 9, 10, 111 and 113 take two more arguments at the end, an SPU address and a size; the commands pass
+  0 for both. A size other than 0 replaces the size to allocate (+0x2C); if it is smaller than the bank asks
+  (+0x2C of a music bank, +0x28 of a block bank), error 0x69 (given, needed) is reported and the load goes on.
+  An address other than 0 replaces the header's address and clears flag 0x4, so the block at this address is
+  taken.
+- A bank with an empty part 2 loads, by 0x59 too: no buffer and no SPU memory. None is freed at its unload if
+  +0x2C is 0. *Defect:* if it is not, that many bytes at the header's address are freed though they were never
+  taken, and the memory list is wrong from then on; a new driver should take +0x2C as 0 in this case.
+- Export 118 returns the size of a bank's SPU memory (+0x2C, or the size given to the load). It does not check
+  the handle, not even for 0; a new driver should return 0 then.
+- The free function gets the address the allocator gave, for banks with 3 parts too.
 - Command 0x08 knows no links between banks: every record uses its own bank, whatever its kind and the id at
   +4, and kinds 4 and 5 are connected to their sequences as in US.
 - Records of kinds 1 to 3 are linked but do not play ([30-sounds.md](30-sounds.md)).
+- The name hash is the absolute value of the sum, mod 32.
+- Grains 0x05 and 0x06 with a negative index at +0x14 have a name at +0x18, and there is a grain 0x07
+  ([60-blocks.md](60-blocks.md)). No bank on the disc has them.
+- Bit 0x4000 of the flags of every block sound record is cleared at loading; the driver uses it
+  ([60-blocks.md](60-blocks.md)).
+- The message printed when the disc library refuses the read of a single sector can be turned off with the
+  driver's other messages.
+- The stopping of sounds in command 0x07 holds the tick off meanwhile.
+
+The faults named above (lost SPU memory after a failed piece, a failed 0x59 that is not noticed, the two of
+the sequence file's header) are in PAL too.

@@ -1049,7 +1049,7 @@ and neither are unknown events in music ([50-midi.md](50-midi.md)).
 
 ## 2.9.5
 
-Version 2.9.5, pre-release 3, built two weeks after US and without music. The banner says "NO MIDI VERSION" and
+Version 2.9.5, pre-release 3, built between US and PAL and without music. The banner says "NO MIDI VERSION" and
 names the libraries' revision 2.5.4. Library and module have the same version numbers as US, 1.8 and 2.9, and the
 module asks for the same libraries. Threads, stacks (2048 bytes), priorities, arguments, timer, tick, memory, volume
 channels (0 to 6, master 8), start-up and shutdown are those of US; the module has 133,632 bytes in memory, 20,000
@@ -1058,8 +1058,8 @@ for it too.
 
 **Startup** (`0x00`) takes no flags. A second word is ignored, and messages cannot be turned off.
 
-**Commands.** There are 96, up to `0x5F`; there is nothing behind it, and nothing checks the number. A replacement
-must not go on with a number from 0x60 on; it may ignore it. These differ from US:
+**Commands.** There are 96, up to `0x5F`; there is nothing behind it, not even `0x60` and `0x61` of PAL, and nothing
+checks the number. A replacement must not go on with a number from 0x60 on; it may ignore it. These differ from US:
 
 | No. | What it does now | Page |
 |---|---|---|
@@ -1067,34 +1067,26 @@ must not go on with a number from 0x60 on; it may ignore it. These differ from U
 | `26`, `28` | 0 | 50 |
 | `27`, `29` | nothing; no value is kept | 50 |
 | `2C` | play a stream; seven words as in US, with new flags | [70](70-streams.md) |
-| `37`, `38` | changed: what comes of a read that is broken off, and the packet of one that is refused | 70 |
-| `3B` | open the ring; six words: bytes; bytes for each channel in the sound chip, not 0 in voice mode; volume; pan; volume channel; format | [80](80-ring.md) |
+| `37`, `38` | as in PAL: what comes of a read that is broken off, and the packet of one that is refused | 70 |
+| `3B` | six words as in PAL, but the second one cannot be 0 in voice mode | [80](80-ring.md) |
 | `54` | nothing; 0 | [30](30-sounds.md) |
 | `55` | nothing | 30 |
-| `5C` | play a sound with parameters; takes the place of `54` | 30 |
-| `5D` | get a register of a block sound: handle; register, 0 to 3. The result is the s8, sign-extended | [60](60-blocks.md) |
-| `5E` | set a register: handle; register; value, low s8 of the word | 60 |
-| `5F` | set all four: handle; 4 bytes | 60 |
+| `5C` | new, as in PAL, but an empty bank name does not mean all banks | 30 |
+| `5D`, `5E`, `5F` | new, as in PAL, for block sounds | [60](60-blocks.md) |
 
 `2B` still does nothing and gives no result.
 
-**Exports.** There are 119, 0 to 118. 4 takes no argument. 9, 10, 111 and 113 (bank loads) take two more arguments,
-an address and a size in the sound chip's memory for the samples, 0 for the bank's own (the commands pass 0). 49 has
-its nine arguments of US. Of music, 24 gives 0 for its sounds, 45 and 47 give 0, and 44, 46, 81, 82, 83, 85 and 86 do
-nothing. 105 and 106 still find sounds by name. New:
+**Exports.** There are 119, 0 to 118. 4 takes no argument. 9, 10, 111 and 113 take the place and the size of the
+samples in the sound chip at the end, and 114 to 118 are there, all as in PAL ([banks](40-banks.md)). 49 has its
+nine arguments of US. Of music, 24 gives 0 for its sounds, 45 and 47 give 0, and 44, 46, 81, 82, 83, 85 and 86 do
+nothing. 105 and 106 still find sounds by name.
 
-| Ord. | Function | Page |
-|---|---|---|
-| 114 | `5C`: (pointer to its arguments) | 30 |
-| 115, 116, 117 | `5D`, `5E`, `5F` (117 takes a pointer to the values) | 60 |
-| 118 | bytes of a bank's samples in the sound chip: (bank) | [40](40-banks.md) |
+**Errors.** `69` and `6A` are new, as in PAL. `68`, `6C`, `6E` and those of music, `1C`, `1D`, `4E`, `59`, `5C` and
+`60` to `62`, do not occur; `68` for a ring without voices does.
 
-**Errors.** `69` (a place given for a bank's samples is too small: size given, size needed; the load goes on) and
-`6A` (a multichannel file played with a voice set aside for a second one) are new. Those of music, `1C`, `1D`, `4E`,
-`59`, `5C` and `60` to `62`, do not occur.
-
-**Costs** are those of US, in instructions of the simulator: 274 in a tick without sounds (US 272), about 175 more
-for a block sound that waits (178), 1,340 to start one with command `11` (1,290), 1,470 for `1B`.
+**Costs** are those of US, in instructions of the simulator: 274 in a tick without sounds (US 272, PAL 458), about
+175 more for a block sound that waits (178, 178), 1,340 to start one with command `11` (1,290, 1,370), 1,470 for
+`1B`.
 
 ## PAL
 
@@ -1125,11 +1117,30 @@ It also switches all four duckings (command `60`) off.
 | `2B` | reports error `0x6C` | | 0 | this |
 | `2C` | play a stream; eight words | words 0 to 5 as in US; word 6: a tag for the file, u8 (see `63`); word 7: flags | handle, 1 when queued, or 0 | 70 |
 | `3B` | open the ring; six words **W** | bytes; bytes for each channel in the sound chip (0: four times the first); volume; pan; volume channel; format | address, or 0 | 80 |
+| `54` | nothing | | 0 | |
+| `55` | nothing | | none | |
+| `5C` | play a sound with parameters; takes the place of `54` | below | handle, or 0 | 30 |
+| `5D` | get a register of a sound | handle; register: 0 to 15 for combined music, 0 to 3 for a block sound | s8, sign-extended | 60 |
+| `5E` | set a register of a sound | handle; register; value, low s8 of the word | none | 60 |
+| `5F` | set all its registers | handle; 16 bytes for combined music, 4 for a block sound | none | 60 |
 | `60` | set a ducking | its number, 0 to 3; six words | none | 20 |
 | `61` | the same as `16` | mask | none | 30 |
 | `62` | the stream buffers a volume channel may use | channel (0 to 15, others ignored); first; last, both s16 | none | 70 |
 | `63` | set the volume and pan of a part of a stream | handle; tag of a file queued with flag `40` (-1 for all of them), or part 0 to 15 of a multichannel file; volume; pan. Nothing for other streams | none | 70 |
 | `64` | only the second half of `0D`: core 0 into core 1's reverb | nonzero for on | none | 20 |
+
+Command `5C`'s arguments, by byte offset:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[8] or s32 | bank's name, or the bank (flag 1). A name that begins with a zero looks in all banks |
+| 8 | s32 | volume; without flag 4 it is 1024 |
+| 12 | s32 | pan; without flag 8 it is -1, the sound's own |
+| 16 | char[16] or s16 | sound's name, or its index (flag 2) |
+| 32 | s16 | pitch modifier; without flag `0x10` it is 0 |
+| 34 | s16 | pitch bend; without flag `0x20` it is 0 |
+| 36 | s8[4] | a block sound's registers; without flag `0x40` they are 0 |
+| 40 | u32 | the flags |
 
 **Exports.** 0 to 113 are as in US, with these changes: 4 takes the flags; 9, 10, 111 and 113 (bank loads)
 take two more arguments, an address and a size in the sound chip's memory for the samples, 0 for the bank's
@@ -1137,17 +1148,26 @@ own (the commands pass 0); 49 takes the tag before the flags. New:
 
 | Ord. | Function | Page |
 |---|---|---|
+| 114 | `5C`: (pointer to its arguments) | 30 |
+| 115, 116, 117 | `5D`, `5E`, `5F` (117 takes a pointer to the values) | 60 |
+| 118 | bytes of a bank's samples in the sound chip: (bank) | 40 |
 | 119 | `60`: (number, pointer to its six words, or 0 to switch it off) | 20 |
 | 120 | reports error `0x6C`; 0 | this |
 | 121 | `62` | 70 |
 | 122 | `63` | 70 |
 | 123 | `64` | 20 |
 
+**Errors.** New codes:
+
 | Code | Meaning | Numbers | Page |
 |---|---|---|---|
+| `68` | also: music asks for a sound bank that is not loaded | its number | 50 |
+| `69` | place given for a bank's samples is too small (the load goes on) | size given, size needed | 40 |
 | `6A` | multichannel file played with a voice set aside for a second one | | 70 |
 | `6C` | function no longer there | | this |
 | `6E` | stream data could not be fetched from the main processor | | 70 |
+
+Error `0x5C` now also means that nothing is written.
 
 **The tick** does the same steps in the same order, and after the oscillators, when the tick counter is a
 multiple of 4, the *ducking* set by command `60`: some volume channels are lowered while another has sound

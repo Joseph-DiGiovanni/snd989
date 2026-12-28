@@ -324,11 +324,11 @@ the chain or none after it:
 
 The release part is **not** played on this way.
 
-In rule 2 the original looks for voices of the first sound on core 0 only. If all voices the first sound
+In rule 2 the US original looks for voices of the first sound on core 0 only. If all voices the first sound
 still has are on core 1 (voices 24 to 47), it is freed under them: its handle is stale, its voices go on with
 nobody to stop them (a looping one until "stop all" or a theft), and when they end later they can touch a
-newer sound that took the same place. This was run. **A replacement must not copy it**: it follows rule 2 as
-written, with voices of both cores.
+newer sound that took the same place. This was run. **A replacement must not copy it**: rule 2 as written,
+with voices of both cores, is what PAL does.
 
 **A chain that is cut.** A sound that is stopped alone or with those after it, by grain `0x06`, by failing, by
 a fade to -4, by flag 2, or by export 30, leaves its chain in step 4, but if a release voice keeps it active,
@@ -738,15 +738,50 @@ page's files that name the version. The format is that of US. The 21 banks of th
 grains of the types 0x01, 0x04, 0x14 to 0x16, 0x18 to 0x26, 0x28 to 0x2B, so unlike in *Sly Cooper* release parts
 are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volume channels 0 and 4.
 
+- **Children by name**, grain **`0x07`**, command **`0x5C`** for block sounds and the **registers from outside**,
+  commands `0x5D` to `0x5F`, are here already, exactly as "PAL" below describes them. The one line that is printed
+  for a name that no bank has cannot be turned off.
+- When a sound is taken out of a chain and the one before it does not point to it, a line is printed and that one is
+  left as it is, as in PAL *(read, not run)*. The one after it is not checked.
+- All else is as in US and not as in PAL: a sound waits for those after it in the chain wherever it stands, and
+  "Last voice gone" has the condition that the sound before the freed one is the first of the chain, with the fault
+  that only the voices of core 0 are looked for. **A replacement must not copy that fault**, as is said there. A
+  start does not set bit `0x4000` in the record.
+
+## PAL
+
+The grain interpreter, tone rules, oscillators, sine table, random numbers with their initial state, and the
+reverb fade are the same, except:
+
+- **Grains run out while there is a later sound in the chain**: a sound that has one *before* it in the chain
+  and no voice now ends at once instead of waiting. Only the first sound of a chain waits for later ones.
+- **Last voice gone** (section 5): the sound before the freed one is freed under the same conditions (nothing
+  after it, no voice, no position, not stopping), but it no longer has to be the first of the chain. The other
+  fault stays: a last child that ends without losing a voice leaves the first sound active for ever.
+- *Defect:* **families of more than two.** If the sound that is freed along with its child has one before it in
+  turn, the original does not take it out of the chain. It is a child that starts others and runs out of grains
+  in its own start without a voice; one that has a voice, or whose grains run out later, leaves the chain as it
+  should. The one before it goes on naming a place that is free. A first sound that only waits then waits until
+  it is stopped, silent, and its handle stays valid. Worse, as soon as a new sound has that place, a volume,
+  bend, pause or stop of the first one reaches the new sound, which has nothing to do with it. This was run in
+  2.9.8; in 2.9.5 and before no other sound is reached. **A replacement must not copy it**: it takes the sound
+  out of the chain. In this version the first sound may wait on until it is stopped, as with the other fault,
+  but it reaches no other sound.
+- Rule 2 there counts the voices of both cores.
+- When a sound is taken out of a chain, the driver checks that its neighbors really point to it, and prints a
+  line if the one before does not, leaving that one as it is *(read, not run)*.
 - **Grain `0x05`** with a negative index @20 looks for a sound by its name, 16 bytes @24, in all loaded banks
-  with names, from the first in the list. If there is none it does nothing, and prints one line with the name, which
-  cannot be turned off. The random numbers for volume and pan are drawn before that.
+  with names, from the first in the list. If there is none it does nothing, and prints one line with the name
+  unless flag 2 of command `0x00` has turned all printing off ([10-module.md](10-module.md)) *(the flag is
+  read, not run)*. The random numbers for volume and pan are drawn before that.
 - **Grain `0x06`** with a negative index does the same; without such a sound it stops nothing.
 - **Grain `0x07`** calls a function of a plug-in driver, as command `0x4C` does: s32 driver id @8, s32
   function number @12. The function gets the handle of the sound, the address of the 24 bytes @16, the address
   of the driver's record of the sound, 0 and 0. Its result is the grain's: negative ends the sound, else it is
-  the number of extra ticks. An unknown driver or function prints error 0x03 or 0x04 and counts as 0. Types `0x08`
+  the number of extra ticks. An unknown driver or function prints error 3 or 4 and counts as 0. Types `0x08`
   to `0x13` fail as before.
+- **Every start** with a valid index sets bit `0x4000` in the flags of the record in memory, also when it then
+  fails because there are no grains or no free sound. Playback does not use the bit.
 - **Command `0x5C`** starts a sound from a structure, [30-sounds.md](30-sounds.md). For a block sound, by the
   mask at +0x28: bit 2 volume (s32 +8), else 1024; bit 3 pan (s32 +12), else -1; bit 4 pitch offset (s16
   +0x20), else 0; bit 5 bend (s16 +0x22), else 0; bit 6 the four registers (s8 +0x24 to +0x27), else 0. The
@@ -755,7 +790,5 @@ are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volu
   extended; `0x5E` (handle, register, value) sets one, as s8; `0x5F` (handle, 4 bytes) sets all four. An
   unknown handle, or a register number above 3 for the first two, does nothing and gives 0. They act on that
   sound alone, not on its children.
-- When a sound is taken out of a chain and the one before it does not point to it, a line is printed and that one is
-  left as it is *(read, not run)*. The one after it is not checked.
-- All else is as in US, with the fault of section 5 that only the voices of core 0 are looked for. **A
-  replacement must not copy that fault**, as is said there.
+- The banks of the PAL disc have the same block sounds, grain for grain in count and type, and use none of the
+  new features.

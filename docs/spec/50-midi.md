@@ -204,7 +204,7 @@ whose events are only `00 FF 2F 00`.
 
 | Controller | Effect |
 |---|---|
-| 0, bank select | the sequence's instruments now come from the loaded bank whose *number* (a byte in the bank, [40-banks.md](40-banks.md)) is the value. Banks of the `SBv2` kind are searched first. If there is none, the sequence ends, without a message |
+| 0, bank select | the sequence's instruments now come from the loaded bank whose *number* (a byte in the bank, [40-banks.md](40-banks.md)) is the value. Banks of the `SBv2` kind are searched first. If there is none, the sequence ends, without a message in US |
 | 7, volume | the channel's volume, 0 to 127 |
 | 10, pan | the channel's pan, in degrees: value 64 or more: `(value - 64) * 90 / 63`; below 64: `270 + value * 90 / 64` |
 | 64, sustain | value 64 or more: on. Below: off, and the notes it held are released |
@@ -517,5 +517,14 @@ start part 2, stop part 1. A replacement does nothing for a part that does not p
 
 This build has no music and no tone sounds; the banner says so. Banks and sequences load
 ([40-banks.md](40-banks.md)), but no record of a music bank starts, whatever its kind: 0, and no error. Commands
-0x26 and 0x28 give 0 and 0x27 and 0x29 do nothing, not even the level is kept. The exports for music by hand (81,
-82, 83, 85, 86) do nothing. `music_gives_nothing` in `sc_v295.py` shows it.
+0x26 and 0x28 give 0 and 0x27 and 0x29 do nothing, not even the level is kept. The exports for music by hand
+(81, 82, 83, 85, 86) do nothing. `music_gives_nothing` in `sc_v295.py` shows it.
+
+## PAL
+
+The player, the script operations (0x01 with its fault included) and the arithmetic are the same. Differences:
+
+- Bank select (controller 0) for a number no loaded bank has reports error 0x68 with the number before the
+  sequence ends.
+- Command 0x29 with a register above 15 reports error 0x5C and then does nothing.
+- Commands 0x5D to 0x5F also read and write a group's registers; see [60-blocks.md](60-blocks.md).

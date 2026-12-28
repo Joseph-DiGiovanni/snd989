@@ -69,8 +69,8 @@ loaded banks, volumes and grains), and its threads that call the driver's export
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-For version 2.9.3 of the original, and a driver built from tag `v2.9.3`, it is `--version 2.9.3` and that
-disc's image. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
+For the driver of an earlier tag it is `--version 2.9.3` and so on, and the original and the disc's image of
+that version. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
 'streams.stream_pair*'` those of a pattern, `--all` shows every difference, and `--exact` also compares the
 order of writes within a tick. The simulator needs a C compiler for Linux; it builds itself when it is first
 used.
@@ -80,13 +80,14 @@ Five more programs look where the scenarios do not. Run them after a change to t
 - `tests/conformance/fuzz.py --seeds 1-1000` sends random commands, banks, music and streams to both drivers.
   `--shrink 60` cuts a plan that differs down to the commands it needs, and `--plan` runs it again. A plan it
   calls *late* or *tick* only has events that fall into another tick by chance; what is left as `FAIL` needs
-  somebody to look at it. None of the first 1000 plans stays.
+  somebody to look at it. Of the first 1000 plans 4 stay, all with a VPK from main memory: the original holds
+  the commands up for it, and this driver does not.
 - `tests/conformance/disc.py --iso DISC.iso` plays every sound, piece of music and stream of a game's disc.
 - `tests/conformance/endings.py` ends every kind of stream in every way, at each tick of its start, and checks
   that nothing stays behind. It needs no original.
-- `tests/conformance/cost.py --reference ORIGINAL.IRX --module build/989snd.irx` counts the instructions that the
-  two drivers run for a command. A game can see whether an answer comes in the same frame, so a driver that is much
-  faster than the original is not the same.
+- `tests/conformance/cost.py --reference ORIGINAL.IRX --module build/989snd.irx` counts the instructions that
+  the two drivers run for a command. A game can see whether an answer comes in the same frame, so a driver
+  that is much faster than the original is not the same.
 - `tests/conformance/coverage.py` shows the lines of `src/` that no scenario reaches.
 
 `--help` tells how to use each of them.

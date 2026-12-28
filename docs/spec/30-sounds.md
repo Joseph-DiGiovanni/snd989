@@ -711,6 +711,33 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
   without an error. 0x1A and 0x1C still answer for its records.
 - **Handles** of the types 0 to 3 are stale without an error, whatever their index; error 0x65 is only for types 4
   and 5.
+- **0x5C** and export 114 play by handle, name or index as "PAL" describes, except that an empty bank name does not
+  mean all banks: no bank has it, and the result is 0. A line is printed when a bank or sound is not found by its
+  name, and this cannot be turned off.
+- **0x54 and 0x55 do nothing**, and 0x54 gives 0. Export 105 plays by name as in US, 0x56 and export 106 are as in
+  US.
+- **0x5D to 0x5F** work on block sounds as in PAL, also with their children left out. For all other sounds they do
+  nothing and give 0.
+- Children can be sounds of other banks, found by name ([60-blocks.md](60-blocks.md)).
+- **0x18** prints nothing, as in PAL. It waits in the same way.
+- As in US and not as in PAL: the hash of a name *(read, not run)*, 0x20, which does nothing for streams, and their
+  pan, which is kept as it was given.
+
+## PAL
+
+- **Tone sounds are gone.** Type 0 does not exist: records of kinds 1 to 3 do not play (result 0), handles
+  of type 0 are stale without an error, and no command does anything for the type. 0x1A and 0x1C still
+  answer for such records.
+- **Handle 0** is stale before anything else is looked at.
+- **0x20 works for streams** ([70-streams.md](70-streams.md)); the pan of a stream is brought to 0..359 when
+  it is set.
+- **0x18** prints nothing. It waits in the same way.
+- The messages about banks and sounds not found are printed only when messages are switched on
+  ([10-module.md](10-module.md)).
+- **Names**: the table entry is the absolute value of the sum, mod 32, so names with bytes from 0x80 on
+  work.
+- **0x54 and 0x55 do nothing**: 0x54 returns 0. The exported function 105 still plays by name, and 0x5C is the
+  command for it. 0x56 is as in US.
 - **0x5C** plays a sound by handle, name or index with only the options that are flagged, and returns the
   handle as 0x11 does; exported function 114 is the same with the address of the argument. The argument is 44
   bytes:
@@ -726,27 +753,16 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
   | 0x24 | first values of the 4 registers of a block sound (flag 64); otherwise 0 |
   | 0x28 | flags, u32 |
 
-  An empty bank name does not mean all banks: no bank has it, and the result is 0. A bank handle of 0 with an
-  index must not be used. A line is printed when a bank or sound is not found by its name, and this cannot be
-  turned off.
-- **0x54 and 0x55 do nothing**, and 0x54 gives 0. Export 105 plays by name as in US, 0x56 and export 106 are as in
-  US.
-- **Registers from outside** for block sounds, also with their children left out: **0x5D** (handle, index) returns
-  a register, signed 8 bits; **0x5E** (handle, index, value, low 8 bits) sets one; **0x5F** (handle, then the 4
-  values, one byte each) sets all. The index must be 0 to 3, otherwise 0 is returned or nothing is set. For all
-  other sounds they do nothing and give 0.
+  Without flag 1, a bank name whose first byte is 0 means no bank: then all banks are searched for the sound
+  name. The index (flag 2) needs a bank. A bank handle of 0 with an index must not be used.
+- **Registers from outside** for groups and block sounds, for any other type without effect and with the
+  result 0: **0x5D** (handle, index) returns a register, signed 8 bits; **0x5E** (handle, index, value, low
+  8 bits) sets one; **0x5F** (handle, then the values, one byte each) sets all, 16 for a group or 4 for a
+  block sound. A block sound's index must be 0 to 3, otherwise 0 is returned or nothing is set. For a group,
+  0x5E reports error 92 for an index from 16 on and sets nothing, and 0x5D does not check the index. A block
+  sound's value is not limited; a group's is limited to 0..127 by 0x5E but not by 0x5F.
+- When a sound is stopped and the one before it in its row does not know it as its follower, a line is
+  printed and the row is left as it is *(read, not run)*. US rewrites the row without looking.
 - Children can be sounds of other banks, found by name ([60-blocks.md](60-blocks.md)).
-- **0x18** prints nothing. It waits in the same way.
-
-## PAL
-
-- **Tone sounds are gone.** Type 0 does not exist: records of kinds 1 to 3 do not play (result 0), handles
-  of type 0 are stale without an error, and no command does anything for the type. 0x1A and 0x1C still
-  answer for such records.
-- **Handle 0** is stale before anything else is looked at.
-- **0x20 works for streams** ([70-streams.md](70-streams.md)); the pan of a stream is brought to 0..359 when
-  it is set.
-- The messages about banks and sounds not found are printed only when messages are switched on
-  ([10-module.md](10-module.md)).
 - Ramps, their rounding, the fading of block sounds, the loss of ramps and the sounds that a fade to -4
   leaves behind are as in US.
