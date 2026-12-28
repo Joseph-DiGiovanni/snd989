@@ -256,8 +256,7 @@ static void voice_lost(struct sound *s, struct voice *v)
     if (!only_waits_for_followers(b) || (!leader && s->follower))
         return;
     end(b);
-    if (leader && !leader->follower && !leader->leader && !leader->stopping
-        && only_waits_for_followers(block_of(leader)))
+    if (leader && !leader->follower && !leader->stopping && only_waits_for_followers(block_of(leader)))
         end(block_of(leader));
 }
 
@@ -299,7 +298,7 @@ static bool run_grain(struct block_sound *b)
         b->position += b->choice_skip;
     b->position++;
     if (b->position >= record->grain_count) {
-        if (!block_has_voices(b) && !b->sound.follower)
+        if (!block_has_voices(b) && (!b->sound.follower || b->sound.leader))
             return false;
         b->position = NO_POSITION;
     } else {
@@ -416,6 +415,7 @@ struct block_sound *block_start(struct block_bank *bank, s32 index, const struct
     if (index < 0 || index >= bank->sound_count)
         return NULL;
     record = &bank->sounds[index];
+    record->flags |= BLOCK_STARTED;
     if (!record->grain_count)
         return NULL;
     if (record->flags & BLOCK_EXCLUSIVE) {

@@ -35,7 +35,7 @@ struct block_record {
     u16 flags;
     struct grain *grains;
 };
-enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4 };
+enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4, BLOCK_STARTED = 0x4000 };
 
 struct sound_name {
     char name[16];
