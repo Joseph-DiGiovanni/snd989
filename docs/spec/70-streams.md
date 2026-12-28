@@ -14,7 +14,7 @@ ps2sdk's libsd header.
 
 | Command | Export | Words | Result | What |
 |---|---|---|---|---|
-| 0x2A | 48 | 4 | none | set up streaming |
+| 0x2A | 48 | 4 | 1 or 0 | set up streaming |
 | 0x2B | - | - | none | nothing at all |
 | 0x2C | 49 | 7 | handle, 1 or 0 | start a stream, or queue a file behind one |
 | 0x2D | 50 | handle | none | pause |
@@ -53,8 +53,7 @@ A *stream buffer* serves one channel of audio. A stereo stream takes two, a file
 a queued file takes its own while the one before it still plays. There are also N stream slots (sounds of type
 4).
 
-The command does not wait for the drive to be idle, see "Another module at the drive" under "Defects of the
-original". It allocates:
+The command waits for the drive to be idle and then allocates:
 
 - IOP memory: 2H bytes for each of the N buffers, in one piece; H bytes more if word 3 is not 0; and small
   records;
@@ -64,10 +63,11 @@ It starts four threads. With p the module's stream priority ([10-module.md](10-m
 transfers to the sound chip; p+1, follows up on finished transfers; p+2, starts disc reads; p+3, follows up on
 finished reads.
 
-There is no result, of export 48 neither. A main processor sees only by the error report, or by 0x2C, that
-streaming could not be set up: because it is already (cause 0x25, nothing changes), or because something cannot
+The result is 1. It is 0 if streaming is already set up (cause 0x25, nothing changes) or if something cannot
 be allocated (causes 0x26 to 0x2E); then what was allocated is given back, and 0x2A works again when there is
 room. The threads are made first: with no IOP memory at all the cause is 0x26. The order is free.
+
+The game sends N = 1, size 0x2000, word 2 = 1, word 3 = 1: one mono stream, H = 4096, two sectors per read.
 
 ## The files
 
@@ -451,26 +451,21 @@ can be a little lower than before.
   fails as well, cause 0x31 is reported and the address of the last tick is used *(read, not run)*.
 
 **0x2E** ends a pause: PITCH for all voices, then VOLL and VOLR for each, from the present volume and pan. It
-does nothing if the stream is not paused, so a game can send it again and again. A cued stream is a paused one,
-but for a VPK, see below. If its data has not arrived, 0x2E only takes the pause away, and the stream will sound
-as soon as it is loaded.
+does nothing if the stream is not paused, so a game can send it again and again. A cued stream is a paused
+one. If its data has not arrived, 0x2E only takes the pause away, and the stream will sound as soon as it is
+loaded.
 
 0x13 and 0x14 do the same for a stream's handle, and 0x16 and 0x17 do it by volume channel.
-
-**VPKs** lose flags 1 and 2 of 0x2C when their header has been read. A cued one sounds as soon as it is loaded,
-and it does not go to the reverb. But the stream still counts as paused: 0x2D and 0x13 do nothing, until 0x2E
-has written pitch and volume once more. 0x30 does not count the file. A replacement does the same.
 
 **0x2F** sets volume and pan to 0 at once and marks the stream. In the next tick in which no read and no
 transfer for its present file is under way, the voices are keyed off, the buffers and the rest of the list are
 given back, and the handle goes stale. A piece that only waits for one of the chip's transfer channels is not
 under way: it is dropped, and the stream ends in the next tick. With reads this can take the time of one read.
-0x15 does the same. Two zeros are written for each voice of a stream that is paused, cued or still loading as
-well. A new 0x2C before that finds no free buffer if N is 1.
+0x15 does the same. A new 0x2C before that finds no free buffer if N is 1.
 
-It forgets a pause. For 0x30 the pause is not forgotten: the present file goes on being counted, and a stop
-never changes what 0x30 answers. After it 0x2E does nothing, so 0x30 stays at that value until the stream is
-gone.
+It forgets a pause: 0x1B after it, while the stream still waits for its read, writes VOLL and VOLR and can be heard. For
+0x30 the pause is not forgotten: the present file goes on being counted, and a stop never changes what 0x30 answers.
+After it 0x2E does nothing, so 0x30 stays at that value until the stream is gone.
 
 *Stopped on the way to its start.* If a stream is stopped by any command while the piece it waits for is on its way
 to the chip, the first file is still started when that transfer is done: the registers of "What the voices get" are
@@ -509,9 +504,8 @@ done keeps its handle, and ends when the read does.
 
 **Volume and pan** (0x1B, export 54): v is limited to 127 here. A pan of -1 means 0, and -2 leaves the pan.
 Volume 0x7FFFFFFF leaves the volume, but limits it to 127 too, so that a stream started over 1024 becomes as
-loud as 1024; a negative one, -127 to 0, sets v itself. The registers are written at once, also if the stream is
-paused or cued; the voice keeps pitch 0 then, and 0x2E writes them once more. The volume of the channel (0x09)
-works on a stream as on other voices.
+loud as 1024; a negative one, -127 to 0, sets v itself. The registers are written at once, or if the stream is
+paused, when it goes on. The volume of the channel (0x09) works on a stream as on other voices.
 
 *While the first file's header has not been read*, 0x1B, export 54 and each step of a ramp (0x22) write VOLL and
 VOLR already, with the stream's new volume and pan. What the file adds is still that of the file whose header
@@ -577,12 +571,12 @@ the queue:
 
 **Reads.** Before each, the driver sets its own callback (`sceCdCallback`). It does not wait for the drive: if
 that is still busy for another module, `sceCdRead` refuses, and that is the end of the stream (cause 0x3E) or of
-the data read (0x3D, with -1 as the status's error if the drive reports no error). With cause 0x3E only the
-first value, the error, is right. The original takes sector and address from the first bytes of the memory; a
-replacement gives them, or 0. The mode is 50 tries, `spindlctrl` from 0x2A, 2048 bytes a sector. There are no
-other retries: a stream read that fails ends the stream (cause 0x3E when it cannot be started, 0x40 when it ends
-with an error), and a data read that fails ends with the error (0x3D, 0x41). A callback with any reason but 1
-(read) counts as error -1.
+the data read (0x3D, with -1 in the packet if the drive reports no error). With cause 0x3E only the first value,
+the error, is right. The original takes sector and address from the first bytes of the memory; a replacement
+gives them, or 0. The mode is 50 tries, `spindlctrl` from 0x2A, 2048 bytes a sector. There are no other retries:
+a stream read that fails ends the stream (cause 0x3E when it cannot be started, 0x40 when it ends with an
+error), and a data read that fails ends with the error (0x3D, 0x41). A callback with any reason but 1 (read)
+counts as error -1.
 
 A read that is never done is not broken off: the stream or the data read stays, 0x36 gives 0, or waits for good if it is
 to wait, and 0x35 never returns, as it waits for the drive to stop. A replacement may break such a read off after some
@@ -592,33 +586,31 @@ seconds. No check goes that far.
 
 Words: first sector, number of sectors, address. The driver reads pieces of h sectors into the buffer from
 0x2A's word 3 and sends each to the address by DMA, one behind the other. When the last has arrived, it writes
-the status ([10-module.md](10-module.md)): first the error (0 = none), then the state, 0. The main processor
-sets the state itself before it sends the command.
+to the status packet, whose address command 0x00 gave: first the error (0 = none) at +16, then 0 at +0, each
+as a DMA of 16 bytes of which only the first word has a meaning. The main processor sets the word at +0 itself
+before it sends the command.
 
 The last piece is read from the disc with h sectors as well, also if fewer are wanted; only those wanted are
 sent. A read of the last sectors of the disc can fail for that reason.
 
-Refused at once:
+Refused at once, with the status packet written in the same way:
 
-| Reason | Cause |
-|---|---|
-| streaming is not set up | 0x39 |
-| 0x2A's word 3 was 0 | 0x3A |
-| a data read is under way | 0x3B |
+| Reason | Error in the packet | Cause |
+|---|---|---|
+| streaming is not set up | -1 | 0x39 |
+| 0x2A's word 3 was 0 | -1 | 0x3A |
+| a data read is under way | 0x13 | 0x3B |
+| 0 sectors | 0x22 | 0x5E |
 
-Only the last one is answered, with the error 0x13 and the state 0. For the others the status stays as it was,
-and a main processor must not wait after them. A read of 0 sectors is taken for a read and never answered:
-nothing is read, export 64 says at once that no read is under way, and later reads are done as usual.
-
-If the drive reports the error 0 for a read it refused, the error is -1. The error of a refusal is only in the
-status: export 66 keeps the value it had. So a later read that 0x37 ends before its first piece leaves 0 in
-both.
+If the drive reports the error 0 for a read it refused, the error is -1. The error of such a refusal is only in the
+packet: export 66 keeps the value it had. So a later read that 0x37 ends before its first piece leaves 0 in the packet
+and in 66.
 
 ### 0x37: break off
 
 The result is always 1. If no data read is under way, nothing happens. Otherwise the read ends after the piece
-the drive is at. That piece still goes to its address. The status then gets the error of that piece, normally 0:
-the main processor cannot see that the read is incomplete. Streams are not touched.
+the drive is at. That piece still goes to its address. The packet then gets the error of that piece, normally
+0: the main processor cannot see that the read is incomplete. Streams are not touched.
 
 **A read that waits.** If the drive is at a read for a stream when 0x37 comes, no more pieces are read, and the
 data read ends without waiting for the other reads in the queue: at the first moment at which the driver looks for the
@@ -631,10 +623,10 @@ at work:
 - in the tick in which a stream ends, such as one that is stopped and has no read or transfer of its own under way;
 - when the transfer of a stream's piece to the chip is done.
 
-A pause, volumes and the like do not count. The status, or the return of export 64 and its 0, comes then, with
+A pause, volumes and the like do not count. The packet, or the return of export 64 and its 0, comes then, with
 the error of the read's last piece. If there was none yet it is the error that export 66 had, so 0 if no read
 has failed. A second 0x37 before that changes nothing. A new data read is refused until then. 0x35 after 0x37
-does not hold it up: the status comes at the first of these moments as well, and before 0x35 has ended.
+does not hold it up: the packet comes at the first of these moments as well, and before 0x35 has ended.
 
 Before 0x2A the command calls `sceCdBreak` and returns its result.
 
@@ -649,8 +641,8 @@ If streaming is not set up the result is 1, with cause 0x4A.
 
 ### Reads for the IOP: exports 62, 64, 66
 
-- **62** (sector, count, address): 1 if the read was accepted, 0 if a data read is under way (66 keeps the error
-  it had). Pieces go straight to the address, with exact sector counts. No status. With 0 sectors, while
+- **62** (sector, count, address): 1 if the read was accepted, 0 if a data read is under way (66 keeps the error it
+  had). Pieces go straight to the address, with exact sector counts. No status packet. With 0 sectors, while
   streaming is set up, the result is 1, and nothing is read.
 - **64** (mode): 0 if no data read is under way. With mode 1 or 0x11, 1 if one is. With 0 or 0x10 it sleeps
   until the read has ended, then 0. Only one thread can wait: a second one gets 1 at once, with cause 0x3C.
@@ -669,17 +661,18 @@ set up streaming again; the serial numbers in the handles then start anew, so th
 good again and mean another stream. It prints nothing. The module's shutdown does the same.
 
 *Defect:* a data read that is under way is not waited for. The callback is taken off the drive, so the read is
-never followed up: the status is not set, and the main processor waits for good. And when streaming is set up
-again, the driver still takes the data read for unfinished: **no read is started any more**, streams never load,
-0x38 is refused with 0x13 (cause 0x3B), 0x36 gives 0. Only loading the module anew helps. A replacement waits
-for the data read first. Scenarios close streaming only when no data read is under way. After 0x37 a read that
-only waits is not lost: the streams that 0x35 stops bring its end. A replacement that waits first sets the
-status at the end of the drive's present read; both are right.
+never followed up: the status packet is not written, and the main processor waits for good. And when streaming
+is set up again, the driver still takes the data read for unfinished: **no read is started any more**, streams
+never load, 0x38 is refused with 0x13 (cause 0x3B), 0x36 gives 0. Only loading the module anew helps. A
+replacement waits for the data read first. Scenarios close streaming only when no data read is under way. After
+0x37 a read that only waits is not lost: the streams that 0x35 stops bring its end. A replacement that waits
+first gives the packet at the end of the drive's present read; both are right.
 
 ## Error reports
 
 With the four values that follow the cause; unused ones are 0. "Handle" is the stream's. Causes 0x26 to 0x29,
-0x2D, 0x30, 0x38, 0x3F, 0x42, 0x47 and 0x4B to 0x4D are *(read, not run)*.
+0x2D, 0x30, 0x38, 0x3F, 0x42, 0x46, 0x47 and 0x4B to 0x4D are
+*(read, not run)*.
 
 | Cause | Values | When |
 |---|---|---|
@@ -699,8 +692,8 @@ With the four values that follow the cause; unused ones are 0. "Handle" is the s
 | 0x35 | | a voice's address left its buffer: the file ends |
 | 0x36 | | a voice changed halves too early, or was outside, five times: the stream ends, with its queue |
 | 0x37 | | a voice's address went back within a half: the same |
-| 0x38, 0x3F, 0x47 | the kernel's error | waiting for a semaphore failed |
-| 0x39, 0x3A, 0x3B | | 0x38 refused, see there |
+| 0x38, 0x3F, 0x46, 0x47 | the kernel's error | waiting for a semaphore failed |
+| 0x39, 0x3A, 0x3B, 0x5E | | 0x38 refused, see there |
 | 0x3C | | a second thread waits for a data read |
 | 0x3D | error, sector, count, address | a data read cannot be started |
 | 0x3E | error, sector, count, address | a stream read cannot be started |
@@ -730,9 +723,8 @@ A game cannot rely on these, and a new driver should not have them.
   what was in the chip's memory until its data has arrived. A new driver starts them when both pieces are there. No
   check goes into this.
 - **Another module at the drive.** The driver's callback stays on the drive after a read, until 0x36 takes it
-  off, and so hears when a command of another module is done. Cause 0x40 may be reported for nothing then. A
-  read of another module that is under way at 0x2A goes on, and its end is taken for that of a stream's first
-  read if it still runs then. A new driver should ignore every signal that is not for a read it started.
+  off, and so hears when a command of another module is done. Cause 0x40 may be reported for nothing then. A new
+  driver should ignore every signal that is not for a read it started.
 - **One file behind a pair.** If a single file (word 1 = 0) is queued behind a stream with two channels, the
   driver takes the next entry of the list for its right channel. If there is none, it reads one from address 0
   of the IOP, writes there, and reads sectors from wherever that points. A new driver should play such a file
@@ -744,11 +736,6 @@ A game cannot rely on these, and a new driver should not have them.
 - **A file of one block.** In a VAG with 16 bytes of data the block flagged as the end lies in the header. The
   voice goes to half 1 at once, by its flags, and from there on behind it: with H = 4096 and 48000 Hz the stream
   ends with cause 0x34, 41 ticks after the key-on, with any number of buffers. A new driver does the same.
-- **VPKs of more than two channels.** The channels from the third on are not played: they are read and sent to
-  the chip, without the driver's flags, but their voices are never keyed on. Their voices and stream buffers are
-  not given back when the stream ends. The buffers come back when streaming is set up again, the voices only
-  with a shutdown of the module. 0x4F, 0x31, 0x33 and the end of the stream go by the first channel. A
-  replacement plays all channels. No check goes into this.
 - **VPK voices.** The voices for channels from the second on are not checked: if none is free, memory outside
   the voice table is written. A new driver must not do that.
 - **Fast reuse.** If a stream is stopped while its *queued* file is being read, the buffer is given back at
@@ -768,7 +755,7 @@ A game cannot rely on these, and a new driver should not have them.
 | keyed on only when the data is there; 0x4F becomes 1 then; a cued stream stays silent | exact tick of the key-on, and order of first reads |
 | 0x2F mutes at once, and the handle goes stale after that | the exact number of ticks until then |
 | streams go before data; data is cut so that streams do not starve | size of the pieces of a data read |
-| the status: data first, then the error, then the state | reading more sectors than wanted |
+| the status packet: data first, then the error, then the word at +0 | reading more sectors than wanted |
 | a data read that waits when 0x37 comes ends at the moments named there, not behind the other reads in the queue | a few microseconds |
 | the read mode of the drive | `sceCdSync` and callback use between reads |
 | a stream that cannot be read or is no stream ends, and its handle goes stale | messages about it |
@@ -776,3 +763,46 @@ A game cannot rely on these, and a new driver should not have them.
 | 0x34 and 0x36 return only when they are true | texts of messages |
 
 The handle must go stale at the end in every case: games wait for that.
+
+## 2.6.8
+
+The oldest version described, older than 2.8.2. This section gives its differences from 2.8.2, which the rest of
+this page describes; what is not named here is as there. Nearly all of the scenarios of 2.8.2 hold for it, those
+of `sc_streams28.py` included.
+
+**0x2A has no result.** The reply keeps what it had ([10-module.md](10-module.md)); export 48 returns nothing
+either. A main processor sees only by the error report, or by 0x2C, that streaming could not be set up. The
+causes 0x25 to 0x2E are the same. And it does not wait for the drive: a read of another module goes on, and is
+the end of a stream's first read if it still does then ("Another module at the drive").
+
+**The status of data reads** goes to the main processor in another way, see [10-module.md](10-module.md). The
+error comes before the state, as in 2.8.2.
+
+**0x38 without an answer.** If streaming is not set up (0x39), or without the buffer of word 3 (0x3A), only the
+cause is reported; the status stays as it was. A read of 0 sectors is taken for a read (there is no cause 0x5E)
+and never answered: nothing is read, export 64 says at once that no read is under way, and later reads are done
+as usual. Only a read that comes while another is under way is answered, with 0x13 (0x3B). A main processor must
+not wait after the others.
+
+**Volume in a pause.** 0x1B and export 54, ramps and what else sets the volume of a stream write VOLL and VOLR
+at once, also if it is paused or cued. The voice keeps pitch 0. What is written before the header has been read
+is in "Pausing, stopping, changing". 0x2F, 0x15, 0x34 and 0x18 write two zeros for each voice of a stream that
+is paused, cued or still loading as well.
+
+**VPKs.** Two things that differ from a VAG:
+
+- *Flags 1 and 2 of 0x2C are lost* when the header has been read. A cued VPK sounds as soon as it is loaded, and
+  it does not go to the reverb. But the stream still counts as paused: 0x2D and 0x13 do nothing, until 0x2E has
+  written pitch and volume once more. 0x30 does not count the file. A replacement does the same.
+- *More than two channels (defect).* The channels from the third on are not played: they are read and sent to
+  the chip, without the driver's flags, but their voices are never keyed on. Their voices and stream buffers are
+  not given back when the stream ends. The buffers come back when streaming is set up again, the voices only
+  with a shutdown of the module. 0x4F, 0x31, 0x33 and the end of the stream go by the first channel, as in
+  2.8.2, and are the same. A replacement plays all channels, as 2.8.2 does. No scenario plays such a file.
+
+**Registers** are written in groups with one call (`sceSdProcBatch`), in the same order as in 2.8.2: for each
+voice VOLL, VOLR and PITCH at 0x2D; the eight of "What the voices get" at the start; VOLL and VOLR at 0x2E. How
+they are written is free.
+
+*The game.* The disc of *Jak and Daxter* has 4,511 different VAGs, all of whole blocks, 3,677 with 48,000 Hz and
+the others with 44,100 Hz, and no VPK.

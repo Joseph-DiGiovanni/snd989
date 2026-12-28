@@ -52,7 +52,7 @@ can not really happen. In bytes:
 | tick | 4096 | 2952 | 1144 | a script of music stops a sound; then grains, see below |
 | commands | 4096 | 3016 | 1080 | the load of a bank fails, and its music is unloaded again; then grains |
 | bank loads | 4096 | 2952 | 1144 | the same |
-| transfers | 2048 | 448 | 1600 | a stream's first piece has arrived, and the file starts |
+| transfers | 2048 | 456 | 1592 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 600 | 1448 | the header of a file whose voices are taken from others |
 | disc results | 2048 | 584 | 1464 | the same |
 

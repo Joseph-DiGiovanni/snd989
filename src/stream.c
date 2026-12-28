@@ -129,10 +129,7 @@ static void write_pitch(const struct stream *s)
 /* Playing a file */
 
 /* For a file that begins and in the count of those left, a stop does not end a pause. */
-static bool is_paused(const struct stream *s)
-{
-    return (s->sound.paused || s->stopped_in_pause) && !s->sounds_in_pause;
-}
+static bool is_paused(const struct stream *s) { return s->sound.paused || s->stopped_in_pause; }
 
 static void start_voice(const struct stream *s, const struct stream_buffer *b, struct voice *v)
 {
@@ -185,7 +182,6 @@ static bool start_file(struct stream *s)
         return false;
     voices_lock();
     f->state = FILE_PLAYING;
-    s->sounds_in_pause = f->interleaved && s->sound.paused;
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
         struct voice *v = stream_voice(s, i);
         v->pair.left = v->pair.right = 0;
@@ -457,7 +453,7 @@ static bool step(struct sound *sound)
         end_stream(s);
         return false;
     }
-    if (present_file(s)->state == FILE_PLAYING && (!sound->paused || s->sounds_in_pause)) {
+    if (present_file(s)->state == FILE_PLAYING && !sound->paused) {
         watch_file(s);
         if (sound->stopping) {
             end_stream(s);
@@ -539,7 +535,7 @@ static void resume(struct sound *sound)
     if (!sound->paused)
         return;
     voices_lock();
-    sound->paused = s->sounds_in_pause = false;
+    sound->paused = false;
     if (plays(s)) {
         write_pitch(s);
         for (int i = 0; i < s->voice_count; i++)
@@ -629,24 +625,25 @@ static bool get_memory(s32 count, u32 buffer_bytes, bool with_data_buffer)
     return true;
 }
 
-void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_buffer)
+s32 snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_buffer)
 {
     s32 priority = module_options.stream_priority;
     bool ready;
 
     if (stream_memory.count) {
         report_error(ERR_STREAMING_ALREADY);
-        return;
+        return 0;
     }
     if (count < 1) {
         report_error_with(ERR_NO_STREAM_MEMORY, count, sizeof(struct stream), 0, 0);
-        return;
+        return 0;
     }
     count = min_s32(count, HANDLE_PLACE_MASK + 1);
     buffer_bytes = max_s32(buffer_bytes & ~(HALVES * HALF_UNIT - 1), HALVES * SMALLEST_HALF);
+    sceCdSync(CD_SYNC_WAIT);
     if (!get_memory(count, buffer_bytes, with_data_buffer)) {
         free_memory();
-        return;
+        return 0;
     }
     ready = transfer_thread_start(priority);
     if (!ready)
@@ -657,7 +654,7 @@ void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_bu
     }
     if (!ready) {
         free_memory();
-        return;
+        return 0;
     }
     unused_files = NULL;
     for (int i = 0; i < QUEUED_FILES; i++)
@@ -665,6 +662,7 @@ void snd_start_streaming(s32 count, s32 buffer_bytes, s32 spin, s32 with_data_bu
     tick_hold();
     sound_pool_set(SOUND_STREAM, stream_memory.streams, count, sizeof(struct stream));
     tick_release();
+    return 1;
 }
 
 static bool any_stream_plays(void)

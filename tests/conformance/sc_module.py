@@ -701,6 +701,22 @@ def error_handler(d):
     called(d, "handler removed", ERROR, 4)
 
 
+# ---- the status packet ----
+
+@scenario()
+def packet_of_refused_reads(d):
+    d.start()
+    catch_errors(d)
+    for name, setup in (("no streaming", None), ("no buffer", (1, 0x2000, 1, 0))):
+        if setup:
+            d.check("set up", d.cmd(0x2A, *setup))
+        d.sim.write(d.packet, [1, 9, 9, 9, 0, 9, 9, 9], d.sim.ee)
+        d.cmd(0x38, 100, 1, 0x200000)
+        d.sim.run(0.01)
+        d.check(name, d.packet_words())
+    errors(d, "errors")
+
+
 @scenario(iso=True)
 def packet_of_a_read(d):
     d.start()

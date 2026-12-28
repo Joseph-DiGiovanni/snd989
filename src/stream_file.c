@@ -440,7 +440,6 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
     f->size = size;
     f->rate = rate;
     f->interleaved = true;
-    f->reverb = false;                  /* the original forgets the flags of such a file */
     f->channel_count = count;
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
         b->place = place + 1;

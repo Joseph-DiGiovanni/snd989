@@ -111,7 +111,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_GET_MUSIC_REGISTER: *result = snd_get_music_register(a[0], a[1]); break;
     case CMD_SET_MUSIC_REGISTER: snd_set_music_register(a[0], a[1], a[2]); break;
 
-    case CMD_START_STREAMING: snd_start_streaming(a[0], a[1], a[2], a[3]); break;
+    case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
     case CMD_PLAY_STREAM: *result = play_stream(a); break;
     case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
     case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;

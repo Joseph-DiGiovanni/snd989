@@ -216,7 +216,7 @@ void snd_set_music_register(u32 handle, s32 number, s32 value);
 s32 snd_get_music_register(u32 handle, s32 number);                                                 /* 45 */
 void snd_set_level(s32 level);
 s32 snd_get_level(void);
-void snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);
+s32 snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);
 u32 snd_play_stream(u32 sector_1, u32 sector_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
                     u32 behind, u32 flags);
 void snd_pause_stream(u32 handle);                                                                  /* 50 */

@@ -12,7 +12,7 @@ import zlib
 
 import grains
 import makebank as mb
-from harness import scenario
+from harness import SINCE_282, VERSIONS, scenario
 
 CUED, REVERB, LOOP = 1, 2, 4
 H = 4096
@@ -651,6 +651,11 @@ def interleaved(name, buffers, flags=0, ticks=0):
             d.cmd(0x2F, handle)
         finish(d, handle)
     return run
+
+
+for _name, _buffers in (("vpk", 2), ("vpk short", 2), ("vpk two", 2), ("vpk mono", 1), ("vpk three", 3), ("vpk parts", 2)):
+    # 2.6.8 loses the channels from the third on
+    stream_scenario(name="stream " + _name, versions=SINCE_282 if _name == "vpk three" else VERSIONS)(interleaved(_name, _buffers))
 stream_scenario(name="stream vpk loop")(interleaved("vpk", 2, LOOP, 900))
 stream_scenario(name="stream vpk loop short")(interleaved("vpk short", 2, LOOP, 400))
 

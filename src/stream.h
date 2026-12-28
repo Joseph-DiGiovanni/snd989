@@ -84,7 +84,6 @@ struct stream {
     u8 channel_count;                   /* that it was started with */
     u8 voice_count;
     bool has_begun;
-    bool sounds_in_pause;               /* a VPK that began in one */
     bool stopped_in_pause;              /* and so not to begin aloud */
     u32 file_begun_at;                  /* the tick in which the present file got its voices */
     struct queued_file *queue;
