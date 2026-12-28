@@ -31,11 +31,15 @@ struct block_record {
     s8 channel;
     s16 pan;
     s8 grain_count;
-    u8 unused;
+    s8 limit;                           /* how many may play at once, with BLOCK_LIMITED */
     u16 flags;
     struct grain *grains;
 };
-enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4, BLOCK_STARTED = 0x4000 };
+enum block_record_flags {
+    BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4,
+    BLOCK_LIMITED = 8, BLOCK_QUIETEST_GOES = 0x10, BLOCK_OLDEST_GOES = 0x20,
+    BLOCK_STARTED = 0x4000
+};
 
 struct sound_name {
     char name[16];

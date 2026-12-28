@@ -17,6 +17,7 @@ enum grain_type {
     GRAIN_START_CHILD,
     GRAIN_STOP_CHILD,
     GRAIN_EXTENSION,
+    GRAIN_BRANCH,
     GRAIN_WAIT = 0x14,
     GRAIN_LOOP_START,
     GRAIN_LOOP_END,
@@ -44,7 +45,7 @@ enum grain_type {
     GRAIN_REGISTER_COPY
 };
 
-struct child_grain {
+struct child_grain {        /* also what a sound goes on as */
     s32 volume, pan;
     u32 unused;
     s32 index;              /* negative to look for the name in all banks */
@@ -78,6 +79,8 @@ _Static_assert(sizeof(struct grain) == 40, "as in the file");
 struct block_sound {
     struct sound sound; /* volume and pan are the last results, the bases with the game's and the LFOs' */
     struct block_bank *bank;
+    const struct block_record *first_record;    /* the one it was started from; it can go over to others */
+    u32 start_tick;
     s16 base_volume;                /* the record's, or what the sound that started it wants */
     s16 game_volume;                /* 1024 for all of the base */
     s16 game_pan, game_bend, game_modifier;
@@ -101,6 +104,7 @@ struct block_start {
     s16 modifier, bend;
     s32 base_volume, base_pan;      /* -1 for the record's */
     s8 registers[BLOCK_REGISTERS];  /* first values */
+    bool is_child;
 };
 /* NULL when nothing plays after the first grains */
 struct block_sound *block_start(struct block_bank *bank, s32 index, const struct block_start *start);
@@ -123,6 +127,8 @@ void block_set_register(struct block_sound *b, s32 number, s32 value);
 /* That of a volume or pan below 0 in the bank: the sound's own, then BLOCK_RANDOM, then the global ones. */
 enum { BLOCK_RANDOM = -5 };
 s8 block_argument_register(const struct block_sound *b, s32 argument);
+/* Goes on with the first grain of another record. False if its limit does not let the sound in. */
+bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_record *record);
 static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
 
 /* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */

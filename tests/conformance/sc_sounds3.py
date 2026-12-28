@@ -19,8 +19,127 @@ def start(d, b, index=0, volume=1024, pan=0):
 HOLD = [tone(), wait()]
 
 
+# ---- limits ----
+
+@scenario(versions=FROM_13)
+def a_limit_refuses(d):
+    """Flag 8 alone: as many as the record says; an ended one makes room; limit 0 lets none play; without the flag the number
+    means nothing."""
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED), sound(HOLD, flags=LIMITED), sound(HOLD), sound(HOLD, flags=LIMITED)), [2, 0, 1, -3]))
+    hs = [start(d, b) for _ in range(4)]
+    d.check("two of four", [int(h != 0) for h in hs], [1, 1, 0, 0])
+    d.check("none", start(d, b, 1), 0)
+    d.check("negative", start(d, b, 3), 0)
+    d.check("no limit", [int(start(d, b, 2) != 0) for _ in range(3)], [1, 1, 1])
+    d.cmd(0x15, hs[0])
+    d.ticks(5)
+    d.check("again", int(start(d, b) != 0), 1)
+    d.check("the others", states(d, hs[:2]), [0, 1])
+
+
+@scenario(versions=FROM_13)
+def the_quietest_goes(d):
+    """Flag 0x10: the one with the lowest volume the game gave, if the new one's is higher; of equals the one that became
+    active first."""
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED | QUIETEST)), [3]))
+    hs = [start(d, b, 0, v) for v in (500, 300, 300)]
+    d.check("not a quieter one", start(d, b, 0, 299), 0)
+    d.check("not as quiet", start(d, b, 0, 300), 0)
+    hs.append(start(d, b, 0, 301))
+    d.ticks(5)
+    d.check("the first of 300", states(d, hs), [1, 0, 1, 1])
+    d.cmd(0x1B, hs[0], 100, 0)
+    hs.append(start(d, b, 0, 200))
+    d.ticks(5)
+    d.check("by the present volume", states(d, hs), [0, 0, 1, 1, 1])
+
+
+@scenario(versions=FROM_13)
+def the_oldest_goes(d):
+    """Flag 0x20: the one with the earliest tick, whatever the volumes. With flag 0x10 too, each in the order they became
+    active takes the place of the choice before it if it is quieter or older."""
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED | OLDEST), sound(HOLD, flags=LIMITED | OLDEST | QUIETEST)), [3, 3]))
+    hs = []
+    for v in 900, 100, 500, 1, 1:
+        hs.append(start(d, b, 0, v))
+        d.ticks(5)
+    d.check("the last three", states(d, hs), [0, 0, 1, 1, 1])
+    d.cmd(0x18)
+    d.ticks(2)
+    hs = []
+    for v in 300, 200, 400, 1, 100:
+        hs.append(start(d, b, 1, v))
+        d.ticks(5)
+    d.check("both flags", states(d, hs), [1, 0, 1, 0, 1])
+
+
+@scenario(versions=FROM_13)
+def children_count_too(d):
+    """A child's start has the same limits, by the volume it gets."""
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED), sound([child(0, 60), child(0, 60), wait()]), sound(HOLD, flags=LIMITED | QUIETEST),
+                            sound([child(2, 60), wait()], volume=100)), [1, 0, 1, 0]))
+    first = start(d, b)
+    parent = start(d, b, 1)
+    d.ticks(2)
+    d.check("one", len(d.playing()), 1)
+    d.cmd(0x18)
+    d.ticks(2)
+    first = start(d, b, 2, 500)
+    parent = start(d, b, 3, 600)
+    d.ticks(4)
+    d.check("too quiet", (states(d, [first]), len(d.playing())), ([1], 1))
+    d.cmd(0x15, parent)
+    parent = start(d, b, 3, 700)
+    d.ticks(4)
+    d.check("louder", (states(d, [first]), len(d.playing())), ([0], 1))
+
+
+@scenario(versions=FROM_13)
+def limits_and_branches(d):
+    """A sound that has branched counts for the record it was started from and for the one it plays; a child's start and a
+    branch look only at what each one plays."""
+    d.start()
+    b = d.bank(limited(bank(sound([wait(2), branch_to(1), wait()], flags=LIMITED), sound(HOLD, flags=LIMITED), sound([child(0), wait()]),
+                            sound([wait(1), branch_to(1), wait()])), [1, 1]))
+    first = start(d, b)
+    d.ticks(5)
+    d.check("the first record", start(d, b, 0), 0)
+    d.check("the second record", start(d, b, 1), 0)
+    other = start(d, b, 3)
+    d.ticks(3)
+    d.check("a branch is refused, which ends the sound", states(d, [first, other]), [1, 0])
+    parent = start(d, b, 2)
+    d.ticks()
+    d.cmd(0x13, parent)
+    d.cmd(0x15, first)
+    d.ticks(4)
+    d.cmd(0x14, parent)
+    d.ticks(4)
+    d.check("the child plays", len(d.playing()), 1)
+
+
 def branch_to(index, delay=0):
     return grain(8, delay=delay, data=struct.pack("<iiii", 0, 0, 0, index))
+
+
+@scenario(versions=FROM_13)
+def releases_count_in_3_1_3(d):
+    """One that plays its release part counts, and so does one that dies away."""
+    d.start()
+    b = d.bank(limited(bank(sound([tone(), wait(), release_part(), tone(ONE_SHOT)], flags=LIMITED), sound([tone(adsr2=LONG_RELEASE), wait()], flags=LIMITED)),
+                       [1, 1]))
+    for i, wanted in (0, False), (1, True):
+        h = start(d, b, i)
+        d.ticks(3)
+        d.cmd(0x15, h)
+        d.ticks(2)
+        d.check(f"started {i}", start(d, b, i) != 0, wanted)
+        d.cmd(0x18)
+        d.ticks(2)
 
 
 @scenario(versions=FROM_13)
@@ -152,6 +271,22 @@ def a_paused_sound_is_stopped(d):
     d.check("in the end", states(d, [h]), [0])
 
 
+@scenario(versions=FROM_13)
+def stop_by_channel(d):
+    """0x61 stops the sounds of the channels in a mask, with release."""
+    d.start()
+    b = d.bank(bank(*(sound([tone(volume=10 * n + 10), child(4) if n == 3 else wait(0), wait()], channel=n) for n in range(5))))
+    hs = [start(d, b, i) for i in range(5)]
+    d.ticks(2)
+    d.cmd(0x61, 1 << 1 | 1 << 3)
+    d.ticks(4)
+    d.check("left", states(d, hs), [1, 0, 1, 0, 1])
+    d.check("voices", len(d.playing()), 3)
+    d.cmd(0x61, 0xFFFF)
+    d.ticks(4)
+    d.check("none left", states(d, hs), [0] * 5)
+
+
 @scenario(versions=FROM_13, music=False)
 def handles_of_other_kinds(d):
     """Only 4, streams, and 5, block sounds, are looked at; all others are stale without an error."""
@@ -181,6 +316,16 @@ def a_full_pool(d):
 
 
 @scenario(versions=FROM_13)
+def a_limit_counts_paused_sounds(d):
+    d.start()
+    b = d.bank(limited(bank(sound(HOLD, flags=LIMITED)), [1]))
+    h = start(d, b)
+    d.cmd(0x13, h)
+    d.ticks(3)
+    d.check("refused", start(d, b), 0)
+
+
+@scenario(versions=FROM_13)
 def one_at_a_time_comes_before_the_limit(d):
     """Flag 2 with a limit of 1 that refuses: the old one is gone, so the new one starts."""
     d.start()
@@ -190,6 +335,34 @@ def one_at_a_time_comes_before_the_limit(d):
     d.check("starts", start(d, b) != 0, True)
     d.ticks(4)
     d.check("the old one", states(d, [first]), [0])
+
+
+@scenario(versions=FROM_13)
+def a_limit_makes_room_in_a_full_pool(d):
+    d.start()
+    b = d.bank(limited(bank(sound([wait()], flags=LIMITED | OLDEST), sound([wait()])), [1, 0]))
+    old = start(d, b)
+    d.check("full", [start(d, b, 1) != 0 for _ in range(64)], [True] * 63 + [False])
+    d.check("the new one has the old one's place", start(d, b) & 0xFFFFFF, 3)
+    d.check("the old one", states(d, [old]), [0])
+
+
+@scenario(versions=FROM_13)
+def a_stop_by_fade_ends_the_ramp(d):
+    """-4 with no ticks ends the volume ramp; after 0x15 it goes on in the release part."""
+    mono(d)
+    for stop, moves in ((0x22, -4, 0, 0), False), ((0x15,), True):
+        b, h = begin(d, sound([wait(), release_part(), tone(), wait(30000)]), volume=1000)
+        d.ticks(2)
+        d.cmd(0x22, h, 0, 200, 0)
+        d.ticks(5)
+        d.cmd(stop[0], h, *stop[1:])
+        t = d.sim.tick
+        d.ticks(5)
+        d.check(f"{stop[0]:#x}", len(writes(d, t + 1, "VOLL")) > 0, moves)
+        d.cmd(0x15, h)
+        d.cmd(0x18)
+        d.ticks(2)
 
 
 def counts(d):

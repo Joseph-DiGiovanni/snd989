@@ -56,14 +56,14 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2752 | 1344 | a sound has ended; then grains, see below |
-| commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
-| transfers | 2048 | 480 | 1568 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 664 | 1384 | the header of a file whose voices are taken from others |
-| disc results | 2048 | 624 | 1424 | the same |
+| tick | 4096 | 2704 | 1392 | a sound has ended; then grains, see below |
+| commands | 4096 | 3296 | 800 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 3048 | 1048 | the load of a bank over another; then grains |
+| transfers | 2048 | 432 | 1616 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 616 | 1432 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 576 | 1472 | the same |
 
-With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3072 bytes. The rest is the same.
+With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3024 bytes. The rest is the same.
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be one at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 288

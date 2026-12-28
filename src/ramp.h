@@ -12,6 +12,8 @@ void ramps_reset(void);
 /* Moves what ramps of the sound there are. True if one of them ends the sound. */
 bool ramps_step(struct sound *s);
 void ramps_give_back(struct sound *s);
+/* The volume stays where it is. */
+void ramp_end_volume(struct sound *s);
 
 void ramp_pan(struct sound *s, s32 pan, s32 direction, s32 ticks, s32 mode);
 

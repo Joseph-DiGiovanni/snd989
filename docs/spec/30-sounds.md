@@ -787,3 +787,60 @@ index beyond the pool (0x65) are as before.
 | `0x67` | (number, value) sets one |
 
 **Exports.** 124 and 125 are `0x66` and `0x67`. 44 does nothing and 45 gives 0.
+
+### Limits for a sound
+
+A block sound's record can say how often it may play at once: the s8 at +5 is the limit if flag 8 is set.
+Three flags belong to it:
+
+| Flag | Meaning |
+|---|---|
+| 8 | the limit counts. Alone: a start that would pass it gives 0 |
+| 0x10 | the quietest one that plays gives way, if the new one is louder |
+| 0x20 | the oldest one gives way, always |
+
+At each start of such a record, after the rule for exclusive sounds (flag 2) and before a place is taken from
+the pool:
+
+1. All active block sounds that play this record are counted. For a start by the game, those are counted too
+   that were started from this record and play another by now (grain `0x08`). For a child, and for a sound
+   that goes over to this record by `0x08`, only those that play it at present. Paused and stopping sounds
+   count.
+2. If there are fewer than the limit, the sound starts.
+3. Otherwise one is chosen, in the order in which they became active: the first one, and each later one in its
+   place if flag 0x10 is set and its game volume is lower than that of the present choice, or flag 0x20 is set
+   and it was started in an earlier tick. Game volumes are those on the scale of 1024 as last set, without the
+   record's volume and the oscillators.
+4. The start is refused, with the result 0, if none plays (a limit of 0 or below), or if flag 0x20 is not set
+   and either flag 0x10 is not set or the new sound's game volume is not above that of the choice.
+5. Otherwise the choice is stopped as by `0x15`, released with all sounds behind it, and its release part is played
+   like after any stop, with its tones and children. Then the new sound starts.
+
+A child's game volume is what it gets from its parent (parent's game volume x base volume / 127). A sound that
+comes to its limit by `0x08` ends if it is refused, and does not stop itself if it is the choice.
+
+As a sound that plays its release part still counts, it can be the choice, too, and as the oldest it is. It is
+stopped again then: its release voices are keyed off, and the part runs once more ([60-blocks.md](60-blocks.md),
+"Stopping"). So the new sound starts, and the one that was meant to go after it plays on. A replacement has to do
+the same.
+
+A sound can start a child of a record whose limit chooses the starter itself, or one before it in its chain. Then the
+starter is stopped with it, before the child begins. That is what a child with flag 2 can do, too, and
+[60-blocks.md](60-blocks.md), sections 4 and 13, say what happens and what a replacement does.
+
+If a release part starts a child of its own record, and the limit chooses the sound that is just playing the part, the
+original stops it again, which runs the part again, and so on until it crashes. In a replacement a sound whose release
+part is being run at this moment is not stopped once more, and the child is not started.
+
+If a sound goes over to a record (`0x08`) whose limit chooses one that is *before* it in its own chain, the original
+stops that one with all behind it, so also the one that runs the grain, and goes on with it all the same *(read, not
+run)*: one of the 64 places is lost for good. In a replacement the sound has ended, and runs nothing more.
+
+### What else is new
+
+- **Silence leaves release parts out.** "Stop all", unloading a bank and export 30 with silence do not run them any
+  more; export 30 without silence does.
+- **Ramps are given back** when a sound ends, so that there are always 64 for the sounds that play. In PAL they stay
+  lost until the next start, if the sound ends by itself or is stopped while a ramp runs.
+- **A sound that only waits** for its children ends when there are none, however the last one went
+  ([60-blocks.md](60-blocks.md)).

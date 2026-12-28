@@ -764,9 +764,9 @@ reverb fade are the same, except:
   should. The one before it goes on naming a place that is free. A first sound that only waits then waits until
   it is stopped, silent, and its handle stays valid. Worse, as soon as a new sound has that place, a volume,
   bend, pause or stop of the first one reaches the new sound, which has nothing to do with it. This was run in
-  2.9.8; in 2.9.5 and before no other sound is reached. **A replacement must not copy it**: it takes the sound
-  out of the chain. In this version the first sound may wait on until it is stopped, as with the other fault,
-  but it reaches no other sound.
+  2.9.8 and 2.9.13; in 2.9.5 and before no other sound is reached. **A replacement must not copy it**: it takes
+  the sound out of the chain. In this version the first sound may wait on until it is stopped, as with the other
+  fault, but it reaches no other sound.
 - Rule 2 there counts the voices of both cores.
 - When a sound is taken out of a chain, the driver checks that its neighbors really point to it, and prints a
   line if the one before does not, leaving that one as it is *(read, not run)*.
@@ -805,6 +805,7 @@ for what only this version does. This section gives the differences from PAL.
 | Type | What is new |
 |---|---|
 | `0x05` | volume and pan arguments, and the registers of the child; below |
+| `0x08` | goes on as another sound: s32 index @20, char[16] name @24; below |
 | `0x09` to `0x13` | fail with error 0x5F, all values 0, as in PAL |
 | `0x1C` | amount from 0 up: x 32767 / 127 as before. **Below 0: amount x 256** |
 | `0x1E` to `0x22`, `0x28` | the register may also be a global one: below 0 |
@@ -832,6 +833,50 @@ reversed. **Its pan** is brought into 0 to 359 before anything else, so also bef
 - The pan argument has its own test: -5 draws `rand() mod 360`, -1 to -4 and -6 to -37 are registers. The volume
   draws before the pan. (The child still gets the parent's game pan, so only the draw matters.)
 - The child begins with its parent's four **registers** as they are at that moment, not with 0.
+- A child above the limit of its record is not started ([30-sounds.md](30-sounds.md), "Limits for a sound").
+
+**`0x08`: going on as another sound.** The sound keeps its handle, its place in the order of sounds, its game
+volume, pan, bend and pitch offset, note, registers, oscillators and children, but plays the grains of another
+record:
+
+1. The record is found by its index in the same bank, which is not checked *(read, not run)*; an index below 0
+   means a name, 16 bytes, which is looked for in all banks with names, first to last. If there is none, a
+   line with the name is printed (unless all printing is off) and the sound **ends**.
+2. All voices of the sound are silenced at once, and let go.
+3. The limit of the other record is applied ([30-sounds.md](30-sounds.md)); a refusal ends the sound.
+4. A record without grains ends the sound.
+5. Base volume, base pan and volume channel are the new record's; so are from now on the pan that -1 means,
+   the record's flags, and what "sounds of this record" are stopped or counted. A running choice is dropped.
+   Flag 2 of the new record is not looked at now: nobody is stopped. The sound's volume becomes (game volume x new
+   base volume) >> 10 just as it comes out: it is not limited to 127, and the oscillators have no part in it. Its pan
+   stays what it was. The next tone, change of volume or pan, or step of an oscillator brings both into range. Until
+   then a ramp (`0x22`) starts from this volume, so it falls faster if it is above 127; and `0x1B` with the same volume
+   and pan is a change if it is above 127, else none, and the children keep their volumes. A replacement has to do the
+   same.
+6. Its grain 0 comes next. *Fault:* it is given the delay of grain 0 **of the record left behind**, not its
+   own. Later grains have their own delays. A replacement has to do the same.
+
+Sounds that go over to themselves or to each other without a delay never end. For section 13 this is a jump without a
+delay.
+
+### Ending
+
+- **A sound that only waits ends in its next turn** if it has no voice and no later sound in its chain,
+  whichever way it lost them. It ends as under "End", so its release part is played. So no first sound waits for
+  ever, and the first fault under "Fading away" is gone. In the original this fails for families of more than
+  two, by the defect that "PAL" names, and the first sound keeps its place until it is stopped. **A replacement
+  must not copy that**: there, too, the first sound ends in its next turn. A sound that is stopping is left out:
+  it goes with its last voice.
+- A child that is stopped, or fails, is out of the chain at once, also if its release part has a voice. In PAL the
+  first sound waits all the same, until it is told of the end of that voice. Here it does not: it ends in its next
+  turn while the release voice of the child sounds on. This is so in 2.9.13 alone.
+- **With silence no release part runs**: "stop all", unloading, and export 30 with silence. Step 2 of "Stopping" is
+  passed over; the voices are silenced and the sound is freed.
+- A stop without silence of a sound whose release part plays runs the part again, as before.
+- **A sound that gives way** because of flag 2 or a limit is stopped like any other. Its release part has its tones
+  and children.
+- The other faults of section 5 are those of PAL: voices without a sound, a chain that is cut, and a release part
+  that fails and starts over in each turn. So is what section 13 asks of a replacement.
 
 ### What the discs use
 

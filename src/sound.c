@@ -128,6 +128,7 @@ void sound_enter(struct sound *s)
 }
 
 struct sound *sound_last(void) { return last_sound; }
+struct sound *sound_first(void) { return first_sound; }
 
 /* What came after the one that has left last. A stop needs it, as its sound can get followers until then. */
 static struct sound *left_behind;
@@ -380,6 +381,20 @@ void snd_stop_sound(u32 handle)
     sound_end_change(change);
 }
 
+void sounds_stop_channels(u32 channels)
+{
+    struct sound_walk walk;
+    struct sound *s;
+
+    tick_hold();
+    sound_walk_start(&walk);
+    while ((s = sound_walk_next(&walk)))
+        if (channels >> s->channel & 1)
+            sound_stop(s, false, true);
+    sound_walk_end(&walk);
+    tick_release();
+}
+
 void snd_stop_all(void)
 {
     static const u32 all_voices[CORES] = {0xFFFFFF, 0xFFFFFF};
@@ -397,7 +412,7 @@ void snd_stop_all(void)
     sound_walk_start(&walk);
     /* What fades away after a stop with its family ends with its voices. */
     while ((s = sound_walk_next(&walk)))
-        if (!s->leader && !s->stopped_behind)
+        if (!s->leader && !s->was_behind)
             sound_stop(s, true, true);
     sound_walk_end(&walk);
     voices_lock();

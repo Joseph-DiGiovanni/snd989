@@ -20,10 +20,10 @@ struct sound {
     struct sound *follower, *leader;    /* its neighbors in the row of its family */
     struct ramp *ramps;
     u32 handle;
-    u32 stopped_behind;                 /* the handle of the one before it, when it has left and fades away */
     const void *record;                 /* of the bank */
     u8 type, channel;
     bool paused, stopping;
+    bool was_behind;                    /* another one of its family, and fades away without it */
     bool ends_pass;                     /* no sound has its turn after it in this tick */
     volatile bool place_kept;           /* it has ended, but its place is still in use */
     s16 volume;                         /* 0 to 127 */
@@ -69,6 +69,8 @@ void sound_new_handle(struct sound *s);
 void sound_enter(struct sound *s);
 /* The one that has begun to play last, or NULL */
 struct sound *sound_last(void);
+/* The one that has begun to play first, or NULL */
+struct sound *sound_first(void);
 /* Takes it out of all lists. Its handle is stale then. */
 void sound_end(struct sound *s);
 /* Without followers, only this one of its family. */
@@ -80,6 +82,9 @@ void sound_leave_family(struct sound *s);
 void sound_pause_voices(struct sound *s);
 void sound_resume_voices(struct sound *s);
 void sound_voice_lost(struct sound *owner, struct voice *v);
+
+/* Stops the sounds of the volume channels in a mask, with those behind them in their families. */
+void sounds_stop_channels(u32 channels);
 
 /* Stops the sounds that play from a record. */
 void sounds_stop_of_record(const void *record, bool silence);

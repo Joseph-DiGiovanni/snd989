@@ -32,7 +32,8 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
                                 .modifier = b->game_modifier,
                                 .bend = b->game_bend,
                                 .base_volume = -1,
-                                .base_pan = -1};
+                                .base_pan = -1,
+                                .is_child = true};
     struct block_bank *bank = b->bank;
     s32 index = g->index;
     struct block_sound *child;
@@ -70,6 +71,20 @@ static void stop_children(struct block_sound *b, const struct child_grain *g)
         if (s->record == &bank->sounds[index])
             sound_stop(s, false, false);
     }
+}
+
+/* The sound goes on as another one. */
+static s32 branch(struct block_sound *b, const struct child_grain *g)
+{
+    struct block_bank *bank = b->bank;
+    s32 index = g->index;
+
+    if (index < 0) {
+        bank = NULL;
+        if (!bank_find_name(&bank, g->name, &index))
+            return GRAIN_FAILED;
+    }
+    return index < bank->sound_count && block_branch(b, bank, &bank->sounds[index]) ? 0 : GRAIN_FAILED;
 }
 
 /* Plays one of `choices` runs of `size` grains that follow, and passes over the others. */
@@ -199,6 +214,8 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
         return 0;
     case GRAIN_EXTENSION:
         return call_extension(b, &g->extension);
+    case GRAIN_BRANCH:
+        return branch(b, &g->child);
     case GRAIN_LOOP_END:
         place = find_grain(b, GRAIN_LOOP_START, -1);
         if (place < 0)
@@ -255,8 +272,8 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_WAIT_FOR_VOICES:
         if (!block_has_voices(b))
             return 0;
-        /* A release part has no time to wait in. */
-        if (b->sound.stopping)
+        /* A release part has no time to wait in. In a choice it goes on when the grains of that are counted. */
+        if (b->sound.stopping && !b->choice_grains)
             return GRAIN_FAILED;
         b->position--;
         return 1;

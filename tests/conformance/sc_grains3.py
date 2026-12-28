@@ -2,6 +2,7 @@
 """Block sounds from 2.9.13 on: levels, global registers, new grains, loops, children, release parts
 (60-blocks.md, "2.9.13"). What the page gives by a rule is compared with that rule."""
 import math
+import struct
 
 import makebank
 from grains import *  # noqa: F403
@@ -27,6 +28,12 @@ def level(game, base, tone, lfo=0, version="2.9.13"):
     LFO volume, 0 or less. The volumes are multiplied first and the product is squared."""
     out = 258 * tone * max(0, min(127, (game * base >> 10) + lfo)) // 127
     return min(out, 0x7FFE) ** 2 // 0x7FFE >> 1
+
+
+# ---- helpers ----
+
+def branch(index, delay=0, name=""):
+    return grain(8, delay=delay, data=struct.pack("<iiii", 0, 0, 0, index) + name.encode())
 
 
 def copy_register(source, target, delay=0):
@@ -117,6 +124,20 @@ def an_oscillator_takes_a_part_of_the_volume(d):
         d.check(f"{game} {base} {depth}: bottom", levels(d)[0][1], level(game, base, 110, reach * -65534 >> 16, d.version))
         d.cmd(0x18)
         d.ticks(2)
+
+
+@scenario(versions=FROM_13)
+def register_values_as_volume_and_pan(d):
+    """A volume below 0 from a register is 0; a pan below 0 goes round the circle, also for the narrow pan."""
+    d.start()
+    for flags in 0, 4:
+        b, h = begin(d, sound([set_register(0, -100), set_register(1, -45), set_register(2, 127), set_register(-1, -91), tone(volume=-1), tone(pan=-2), tone(pan=-3),
+                               tone(pan=-6), tone(pan=700), wait()], flags=flags), volume=600)
+        d.ticks(2)
+        d.check("silent", levels(d)[0], (0, 0))
+        d.cmd(0x1B, h, 1024, -2)
+        d.ticks(2)
+        d.cmd(0x18)
 
 
 # ---- noise and the other tone flags ----
@@ -256,6 +277,77 @@ def volumes_of_children_from_registers_below_zero(d):
     d.check("levels", [x for _, x in levels(d)], [level(1024, 70, 127), level(1024, 127, 127)])
 
 
+# ---- grain 8: another sound of the bank from here on ----
+
+@scenario(versions=FROM_13)
+def branches(d):
+    """The voices are silenced and the grains go on with the other sound's; what the game has set, registers, oscillators and
+    the handle stay; the volume and the channel are the other record's."""
+    mono(d)
+    b, h = begin(d, sound([set_register(1, 80), tone(), branch(1, delay=3), tone(volume=1), wait()], volume=127),
+                 sound([tone(volume=-2), wait()], volume=60, channel=2), volume=700)
+    d.ticks(2)
+    t = d.sim.tick
+    d.ticks(4)
+    d.check("levels", levels(d), [(0, level(700, 60, 80))])
+    d.check("silenced", [v for _, _, v in writes(d, t, "VOLL")][0], 0)
+    d.check("key offs", [v for _, core, v in writes(d, t, "KOFF") if v], [1])
+    alive(d, "alive", h, True)
+    d.check("register", d.cmd(0x5D, h, 1), 80)
+    d.cmd(0x16, 1)
+    d.ticks()
+    d.check("not in channel 0", d.sim.voice(0).pitch != 0, True)
+    d.cmd(0x16, 4)
+    d.check("in channel 2", d.sim.voice(0).pitch, 0)
+
+
+@scenario(versions=FROM_13)
+def a_branch_waits_as_the_old_sound_did(d):
+    """The first grain after it has the delay of the first grain of the sound that branched, not its own."""
+    d.start()
+    for first, own in (4, 9), (0, 9), (6, 0):
+        t = d.sim.tick
+        b, h = begin(d, sound([wait(first), branch(1), wait()]), sound([tone(delay=own), tone(volume=50, delay=2), wait()]))
+        d.ticks(16)
+        d.check(f"{first} {own}", [x for x, _ in key_ons(d, t)], sorted({max(1, 2 * first), max(1, 2 * first + 2)}))
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario(versions=FROM_13)
+def branches_by_name(d):
+    """An index below 0 stands for a name in any bank; one that is not found, or a sound without grains, ends the sound."""
+    mono(d)
+    d.bank(bank(sound([]), sound([tone(), wait()], volume=77), names=[("FAR", 1)]))
+    b = d.bank(bank(sound([tone(), branch(-1, delay=2, name="FAR"), wait()]), sound([tone(), branch(-1, delay=2, name="NONE"), wait()]),
+                    sound([tone(), branch(3, delay=2), wait()]), sound([])))
+    for i in range(3):
+        h = play(d, b, i)
+        d.ticks(5)
+        alive(d, f"alive {i}", h, i == 0)
+        if i == 0:
+            d.check("level", levels(d), [(0, level(1024, 77, 127))])
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario(versions=FROM_13)
+def a_branch_keeps_children_and_oscillators(d):
+    """Children go on; a choice that was running does not; the pitch and the pan stay what the game set."""
+    mono(d)
+    b, h = begin(d, sound([lfo(0, 3, 2, 100, 2**27 // 20), child(2), tone(), random_play(1, 3), branch(1, delay=2), wait(), wait(), wait()]),
+                 sound([tone(), tone(volume=20), tone(volume=30), tone(volume=40), wait()], volume=90),
+                 sound([tone(), wait()], volume=33), pitch=100, volume=800)
+    d.ticks(8)
+    game = 800 * 127 // 127
+    d.check("levels", sorted(x for _, x in levels(d)), sorted([level(game, 127, 127)] + [level(800, 90, v) for v in (127, 20, 30, 40)]))
+    d.ticks(40)
+    d.cmd(0x1B, h, 400, -2)
+    d.cmd(0x15, h)
+    d.ticks(2)
+    d.check("all gone", d.playing(), [])
+
+
 @scenario(versions=FROM_13)
 def children_of_a_sound_that_ends(d):
     """When its last voice ends, its own parent takes them over."""
@@ -271,6 +363,17 @@ def children_of_a_sound_that_ends(d):
 
 
 @scenario(versions=FROM_13)
+def a_parent_ends_with_its_last_child(d):
+    """However the child ends: by itself without a voice, by 0x18, by its last voice."""
+    d.start()
+    for tail in [wait(4)], [wait(4), end()], [tone(SHORT)], [tone(SHORT), wait(30)]:
+        b, h = begin(d, sound([child(1)]), sound([wait(1), *tail]))
+        alive(d, "waits", h, True)
+        d.ticks(60)
+        alive(d, "over", h, False)
+
+
+@scenario(versions=FROM_13)
 def stopping_children(d):
     """0x06 stops the sound's own children of that record with all that is below them, not the children's children of it."""
     d.start()
@@ -280,6 +383,41 @@ def stopping_children(d):
     d.check("before", len(d.playing()), 5)
     d.ticks(3)
     d.check("after", len(d.playing()), 3)
+
+
+# ---- release parts ----
+
+RELEASE = [tone(volume=90), wait(), release_part(), tone(SHORT, volume=60)]
+
+
+@scenario(versions=FROM_13)
+def silence_leaves_the_release_part_out(d):
+    """"Stop all" and an unload; a stop runs it, and a second stop cuts it, but runs it again in 2.9.13."""
+    d.start()
+    b = d.bank(bank(sound(RELEASE)))
+    for how in "stop all", "unload", "stop", "stop twice", "export 30, silence", "export 30":
+        t = d.sim.tick
+        h = play(d, b, 0)
+        d.ticks(3)
+        if how == "stop all":
+            d.cmd(0x18)
+        elif how == "unload":
+            d.cmd(6, b)
+            b = d.bank(bank(sound(RELEASE)))
+        elif how == "stop":
+            d.cmd(0x15, h)
+        elif how == "stop twice":
+            d.cmd(0x15, h)
+            d.ticks(2)
+            d.cmd(0x15, h)
+        else:
+            d.sim.call("snd989", 30, b, int(how != "export 30"))
+        again = how == "stop twice"
+        alive(d, how, h, again or how in ("stop", "export 30"))
+        d.ticks(3)
+        d.check(how + ": key ons", len(key_ons(d, t)), 3 if again else 2 if how in ("stop", "stop twice", "export 30") else 1)
+        d.ticks(60)
+        alive(d, how + ": later", h, False)
 
 
 @scenario(versions=FROM_13)
@@ -346,6 +484,71 @@ def release_parts_without_a_tone(d):
 
 
 @scenario(versions=FROM_13)
+def a_branch_takes_the_place_of_another(d):
+    """The limit of the other record holds for a branch; the one that gives way is stopped like for a start."""
+    d.start()
+    b = d.bank(limited(bank(sound([tone(volume=99), branch(1, delay=4), wait()]), sound([tone(), wait()], flags=0x28)), [0, 1]))
+    old = play(d, b, 1)
+    d.ticks(2)
+    new = play(d, b, 0)
+    d.ticks(9)
+    d.check("handles", [d.cmd(0x19, x) == x for x in (old, new)], [False, True])
+    d.check("voices", len(d.playing()), 1)
+
+
+# ---- more of 0x08, of ends and of what belongs to a sound ----
+
+@scenario(versions=FROM_13)
+def a_branch_does_not_look_at_flag_2(d):
+    """Going over to a record that plays one at a time stops nobody; the next start of it stops both."""
+    d.start()
+    b = d.bank(bank(sound([branch(1, delay=3), wait()]), sound([tone(), wait()], flags=2)))
+    old, new = play(d, b, 1), play(d, b, 0)
+    d.ticks(8)
+    d.check("both", [d.cmd(0x19, x) == x for x in (old, new)], [True, True])
+    d.check("voices", len(d.playing()), 2)
+    play(d, b, 1)
+    d.ticks(8)
+    d.check("after a start", [d.cmd(0x19, x) == x for x in (old, new)], [False, False])
+
+
+@scenario(versions=FROM_13)
+def a_branch_to_the_same_record(d):
+    """With a limit of 1 and "the oldest": the sound is itself the choice, and is not stopped."""
+    d.start()
+    t = d.sim.tick
+    b = d.bank(limited(bank(sound([tone(), branch(0, delay=4), wait()], flags=0x28)), [1]))
+    h = play(d, b, 0)
+    d.ticks(14)
+    alive(d, "alive", h, True)
+    d.check("key ons", [x for x, _ in key_ons(d, t)], [1, 4, 8, 12])
+
+
+@scenario(versions=FROM_13)
+def the_record_after_a_branch(d):
+    """A pan of -1 means the new record's; its flag 4 counts."""
+    d.start()
+    b, h = begin(d, sound([branch(1, delay=1), wait()], pan=10), sound([tone(pan=90), wait()], pan=70, flags=4), pan=20)
+    d.ticks(4)
+    d.cmd(0x1B, h, 100, -1)
+    b2, h2 = begin(d, sound([tone(pan=90), wait()], pan=70, flags=4), pan=70, volume=100)
+    d.ticks()
+    x, y = d.sim.voices()
+    d.check("as one of the new record", (x.volume_left, x.volume_right), (y.volume_left, y.volume_right))
+
+
+@scenario(versions=FROM_13)
+def a_parent_that_ends_in_its_turn_plays_its_release_part(d):
+    """The child ends by 0x18 and has no voice; so the parent finds itself alone in its next turn."""
+    d.start()
+    b, h = begin(d, sound([child(1), release_part(), set_register(-1, 7)]), sound([wait(3), end()]))
+    d.ticks(2)
+    d.check("before", globals_of(d, 1), [0])
+    d.ticks(6)
+    d.check("after", (d.cmd(0x19, h), globals_of(d, 1)), (0, [7]))
+
+
+@scenario(versions=FROM_13)
 def running_out_after_a_key_off(d):
     """0x29 as the last grain: the sound ends when the release is over."""
     d.start()
@@ -364,6 +567,22 @@ def an_oscillator_below_the_scale(d):
     d.ticks(260)
     out = [when for when, _, _ in writes(d, 2, "VOLL")]
     d.check("nothing for most of a period", max(b - a for a, b in zip(out, out[1:])) > 120, True)
+
+
+@scenario(versions=FROM_13)
+def stopping_the_child_a_parent_waits_for(d):
+    """Both only wait, the child for its voice: the parent goes with it at the end of the
+    child's release. With grains left in the child, the parent's next turn ends it."""
+    d.start()
+    for grains, at_once in ([tone(adsr2=0x1FCC)], True), ([tone(adsr2=0x1FCC), wait()], False):
+        b, h = begin(d, sound([child(1)]), sound(grains))
+        d.ticks(3)
+        d.cmd(0x15, h + 0x10000)
+        alive(d, "at once", h, not at_once)
+        d.ticks(2)
+        alive(d, "soon", h, False)
+        d.ticks(400)
+        alive(d, "later", h, False)
 
 
 @scenario(versions=FROM_13)
@@ -389,6 +608,17 @@ def oscillators_in_a_release(d):
     t = d.sim.tick
     d.ticks(40)
     d.check("volume moves", len(writes(d, t + 1, "VOLL")) > 4, False)
+
+
+@scenario(versions=FROM_13)
+def waiting_in_a_choice_of_a_release_part(d):
+    """0x26 counts for the choice each time it runs. Its end moves the position on by the skip, from where 0x26 has put it."""
+    d.start()
+    runs = [wait_for_voices(), set_register(-1, 1), set_register(-2, 2), set_register(-3, 3)]
+    b, h = begin(d, sound([wait(), release_part(), tone(SHORT), play_in_turn(2, 2), *runs, set_register(-4, 4)]))
+    d.ticks(2)
+    d.cmd(0x15, h)
+    d.check("ran", globals_of(d, 1, 2, 3, 4), [0, 2, 3, 4])
 
 
 def trunc(a, b):

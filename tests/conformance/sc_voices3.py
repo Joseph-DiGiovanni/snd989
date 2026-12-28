@@ -67,6 +67,31 @@ def split(d):
 
 
 @scenario(versions=FROM_13)
+def priority_of_a_byte(d):
+    """With a game volume below 0 the priority that falls with it goes round below -128, and one below 0 neither steals nor
+    is stolen."""
+    d.start()
+    bank = d.bank(effect_bank(plain(priority=125, flags=6), plain(priority=50)))
+    d.cmd(0x4E, 0, 0, 0)
+    for volume, priority in (1024, 125), (500, 65), (-1024, 122), (-1100, 112), (-1267, 90), (-10, None), (-300, None):
+        sound = play(d, bank, 0, volume)
+        expect(d, f"{volume}: started", sound != 0, True)
+        got = next((p for p in range(126) if d.sim.call("snd989", 72, 0, p) == 0), None)
+        expect(d, f"{volume}: stolen by", got, priority)
+        d.cmd(0x45, 0) if got is not None else None
+        d.cmd(0x18)
+        d.ticks(2)
+        play(d, bank, 1)
+        expect(d, f"{volume}: steals", play(d, bank, 0, volume) != 0, priority is not None)
+        d.cmd(0x18)
+        d.ticks(2)
+    d.cmd(0x4E, 0, 0, 1)                    # one below 0 is not the lowest
+    play(d, bank, 0, -10)
+    other = play(d, bank, 1)
+    expect(d, "of two", (d.sim.call("snd989", 72, 0, 60), d.cmd(0x19, other)), (1, 0))
+
+
+@scenario(versions=FROM_13)
 def lock_of_another_thread(d):
     """Export 71 fails while another thread has the lock. Anyone can release it."""
     d.start()

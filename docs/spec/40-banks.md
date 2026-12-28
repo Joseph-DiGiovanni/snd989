@@ -601,5 +601,15 @@ the sequence file's header) are in PAL too.
 Differences from PAL. The scenarios are those of `sc_banks.py` that name the version,
 `banks3.waits_for_a_channel` and `banks3.tones_do_not_play`, and two in `sc_sounds13.py`.
 
+**Block banks** have the format of section 3, whatever the number at +4 is. What is new:
+
+- The s8 at +5 of a sound record, which was not read, is the most sounds of this record that may play at once. It
+  counts if flag 8 is set, and the flags 0x10 and 0x20 say what gives way ([30-sounds.md](30-sounds.md), "Limits
+  for a sound").
+- Grain 0x08 has an index at +0x14 and, if that is below 0, a name at +0x18, like 0x05 and 0x06; 0x2C has two s16
+  at +8 ([60-blocks.md](60-blocks.md)).
+
 **Music banks and sequences** load by all commands, are linked by command 0x08 and unload as in PAL, with the group
 blocks that PAL takes. None of their records can be started ([50-midi.md](50-midi.md)).
+
+**Unloading** a bank does not run release parts any more ([30-sounds.md](30-sounds.md)).

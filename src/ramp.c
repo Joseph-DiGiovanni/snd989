@@ -57,6 +57,8 @@ void ramps_give_back(struct sound *s)
         give_back(&s->ramps);
 }
 
+void ramp_end_volume(struct sound *s) { give_back(find_ramp(s, RAMP_VOLUME)); }
+
 static s32 present_value(const struct sound *s, enum ramp_kind kind)
 {
     const struct sound_class *c = class_of(s);
@@ -229,6 +231,7 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
     struct ramp *r;
 
     if (ends_sound && ticks == 0) {
+        ramp_end_volume(s);             /* it may play on with its release part */
         sound_stop(s, false, true);
         return;
     }
