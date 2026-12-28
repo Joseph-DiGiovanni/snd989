@@ -5,6 +5,7 @@ import math
 import struct
 
 import makebank
+import sc_streams
 from grains import *  # noqa: F403
 from harness import scenario as any_scenario
 FROM_13 = ("2.9.13",)
@@ -1027,3 +1028,25 @@ def what_oscillators_do_after_a_shutdown(d):
         t = d.sim.tick
         d.ticks(20)
         d.check("the next one is not changed", len(writes(d, t + 1, register)), 0)
+
+
+@scenario(versions=("3.0.1",), iso=sc_streams.disc)         # in 3.0.0 a stream holds the shutdown up for 10 s
+def a_short_release_in_a_shutdown(d):
+    """A stream makes the shutdown take some ticks more, in which the release ends."""
+    sc_streams.setup(d, 1)
+    for release in 0x1FC5, 0x1FD8:
+        sc_streams.play(d, "middle")
+        d.ticks(60)
+        b = d.bank(bank(sound([lfo(0, 3, 1, 300, 4000000), tone(adsr2=release), wait()]), sound([tone(), wait()])))
+        play(d, b, 0)
+        d.ticks(6)
+        d.cmd(1)
+        sc_streams.setup(d, 1)
+        b = d.bank(bank(sound([tone(), wait()])))
+        before_export_87(d, b)
+        d.sim.call("snd989", 87, b, 0, 0)
+        t = d.sim.tick
+        d.ticks(20)
+        d.check(f"release {release:#x}: one is left", len(writes(d, t + 1, "PITCH")) > 4, False)
+        d.cmd(0x18)
+        d.ticks(2)

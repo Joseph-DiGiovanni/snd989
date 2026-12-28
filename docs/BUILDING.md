@@ -59,7 +59,7 @@ can not really happen. In bytes:
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
 | tick | 4096 | 3080 | 1016 | a script of music stops a sound; then grains, see below |
-| commands | 4096 | 3360 | 736 | five batches in each other, the last with the load of a bank over another; then grains |
+| commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 
 With `STREAMS=1` the thread for commands takes 3360 bytes, and there are four more threads:

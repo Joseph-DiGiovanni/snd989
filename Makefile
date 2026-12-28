@@ -2,7 +2,7 @@
 #
 # make                  the driver: build/989snd.irx
 # make MUSIC=0          the driver without music: build/nomusic/989snd.irx
-# make STREAMS=0        the driver without streams, for games that leave them out: build/nostreams/989snd.irx
+# make STREAMS=1        the driver with streams: build/streams/989snd.irx
 # make size             what it takes of the IOP's memory
 # make stack            what its threads need of their stacks at most
 # See docs/BUILDING.md.
@@ -14,8 +14,8 @@ PYTHON  := python3
 
 # 0 for a driver that does not play sequences, and for one without streams and reads for the game
 MUSIC   ?= 1
-STREAMS ?= 1
-BUILD   := build$(if $(filter 0,$(MUSIC)),/nomusic)$(if $(filter 0,$(STREAMS)),/nostreams)
+STREAMS ?= 0
+BUILD   := build$(if $(filter 0,$(MUSIC)),/nomusic)$(if $(filter 1,$(STREAMS)),/streams)
 
 # iopfixup makes an IRX of a linked object; it is part of https://github.com/Joseph-DiGiovanni/iop-tools
 IOP_TOOLS ?= ../openps2sdk/iop-tools
@@ -74,7 +74,7 @@ stack: $(BUILD)/989snd.irx
 	$(PYTHON) src/stack.py $(BUILD)
 
 clean:
-	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/nomusic build/nostreams
+	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/nomusic build/streams
 
 .DELETE_ON_ERROR:
 .PHONY: all size stack clean

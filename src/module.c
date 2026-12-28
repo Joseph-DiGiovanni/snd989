@@ -34,7 +34,7 @@ extern struct export_table exports;
 struct module_options module_options = {
     .tick_priority = 9, .command_priority = 58, .stream_priority = 60, .serve_commands = 1};
 
-#define VERSION "3.0.0"
+#define VERSION "3.0.1, pre-release 1"
 
 static bool started;
 

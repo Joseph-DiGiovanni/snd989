@@ -18,6 +18,48 @@ def quiet(d, start):
 
 
 @scenario(streams=False)
+def stream_commands(d):
+    """All have the answer 0, those without a result leave the packet and the reply alone, and only 0x2B reports an error."""
+    d.start()
+    errors(d)
+    d.ticks(2)
+    start = len(d.sim.trace())
+    d.check("set up", d.cmd(0x2A, 2, 0x2000, 1, 1), 0)
+    d.check("start", d.cmd(0x2C, 100, 0, 1024 << 16, 0, 2, 0, 0, 0), 0)
+    for command in (0x30, 0x31, 0x32, 0x33, 0x4F, 0x19):
+        d.check(f"{command:#x}", [d.cmd(command, handle) for handle in (0, 0x84000001)], [0, 0])
+    d.check("drive", [d.cmd(0x36, 0), d.cmd(0x36, 1), d.cmd(0x37)], [0, 0, 0])
+    d.check("no error", causes(d), [])
+    d.check("0x2B", (d.cmd(0x2B), causes(d)), (0, [(0x6C, 0)]))
+    d.sim.write(d.packet, [1, 2, 3, 4, 77], d.sim.ee)
+    for command, words in ((0x2D, (5,)), (0x2E, (5,)), (0x2F, (5,)), (0x34, ()), (0x35, ()), (0x38, (100, 2, 0x400000)), (0x62, (0, 0)),
+                           (0x63, (5, 0, 0, 0)), *[]):
+        d.cmd(command, *words)
+    d.ticks(20)
+    d.check("packet", d.packet_words()[:5], [1, 2, 3, 4, 77])
+    d.check("quiet", quiet(d, start), [])
+    d.check("in one call", d.batch((0x19, 0), (0x2A, 1, 0x2000, 1, 0), (0x34,), (0x38, 100, 2, 0x400000), (0x36, 1)))
+
+
+@scenario(streams=False)
+def stream_exports(d):
+    """They return 0, and the reads of the drive are not there."""
+    d.start()
+    errors(d)
+    at = d.sim.alloc(0x1000)
+    d.sim.write(at, b"\x5a" * 0x1000)
+    start = len(d.sim.trace())
+    for ordinal, words in ((48, (2, 0x2000, 1, 1)), (49, (100, 0, 0, 0, 1024, 0, 2, 0, 0, 0)), (53, (5,)), (58, (5,)), (59, (5,)), (60, (5,)),
+                           (61, (0,)), (61, (1,)), (62, (100, 1, at)), (63, (100, 1, 0x400000)), (64, (1,)), (64, (0,)), (65, ()), (66, ()),
+                           (99, (5,)), (120, (0,)), *[]):
+        d.check(f"{ordinal}", call(d, ordinal, *words), 0)
+    for ordinal in (50, 51, 52, 54, 55, 56, 57, 121, 122):
+        call(d, ordinal, 5, 0, 0)
+    d.ticks(5)
+    d.check("nothing done", [quiet(d, start), causes(d), bytes(d.sim.ram[at:at + 0x1000]) == b"\x5a" * 0x1000], [[], [], True])
+
+
+@scenario(streams=False)
 def transfer_channels(d):
     d.start()
     d.check("88", [call(d, 88) for _ in range(3)], [0, 1, -1])
