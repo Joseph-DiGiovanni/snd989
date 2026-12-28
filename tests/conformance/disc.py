@@ -8,6 +8,8 @@
 The disc is searched for sound banks and for streams, which begin at the start of a sector (docs/spec,
 40-banks.md and 70-streams.md). Copies of the same file are played once.
 
+Games also keep banks in packed files. --banks plays such banks from a folder that has them unpacked, each a file.
+
 - Every sound of a block bank is started three times, because grains choose at random: as the bank has it, then
   quieter, to one side and lower; each time until it ends, for at most --seconds, and is then stopped. Sounds that
   depend on their registers are started again with values that let them be heard, from 2.9.5 on.
@@ -31,6 +33,7 @@ import collections
 import concurrent.futures
 import hashlib
 import mmap
+import os
 import struct
 import sys
 import time
@@ -71,6 +74,20 @@ def find(path):
     return sorted(items, key=lambda i: i.sector), copies
 
 
+def banks_of(folder):
+    """The banks in a folder's files. A path stands in the place of the sector."""
+    items = []
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        with open(path, "rb") as f:
+            data = f.read()
+        item = bank_at(data, 0, *struct.unpack_from("<I", data, 8))
+        if not item:
+            sys.exit(f"{path} is no bank")
+        items.append(item._replace(sector=path))
+    return items
+
+
 def bank_at(disc, start, tag_at):
     kind, parts = struct.unpack_from("<II", disc, start)
     if kind not in (1, 3) or parts not in (2, 3) or tag_at - start != 8 + 8 * parts:
@@ -94,9 +111,10 @@ def stream_at(disc, start, tag):
 
 
 def content(path, item):
-    """The bytes of a bank."""
-    with open(path, "rb") as f:
-        f.seek(item.sector * SECTOR)
+    """The bytes of a bank, from the image or from a file of its own."""
+    packed = not isinstance(item.sector, int)
+    with open(item.sector if packed else path, "rb") as f:
+        f.seek(0 if packed else item.sector * SECTOR)
         return f.read(item.size)
 
 
@@ -156,6 +174,14 @@ def setup(d):
     d.leave(0xF0000)
 
 
+def load(d, item):
+    if isinstance(item.sector, int):
+        bank = d.load(3, item.sector, 0)
+        d.cmd(8)
+        return bank
+    return d.bank(content(None, item))
+
+
 def until_end(d, handle, limit, step=8):
     for _ in range(0, limit, step):
         if d.cmd(0x19, handle) != handle:
@@ -166,8 +192,7 @@ def until_end(d, handle, limit, step=8):
 
 def play_bank(d, item, seconds, times, left_out, registers):
     setup(d)
-    bank = d.load(3, item.sector, 0)
-    d.cmd(8)
+    bank = load(d, item)
     d.check("loaded", bank != 0)
     ways = ((0x400, -1, 0, 0), (0x180, 90, 0, 0), (0x400, 200, -1524, -0x4000))
     for index in range(item.count):
@@ -204,8 +229,7 @@ WIDE, NARROW = (0, 1, 2, 3, 5, 10, 64, 127), (0, 1, 2, 3, 2, 1, 0, 1)      # val
 
 def play_music(d, item, seconds, values, times):
     setup(d)
-    bank = d.load(3, item.sector, 0)
-    d.cmd(8)
+    bank = load(d, item)
     d.check("loaded", bank != 0)
     ticks = round(240 * seconds)
     for index in range(item.count):
@@ -287,6 +311,10 @@ def key_ons(run, times):
     return {number: counts.get(i, 0) if i in loud else 0 for i, (number, _) in enumerate(times)}
 
 
+def place_of(item):
+    return item.sector if isinstance(item.sector, int) else os.path.basename(item.sector)
+
+
 def job(name, items, a):
     begin, values, note, left_out, times = time.time(), WIDE, "", (), []
     if items[0].kind == "stream":
@@ -326,14 +354,18 @@ def main():
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
     p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.5")
-    p.add_argument("--iso", required=True, help="the game's disc")
+    p.add_argument("--iso", help="the game's disc")
+    p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")
     p.add_argument("--seconds", type=float, default=8, help="the longest time a sound of a block bank plays")
     p.add_argument("--music", type=float, default=120, help="the time a piece of music plays, about")
     p.add_argument("--list", action="store_true", help="only list what is on the disc")
     p.add_argument("-j", type=int, default=1, metavar="N", help="how many to run at the same time")
     a = p.parse_args()
-    items, copies = find(a.iso)
+    items, copies = find(a.iso) if a.iso else ([], collections.Counter())
+    packed = banks_of(a.banks) if a.banks else []
+    items += packed
+    copies.update(i.kind for i in packed)
     for kind in ("bank", "music", "stream"):
         own = [i for i in items if i.kind == kind]
         what = {"bank": "sounds", "music": "pieces"}.get(kind)
@@ -342,9 +374,9 @@ def main():
         print(f"{kind}: {len(own)} different ones of {copies[kind]}{more}")
     if a.list:
         for i in items:
-            print(f"  {i.kind:6} at sector {i.sector}, {i.size} bytes, {i.count}")
+            print(f"  {i.kind:6} at {place_of(i)}, {i.size} bytes, {i.count}")
         return 0
-    todo = [(f"{i.kind} {i.sector}", [i]) for i in items if i.kind != "stream" and a.only in (None, i.kind)]
+    todo = [(f"{i.kind} {place_of(i)}", [i]) for i in items if i.kind != "stream" and a.only in (None, i.kind)]
     if a.only in (None, "stream"):
         streams = sorted((i for i in items if i.kind == "stream"), key=lambda i: -i.size)
         groups = [streams[n::max(1, min(200, len(streams)))] for n in range(max(1, min(200, len(streams))))]
