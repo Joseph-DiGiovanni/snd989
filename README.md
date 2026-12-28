@@ -1,7 +1,7 @@
 # snd989
 
-A sound driver for the PlayStation 2's I/O processor that takes the place of `989SND.IRX`, the driver in *Jak
-and Daxter: The Precursor Legacy*. A game loads it instead of the original and notices no difference: it has
+A sound driver for the PlayStation 2's I/O processor that takes the place of `989SND.IRX`, the driver in *Sly
+Cooper and the Thievius Raccoonus*. A game loads it instead of the original and notices no difference: it has
 the same remote calls, the same exported library and the same file formats. It plays sound banks, sequenced
 music, sound effects, streams from the disc and the ring of samples that movies use.
 
@@ -13,26 +13,21 @@ has the rules, and [docs/spec/](docs/spec/README.md) the description.
 
 | Takes the place of | Commands | Exports | Memory when loaded | Original |
 |---|---|---|---|---|
-| version 2.6.8 | 83 | 105 | 121,888 bytes | 143,232 bytes |
+| version 2.8.2 | 84 | 105 | 125,776 bytes | 145,952 bytes |
 
 It was compared with the original in a simulator: what it writes to the sound chip in each tick, what it
 reads from the disc and when, and what it answers.
 
-- All 631 scenarios of the conformance tests agree. They reach 96.8 % of the code.
-- All sounds and music of the disc and its 4,511 streams agree, on both editions: 756 and 821 minutes.
-- Of 3,000 plans of some 400 random commands each, 2,974 agree, and 14 more only at another speed of the
-  processor: that depends on chance in time. In ten of the other twelve a tone sound finds so few free voices
-  that it takes all of its own: the original then forgets what it plays, and can hang. In one a file of
-  several channels finds no voice for its second, and in one a stream ends while its next file is being read.
-  The specification names all three as faults that a new driver should not have.
+- All 670 scenarios of the conformance tests agree. They reach 97 % of the code.
+- All sounds, music and streams of the disc agree: 77 minutes.
+- All 1,000 plans of some 400 random commands each agree, four of them only at another speed of the processor:
+  that depends on chance in time. One ends early, where the original has a fault that this driver has not.
 - Every kind of stream was ended in every way at each tick of its start: nothing faults or stays behind.
 
-It has also run in PCSX2, on a disc image with the original replaced, with both American editions: the
-title, the opening scenes, Geyser Rock, a quit and a new game, 9 and a half minutes. Nothing hung, and no
-sound was missing. Enemies and a second level were not reached. **It has not been run on a console yet.**
-
-The original is `DRIVERS/989SND.IRX` on the disc, 139,052 bytes, at byte 0x1c2800 of the image, or 0x1c3000 on
-the edition Rev 1.
+It has also run in PCSX2, on a disc image with the original replaced: through the prototype's nine levels,
+reached by the map, 15 minutes. Nothing hung. In the runs whose sound was compared with the original, none
+was missing. PCSX2 can not draw the prototype's 3D picture, so this was done without it. **It has not been
+run on a console yet.**
 
 Some faults of the original are not in this driver: those that hang the console, write outside their memory or
 leak something. Others are kept, because a game can depend on them. The specification says at each one which
@@ -76,7 +71,9 @@ the processor's pipeline.
 
 ## Version
 
-This follows version 2.6.8, the one of *Jak and Daxter: The Precursor Legacy*, the oldest known.
+This follows version 2.8.2, the one of a prototype of *Sly Cooper and the Thievius Raccoonus* of May 19, 2002,
+tag `v2.8.2`. Version 2.6.8, the one of *Jak and Daxter: The Precursor Legacy*, is at tag `v2.6.8`. The
+specification and the conformance tests are about both.
 
 ## License
 
