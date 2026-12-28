@@ -114,6 +114,15 @@ exports:
         .word   snd_reserve_reverb
         .word   snd_load_error
         .word   snd_print_spu_memory
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   nothing
+        .word   snd_load_bank_main
+        .word   nothing
+        .word   snd_load_bank_iop
         .word   0
 
         .set    noreorder

@@ -57,11 +57,20 @@ struct rpc_server {
     void *cancel_buffer;
     int words[11];
 };
+struct sif_receive {
+    void *packet;
+    u32 rpc_id;
+    int semaphore;
+    u32 mode;
+    void *from, *to;
+    int size;
+};
 void sceSifInitRpc(int mode);
 void sceSifRegisterRpc(struct rpc_server *server, int service, rpc_function function, void *buffer,
                        rpc_function cancel, void *cancel_buffer, struct rpc_queue *queue);
 void sceSifSetRpcQueue(struct rpc_queue *queue, int thread);
 void sceSifRpcLoop(struct rpc_queue *queue);
+int sceSifGetOtherData(struct sif_receive *state, const void *from, void *to, int size, int mode);
 
 /* stdio */
 int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));

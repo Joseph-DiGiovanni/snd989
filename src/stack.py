@@ -17,7 +17,7 @@ POINTERS = {
     ("ramp", "$4"): ["ramp_volume", "ramp_note", "ramp_bend"],
     ("disc", "20"): ["header_read", "piece_read"],
     ("transfer", "20"): ["piece_sent"],
-    ("load", "0"): ["source_read_disc", "source_read_file"],
+    ("load", "0"): ["source_read_disc", "source_read_file", "source_read_iop", "source_read_main"],
 }
 # Functions of the game, of which nothing is known
 OUTSIDE = {"callbacks", "error", "memory"}

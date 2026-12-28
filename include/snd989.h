@@ -27,7 +27,7 @@ enum snd_command {
     CMD_SPLIT_CORES,
     CMD_SET_REVERB_TYPE,
     CMD_SET_REVERB_DEPTH,
-    CMD_FADE_REVERB_DEPTH = 0x10,
+    CMD_FADE_REVERB_DEPTH,
     CMD_PLAY,
     CMD_PLAY_NO_RESULT,
     CMD_PAUSE,
@@ -43,7 +43,7 @@ enum snd_command {
     CMD_GET_NOTE,
     CMD_SET_NOTE,
     CMD_SET_BEND,
-    CMD_SET_MODIFIER = 0x20,
+    CMD_SET_MODIFIER,
     CMD_SET_SEVERAL,
     CMD_RAMP_VOLUME,
     CMD_RAMP_PAN,
@@ -59,7 +59,7 @@ enum snd_command {
     CMD_PAUSE_STREAM,
     CMD_CONTINUE_STREAM,
     CMD_STOP_STREAM,
-    CMD_STREAM_FILES_LEFT = 0x30,
+    CMD_STREAM_FILES_LEFT,
     CMD_STREAM_POSITION,
     CMD_STREAM_TIME_LEFT,
     CMD_STREAM_LENGTH,
@@ -75,7 +75,7 @@ enum snd_command {
     CMD_STOP_RING,
     CMD_START_RING,
     CMD_PAUSE_RING,
-    CMD_RING_POSITION = 0x40,
+    CMD_RING_POSITION,
     CMD_GET_TICKS,
     CMD_VOICES_IN_USE,
     CMD_LOCK_VOICES,
@@ -91,10 +91,12 @@ enum snd_command {
     CMD_BATCH,
     CMD_SET_VOICE_RANGE,
     CMD_HAS_STREAM_BEGUN,
-    CMD_SET_REVERB = 0x50,
+    CMD_SET_REVERB,
     CMD_RESERVE_REVERB,
     CMD_LOAD_ERROR,
-    CMD_CHOOSE_PAN_TABLE
+    CMD_CHOOSE_PAN_TABLE,
+    CMD_LOAD_BANK_MAIN = 0x57,
+    CMD_LOAD_BANK_IOP = 0x59
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -269,6 +271,10 @@ void snd_set_error_handler(snd_error_handler handler);                          
 void snd_set_reverb(u32 cores, s32 type, s32 depth, s32 delay, s32 feedback);
 void snd_reserve_reverb(u32 cores, s32 type);
 s32 snd_load_error(void);
-void snd_print_spu_memory(void);                                                                    /* 104 */
+void snd_print_spu_memory(void);
+u32 snd_play_named(s32 bank, const char *bank_name, const char *name, s32 volume, s32 pan, s32 modifier,
+                   s32 bend);                                                                       /* 105 */
+s32 snd_load_bank_main(u32 address);
+s32 snd_load_bank_iop(u32 address);                                                                 /* 113 */
 
 #endif

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Loading banks and sequences from the disc and from files. */
+ * Loading banks and sequences from the disc, from files, and from the memory of either processor. */
 #include "load.h"
 
 #include "error.h"
@@ -28,8 +28,9 @@ s32 snd_load_error(void) { return load_error; }
 /* A place to read from. Offsets count from its beginning. */
 struct source {
     bool (*read)(const struct source *from, u32 offset, u32 size, void *to);
-    u32 place;                          /* sector or file */
+    u32 place;                          /* sector, file or address */
     u32 offset;
+    bool in_memory;                     /* the samples can be sent from where they are */
 };
 
 /* Disc: parts of sectors go through a buffer that keeps the last one. Sector 0 stands for none. */
@@ -130,6 +131,50 @@ static bool source_read_file(const struct source *from, u32 offset, u32 size, vo
     return false;
 }
 
+static bool source_read_iop(const struct source *from, u32 offset, u32 size, void *to)
+{
+    memcpy(to, (const u8 *)from->place + from->offset + offset, size);
+    return true;
+}
+
+/* The main processor's memory: whole units of 16 bytes go where they belong, parts of them through a
+ * buffer. */
+static bool fetch(u32 address, void *to, u32 size)
+{
+    struct sif_receive state;
+
+    if (sceSifGetOtherData(&state, (const void *)address, to, size, 0) >= 0)
+        return true;
+    load_error = LOAD_TOO_SHORT;
+    return false;
+}
+
+static bool source_read_main(const struct source *from, u32 offset, u32 size, void *destination)
+{
+    enum { UNIT = 16, MOST = 0x3FFF0 };
+    u32 address = from->place + from->offset + offset;
+    u8 *to = destination;
+
+    while (size > 0) {
+        u32 skip = address % UNIT, count;
+        if (skip || size < UNIT) {
+            u32 unit[UNIT / 4];
+            count = min_u32(UNIT - skip, size);
+            if (!fetch(address - skip, unit, UNIT))
+                return false;
+            memcpy(to, (const u8 *)unit + skip, count);
+        } else {
+            count = min_u32(size & ~(UNIT - 1u), MOST);
+            if (!fetch(address, to, count))
+                return false;
+        }
+        address += count;
+        to += count;
+        size -= count;
+    }
+    return true;
+}
+
 /* Sequences */
 
 struct file_part {
@@ -222,7 +267,9 @@ static bool load_samples(const struct source *from, const struct file_part *samp
 
     for (u32 done = 0; done < samples->size; done += size) {
         size = min_u32(samples->size - done, buffer_size);
-        if (!from->read(from, samples->offset + done, size, buffer)) {
+        if (from->in_memory) {
+            buffer = (u8 *)from->place + from->offset + samples->offset;
+        } else if (!from->read(from, samples->offset + done, size, buffer)) {
             report_error(ERR_BANK_NOT_READ);
             break;
         }
@@ -272,7 +319,7 @@ static struct bank *load_bank(const struct source *from)
 {
     struct container c;
     struct bank *bank;
-    u8 *memory, *buffer;
+    u8 *memory, *buffer = NULL;
     s32 buffer_size;
 
     load_error = LOAD_OK;
@@ -291,16 +338,20 @@ static struct bank *load_bank(const struct source *from)
         report_error_with(ERR_NO_BANK_MEMORY, c.parts[PART_BANK].size, 0, 0, 0);
         return NULL;
     }
-    /* As much as there is; the samples then come in several pieces. */
-    buffer = memory_alloc(c.parts[PART_SAMPLES].size, MEMORY_TRANSFER, &buffer_size);
-    if (!buffer) {
-        load_error = LOAD_NO_MEMORY;
-        report_error(ERR_NO_TRANSFER_MEMORY);
-        memory_free(memory);
-        return NULL;
+    buffer_size = c.parts[PART_SAMPLES].size;
+    if (!from->in_memory) {
+        /* As much as there is; the samples then come in several pieces. */
+        buffer = memory_alloc(c.parts[PART_SAMPLES].size, MEMORY_TRANSFER, &buffer_size);
+        if (!buffer) {
+            load_error = LOAD_NO_MEMORY;
+            report_error(ERR_NO_TRANSFER_MEMORY);
+            memory_free(memory);
+            return NULL;
+        }
     }
     bank = load_body(from, &c, memory, buffer, buffer_size);
-    memory_free(buffer);
+    if (buffer)
+        memory_free(buffer);
     if (!bank)
         memory_free(memory);
     if (bank && c.count == PARTS) {
@@ -338,14 +389,26 @@ static s32 load_music_alone(const struct source *from)
 
 s32 snd_load_bank_disc(u32 sector, s32 offset)
 {
-    const struct source from = {source_read_disc, sector, offset};
+    const struct source from = {source_read_disc, sector, offset, false};
+    return load_bank_alone(&from);
+}
+
+s32 snd_load_bank_main(u32 address)
+{
+    const struct source from = {source_read_main, address, 0, false};
+    return load_bank_alone(&from);
+}
+
+s32 snd_load_bank_iop(u32 address)
+{
+    const struct source from = {source_read_iop, address, 0, true};
     return load_bank_alone(&from);
 }
 
 s32 snd_load_bank_file(const char *name, s32 offset)
 {
     int file = open(name, O_RDONLY);
-    const struct source from = {source_read_file, file, offset};
+    const struct source from = {source_read_file, file, offset, false};
     s32 bank;
 
     if (file < 0) {
@@ -359,14 +422,14 @@ s32 snd_load_bank_file(const char *name, s32 offset)
 
 s32 snd_load_music_disc(u32 sector, s32 offset)
 {
-    const struct source from = {source_read_disc, sector, offset};
+    const struct source from = {source_read_disc, sector, offset, false};
     return load_music_alone(&from);
 }
 
 s32 snd_load_music_file(const char *name, s32 offset)
 {
     int file = open(name, O_RDONLY);
-    const struct source from = {source_read_file, file, offset};
+    const struct source from = {source_read_file, file, offset, false};
     s32 music;
 
     if (file < 0)

@@ -62,6 +62,7 @@
         function sceSifRegisterRpc, 17
         function sceSifSetRpcQueue, 19
         function sceSifRpcLoop, 22
+        function sceSifGetOtherData, 23
         end_library
 
         library "stdio", 0x103
