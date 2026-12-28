@@ -16,7 +16,7 @@ enum output_mode { OUTPUT_STEREO, OUTPUT_MONO, OUTPUT_PLAIN_STEREO };
 
 /* The volumes of a sound that a tone, a program and so on scale go from 0 to 127; all together make a level,
  * of which this is the part for one of them. */
-enum { FULL_VOLUME = 127, LEVEL_UNIT = 256 };
+enum { FULL_VOLUME = 127, LEVEL_UNIT = 258 };
 
 /* A level turned into a left and a right volume. A negative one is the same with the phase turned round,
  * which puts a sound behind the listener. */
@@ -35,7 +35,7 @@ void volume_choose_pan_table(bool linear);
 /* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
 
-/* One side of a pair scaled with the volume of a channel */
+/* One side of a pair scaled with the volume of a channel, -32766 to 32766. */
 s32 volume_scale(s32 value, s32 channel);
 
 /* The same as a voice's register has it: 15 bits, the top one for the chip's ramps. */

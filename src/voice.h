@@ -31,7 +31,7 @@ struct tone {
     u32 sample;             /* address in the chip's memory */
     u32 number;
 };
-enum { TONE_REVERB = 1 };
+enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6 };
 _Static_assert(sizeof(struct tone) == 24, "as in the file");
 
 /* The envelope of sounds that bring their own: full at once, and silent at once when keyed off */
@@ -61,6 +61,8 @@ struct voice {
     s8 velocity;                    /* music */
     u8 midi_channel;
     bool sustained;
+    s8 tone_priority;               /* block sounds */
+    u8 tone_flags;
 };
 extern struct voice voices[VOICES];
 

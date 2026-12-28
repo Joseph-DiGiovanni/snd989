@@ -18,20 +18,36 @@ void blocks_reset(void)
 
 /* Volume and pan */
 
-/* The pan of a tone draws in to the front as the volume falls, in records that want it: from five sixths of
- * the record's volume, down to one sixth. */
+/* The pan of a tone draws in to the front as the game's volume falls, in records that want it. */
 static s32 narrowed_pan(const struct block_sound *b, s32 pan)
 {
-    s32 none_at = block_record(b)->volume / 6, all_at = block_record(b)->volume - none_at;
-    s32 volume = b->own_volume;
+    enum { ALL_AT = 854, NONE_AT = 170 };
+    s32 volume = b->game_volume;
 
-    if (!(block_record(b)->flags & BLOCK_NARROWS) || volume >= all_at)
+    if (!(block_record(b)->flags & BLOCK_NARROWS) || volume >= ALL_AT)
         return pan;
-    if (volume <= none_at)
+    if (volume <= NONE_AT)
         return 0;
     if (pan <= 180)
-        return pan * (volume - none_at) / (all_at - none_at);
-    return 360 - (360 - pan) * (volume - none_at) / (all_at - none_at);
+        return pan * (volume - NONE_AT) / (ALL_AT - NONE_AT);
+    return 360 - (360 - pan) * (volume - NONE_AT) / (ALL_AT - NONE_AT);
+}
+
+/* The priority of a tone, of which a part can fall with the game's volume. */
+static s32 tone_priority(const struct block_sound *b, s32 priority, u32 flags)
+{
+    enum { FIFTH = 2, HALF = 4, WHOLE = FIFTH | HALF, FULL_FROM = 950 };
+    s32 part;
+
+    switch (flags & TONE_PRIORITY_RULE) {
+    case FIFTH: part = priority / 5; break;
+    case HALF: part = priority / 2; break;
+    case WHOLE: part = priority; break;
+    default: return priority;
+    }
+    if (b->game_volume > FULL_FROM)
+        return priority;
+    return priority - (part - part * b->game_volume / FULL_FROM);
 }
 
 static void set_level(const struct block_sound *b, struct voice *v)
@@ -43,7 +59,7 @@ static void set_level(const struct block_sound *b, struct voice *v)
 /* Returns whether volume or pan are not what they were. */
 static bool compute_level(struct block_sound *b)
 {
-    s32 volume = clamp_s32(b->own_volume + b->lfo.volume, 0, FULL_VOLUME);
+    s32 volume = clamp_s32((b->game_volume * b->base_volume >> 10) + b->lfo.volume, 0, FULL_VOLUME);
     s32 pan = wrap_angle(b->game_pan + b->lfo.pan);
     bool changed = volume != b->sound.volume || pan != b->sound.pan;
 
@@ -57,6 +73,7 @@ static void write_level(struct block_sound *b)
     voices_lock();
     FOR_EACH_VOICE (v, b->voices) {
         set_level(b, v);
+        v->priority = tone_priority(b, v->tone_priority, v->tone_flags);
         if (!b->sound.paused)
             voice_write_volume(v);
     }
@@ -69,29 +86,34 @@ void block_refresh_level(struct block_sound *b)
         write_level(b);
 }
 
-/* The new volume is cut to 16 bits before it is limited. */
-static void set_own_volume(struct block_sound *b, s32 volume)
+static void set_volume_pan(struct sound *s, s32 volume, s32 pan);
+
+/* The first of a family tells the others. */
+static void pass_on_volume(struct block_sound *b, s32 pan)
 {
-    b->own_volume = min_s32((s16)volume, FULL_VOLUME);
+    s32 volume = b->game_volume * b->base_volume / FULL_VOLUME;
+
+    if (!b->sound.leader)
+        for (struct sound *s = b->sound.follower; s; s = s->follower)
+            set_volume_pan(s, volume, pan);
 }
 
 static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
     struct block_sound *b = block_of(s);
 
-    /* The first of a family has the others set the same, each with its own base. */
-    if (!s->leader)
-        for (struct sound *other = s->follower; other; other = other->follower)
-            set_volume_pan(other, volume, pan);
     if (volume < 0)
-        set_own_volume(b, -volume);
+        b->game_volume = -volume * SND_VOLUME_FULL / FULL_VOLUME;
     else if (volume != SND_VOLUME_KEEP)
-        set_own_volume(b, volume * b->base_volume >> 10);
+        b->game_volume = volume;
     if (pan == SND_PAN_OF_BANK)
         b->game_pan = block_record(b)->pan;
     else if (pan != SND_PAN_KEEP)
         b->game_pan = pan;
-    block_refresh_level(b);
+    if (compute_level(b)) {
+        pass_on_volume(b, pan);
+        write_level(b);
+    }
 }
 
 /* Pitch */
@@ -184,7 +206,7 @@ void block_play_tone(struct block_sound *b, const struct tone *tone)
 
     compute_level(b);
     voices_lock();
-    v = voice_allocate(b->sound.channel, tone->priority);
+    v = voice_allocate(b->sound.channel, tone_priority(b, tone->priority, tone->flags));
     if (v) {
         voice_set_tone(v, tone);
         v->tone_volume = tone_volume(b, tone->volume);
@@ -359,7 +381,6 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
 {
     struct block_sound *b = block_of(sound_take_place(SOUND_BLOCK));
     size_t head = sizeof b->sound;
-    s32 volume;
 
     if (!b)
         return NULL;
@@ -368,8 +389,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->sound.channel = record->channel;
     b->bank = bank;
     b->base_volume = b->sound.ramp_base = start->base_volume == -1 ? record->volume : start->base_volume;
-    volume = start->volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : start->volume;
-    set_own_volume(b, volume * b->base_volume >> 10);
+    b->game_volume = start->volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : start->volume;
     b->game_pan = start->pan;
     if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
         b->game_pan = start->base_pan == -1 ? record->pan : start->base_pan;
@@ -377,7 +397,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
     /* Both are brought into range at the first tone. A ramp from before that can tell. */
-    b->sound.volume = b->own_volume;
+    b->sound.volume = min_s32(b->game_volume * b->base_volume >> 10, FULL_VOLUME);
     b->sound.pan = b->game_pan;
     compute_pitch(b);
     sound_new_handle(&b->sound);
@@ -453,7 +473,6 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
         b = take_block(bank, record, &plain);
     if (b) {
         s32 extra;
-        b->own_volume = b->sound.volume = FULL_VOLUME;
         b->position = grain;
         extra = grain_run(b, &record->grains[grain]);
         b->position = NO_POSITION;

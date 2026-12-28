@@ -79,7 +79,7 @@ s32 volume_scale(s32 value, s32 channel)
     if (channel >= SOUND_CHANNELS)
         return value;
     volume = channel_volumes[channel];
-    value = value * volume / SND_VOLUME_FULL;
+    value = min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
     return value < 0 ? -(value * value / LEVEL_MAX) : value * value / LEVEL_MAX;
 }
 

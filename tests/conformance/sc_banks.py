@@ -5,7 +5,7 @@ import struct
 import tempfile
 
 import makebank as mb
-from harness import scenario
+from harness import SINCE_293, scenario
 
 # Sectors of a music bank and of a block bank.
 DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210), "2.9.3": (771764, 771966)}
@@ -89,6 +89,22 @@ def load_music_bank(d):
     state(d, "unloaded")
 
 
+@scenario(versions=SINCE_293)
+def load_unaligned(d):
+    """A bank at any multiple of 4, whose parts end anywhere."""
+    d.start()
+    for shift in (4, 8, 12):
+        data = noise(0x200 + 16 * shift)
+        file = mb.block_bank([mb.sound([mb.play(mb.tone(0))] * (shift // 4))], [data])
+        bank = d.load(0x57, d.ee_data(bytes(shift) + file) + shift)
+        d.cmd(8)
+        sound_memory(d, data, f"samples {shift}")
+        d.check(f"sound {shift}", play(d, bank))
+        d.ticks(3)
+        d.cmd(6, bank)
+        d.ticks(3)
+
+
 @scenario()
 def load_large_from_main_memory(d):
     """More than one transfer of the main processor's memory (0x3FFF0 bytes)."""
@@ -98,6 +114,35 @@ def load_large_from_main_memory(d):
     sound_memory(d, data)
     state(d, "loaded")
     d.cmd(6, bank)
+
+
+@scenario(versions=SINCE_293)
+def load_by_either_service(d):
+    """0x57 as a command and on the loading service do the same."""
+    d.start()
+    at = d.ee_data(effects())
+    bank = d.cmd(0x57, at)
+    d.check("loaded", bank != 0)
+    d.check("sound", play(d, bank))
+    d.ticks(2)
+    d.check("unknown function", d.load(0x20, at))
+
+
+@scenario(versions=SINCE_293)
+def load_from_iop_memory(d):
+    """0x59 copies what it keeps: the caller's memory can go."""
+    d.start()
+    data = song()
+    at = d.sim.alloc(len(data))
+    d.sim.write(at, data)
+    bank = d.load(0x59, at)
+    d.sim.write(at, bytes(len(data)))
+    d.sim.free(at)
+    d.cmd(8)
+    d.check("loaded", bank != 0)
+    state(d, "loaded")
+    d.check("group", play(d, bank))
+    d.ticks(240)
 
 
 @scenario()

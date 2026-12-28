@@ -68,10 +68,10 @@ struct grain {
 _Static_assert(sizeof(struct grain) == 40, "as in the file");
 
 struct block_sound {
-    struct sound sound; /* volume and pan are the last results, with the game's and the LFOs' */
+    struct sound sound; /* volume and pan are the last results, the bases with the game's and the LFOs' */
     struct block_bank *bank;
     s16 base_volume;                /* the record's, or what the sound that started it wants */
-    s16 own_volume;                 /* the base with the game's volume, 127 at most */
+    s16 game_volume;                /* 1024 for all of the base */
     s16 game_pan, game_bend, game_modifier;
     s16 bend;                       /* with the oscillators' */
     s8 note, fine;

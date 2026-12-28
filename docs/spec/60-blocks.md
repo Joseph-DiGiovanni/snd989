@@ -45,7 +45,7 @@ sounds of that record and lives as long as the bank.
 | Name here | Type | At the start | Meaning |
 |---|---|---|---|
 | base volume | s16 | record's volume, or the one a parent gives | |
-| own volume | s16 | section 3 | at most 127; what the game or a parent asked for, without the oscillators |
+| game volume | s16 | argument | 1024 = 1.0 |
 | game pan | s16 | argument | degrees |
 | game bend | s16 | argument | -32768 to 32767, scaled by each tone's bend range |
 | game pitch offset | s16 | argument | 1/128 semitones |
@@ -72,7 +72,7 @@ Arguments: bank, index, volume, pan, pitch offset (s16), bend (s16); this is the
 1. The result is 0, and nothing happens, when the index is negative or not below the bank's count of sounds,
    or the record has no grains. Nothing is printed.
 2. Base volume and base pan are the record's, unless a parent gives them (the value -1 means "the record's").
-3. Volume `0x7FFFFFFF` means 1024. Own volume = (volume x base volume) shifted right by 10, at most 127.
+3. Volume `0x7FFFFFFF` means 1024. Volume = (game volume x base volume) shifted right by 10, at most 127.
    Negative volumes have **no** special meaning here (they do in section 6).
 4. Pan -1 and -2 both mean the base pan. The game pan is then that number. The sound's pan is the game pan as
    it is: until the first tone, or a command or oscillator that sets volume or pan, neither is brought into
@@ -146,31 +146,31 @@ grains of that type in the banks of *Sly Cooper*.
 | Type | Disc | Arguments | What it does |
 |---|---:|---|---|
 | `0x00` | 0 | | nothing |
-| `0x01` | 435 | tone, 24 bytes @8 | plays a sample, section 6 |
+| `0x01` | 1429 | tone, 24 bytes @8 | plays a sample, section 6 |
 | `0x02`, `0x03` | 0 | not read | nothing. They are not streams or music here: no grain starts either |
-| `0x04` | 13 | oscillator, @8 to @23 | sets up or stops an oscillator, section 8 |
-| `0x05` | 9 | s32 volume @8, s32 pan @12, s32 index @20 | starts a child sound of the same bank, section 7 |
+| `0x04` | 74 | oscillator, @8 to @23 | sets up or stops an oscillator, section 8 |
+| `0x05` | 15 | s32 volume @8, s32 pan @12, s32 index @20 | starts a child sound of the same bank, section 7 |
 | `0x06` | 0 | s32 index @20 | stops every sound **after this one in the chain** that was made from that record of the same bank, section 7 |
 | `0x07`-`0x13` | 0 | | fails: error 95, all arguments 0 |
-| `0x14` | 0 | not read | nothing; used for its delay |
-| `0x15` | 14 | not read | start of a loop; does nothing itself |
-| `0x16` | 14 | not read | goes to the nearest `0x15` before it; its delay counts each time round. None: fails, error 8. Loops do not nest properly: an outer `0x16` finds the inner `0x15` if that is nearer |
+| `0x14` | 28 | not read | nothing; used for its delay |
+| `0x15` | 19 | not read | start of a loop; does nothing itself |
+| `0x16` | 19 | not read | goes to the nearest `0x15` before it; its delay counts each time round. None: fails, error 8. Loops do not nest properly: an outer `0x16` finds the inner `0x15` if that is nearer |
 | `0x17` | 0 | not read | leaves the loop: goes to the grain after the next `0x16`. None: fails, error 9 |
 | `0x18` | 1 | | ends the sound. Fails without a message |
-| `0x19` | 14 | s16 choices @8, s16 size @10, s16 last @12 | random choice, below |
-| `0x1A` | 17 | s16 most @8 | gives `rand() mod (most + 1)` extra ticks, so 0 to `most` before the next grain |
-| `0x1B` | 50 | s16 percent @8 | random bend, below |
+| `0x19` | 218 | s16 choices @8, s16 size @10, s16 last @12 | random choice, below |
+| `0x1A` | 122 | s16 most @8 | gives `rand() mod (most + 1)` extra ticks, so 0 to `most` before the next grain |
+| `0x1B` | 308 | s16 percent @8 | random bend, below |
 | `0x1C` | 0 | s16 amount @8 | sets the bend, below |
-| `0x1D` | 0 | s16 amount @8 | adds to the bend, below |
+| `0x1D` | 2 | s16 amount @8 | adds to the bend, below |
 | `0x1E` | 0 | s16 register @8, s8 value @10 | register = value |
-| `0x1F` | 2 | s16 register @8, s16 low @10, s16 high @12 | register = `low + rand() mod (high - low + 1)`, kept as s8; *high* may be below *low*, below |
+| `0x1F` | 23 | s16 register @8, s16 low @10, s16 high @12 | register = `low + rand() mod (high - low + 1)`, kept as s8; *high* may be below *low*, below |
 | `0x20` | 0 | s16 register @8 | register + 1, at most 127 |
 | `0x21` | 0 | s16 register @8 | register - 1, at least -128 |
 | `0x22` | 0 | s16 register @8, s16 test @10, s16 value @12 | skips the next grain when the test is false. Tests: 0 register < value, 1 register = value, 2 register > value; any other number never skips. Comparison is signed |
 | `0x23` | 0 | s16 mark @8 | a marker; does nothing itself |
 | `0x24` | 0 | s16 mark @8 | goes to the first marker of the sound (from grain 0) with that number. None: fails, error 11 |
 | `0x25` | 0 | s16 low @8, s16 high @10 | the same with the number `low + rand() mod (high - low + 1)`. None: fails, error 12, first argument the number |
-| `0x26` | 0 | not read | waits until the sound has no voice: while it has one, this grain stays the next one, with 1 extra tick (so it tests again every delay + 1 ticks, or every tick with delay 0). Later sounds in the chain do not count |
+| `0x26` | 3 | not read | waits until the sound has no voice: while it has one, this grain stays the next one, with 1 extra tick (so it tests again every delay + 1 ticks, or every tick with delay 0). Later sounds in the chain do not count |
 | `0x27` | 0 | s16 choices @8, s16 size @10, s16 next @12 | choice in turn, below |
 | `0x28` | 0 | s16 amount @8, s16 register @10 | register + amount, clamped to -128 to 127. The register is the *second* argument |
 | `0x29` | 0 | not read | keys off all voices of the sound and lets go of them, below |
@@ -203,7 +203,7 @@ replaces what they set. When the sound is first in its chain, all later sounds o
 value. Voices already playing change at once.
 
 - `0x1B`: r = `rand() mod 32767`; v = r x 65535 / 32767 - 32768 (from -32768 to 32764); bend = v x percent /
-  100, kept as s16. Each division drops its remainder. With a percentage above 100 it can wrap.
+  100, kept as s16. Each division drops its remainder. The bank has percentages up to 125, which can wrap.
 - `0x1C`: amount >= 0: amount x 32767 / 127. Amount < 0: -(-amount x 32768 / 127). Kept as s16.
 - `0x1D`: **effective** bend, so with the oscillator's part, + amount x 32767 / 127, clamped to s16.
 
@@ -366,13 +366,13 @@ Grain `0x01` holds a tone, the same 24 bytes as in the programs of `SBv2` banks:
 | +14, +15 | s8 | key range; not looked at for block sounds |
 | +16, +17 | s8 | bend range down and up, semitones |
 | +18, +20 | u16 | envelope registers |
-| +22 | u16 | flags: 1 reverb; the others are not looked at |
+| +22 | u16 | flags: 1 reverb; bits 1 and 2 priority rule |
 | +24 | u32 | sample address |
 
 What happens, in order:
 
 1. The sound's volume and pan are computed (below).
-2. A voice is asked for in the sound's volume channel, with the tone's priority. **With no
+2. The priority is worked out, and a voice is asked for in the sound's volume channel with it. **With no
    voice, the grain does nothing more**, draws no random number and does not fail.
 3. Volume: a register's value as it is (a negative one gives a negative, phase-reversed volume); random is
    `rand() & 127`.
@@ -383,25 +383,34 @@ What happens, in order:
 
 The disc's banks use volume -1, -2 and -5, pan -5, and only flag 1; every center note is negative.
 
-**The sound's volume and pan.** Volume = own volume + LFO volume, clamped to 0 to 127. Pan = game pan + LFO pan,
-brought into 0 to 359 by adding or subtracting 360. The volume of the channel is applied later, per voice.
+**The sound's volume and pan.** Volume = ((game volume x base volume) shifted right by 10) + LFO volume,
+clamped to 0 to 127. Pan = game pan + LFO pan, brought into 0 to 359 by adding or subtracting 360. The volume
+of the channel is applied later, per voice.
 
-**Narrow pan (record flag 4).** With the sound's own volume V, the tone's own pan *p* (after registers and random) and
-the **record's** volume *r*, also for a child: *low* = *r* / 6 without the remainder, *high* = *r* - *low*. V >= *high*
-leaves *p*; else V <= *low* gives 0; between, *p* <= 180 gives *p* x (V - *low*) / (*high* - *low*), and a larger *p*
-gives 360 - (360 - *p*) x (V - *low*) / (*high* - *low*).
+**Priority rule.** With bits 1 and 2 of the tone's flags both 0, the priority is the tone's. Otherwise a part
+of it depends on the game volume *g*: part = priority / 5 for value 1 (flag 2), priority / 2 for value 2 (flag
+4), the whole priority for value 3. For *g* > 950 or part = 0 the priority is the tone's; else it is
+priority - (part - part x *g* / 950).
+
+**Narrow pan (record flag 4).** With the game volume *g* and the tone's own pan *p* (after registers and
+random): *g* >= 854 leaves *p*; *g* <= 170 gives 0; between, *p* <= 180 gives *p* x (*g* - 170) / 684, and a
+larger *p* gives 360 - (360 - *p*) x (*g* - 170) / 684.
 
 ### Setting volume and pan (commands `0x1B`, `0x20`; fades)
 
-- Volume `0x7FFFFFFF` keeps the own volume. A negative volume -*v* means the own volume *v*, whatever the base volume
-  is. For other values it is (volume x base volume) shifted right by 10. It is at most 127.
+- Volume `0x7FFFFFFF` keeps the game volume. A negative volume -*v* means *v* of 127: game volume = *v* x 1024
+  / 127. Other values are the game volume itself.
 - Pan -2 keeps the game pan; -1 sets it to the **record's** pan, even for a child that was given another one.
-- If the sound is first in its chain, every later sound of the chain is set in the same way before it, with the same
-  volume and pan arguments (so -1 and -2 keep their meaning for each), also if nothing changes for the first one.
-- The sound's volume and pan are computed again. If both are what they were, nothing else happens.
-- Otherwise each voice of the sound, from voice 0 up, gets a new left/right pair. The narrow pan is computed
-  again from the pan the voice started with. The pair keeps its signs, see [20-voices.md](20-voices.md). If the
-  sound is not paused, volume left, then volume right are written; if it is paused they are only remembered.
+- The sound's volume and pan are computed again. If both are what they were, nothing else happens, and the
+  children hear nothing of it.
+- Otherwise, if the sound is first in its chain, every later sound of the chain is set in the same way, with
+  volume = game volume x base volume / 127 of this first sound, and the same pan argument (so -1 and -2 keep
+  their meaning for each). For a chain of three generations this drops the middle one's base volume, which its
+  start had counted (section 7).
+- Then each voice of the sound, from voice 0 up, gets a new left/right pair and a new priority by the rule
+  above. The narrow pan is computed again from the pan the voice started with. The pair keeps its signs, see
+  [20-voices.md](20-voices.md). If the sound is not paused, volume left, then volume right are written; if it
+  is paused they are only remembered.
 
 ### Setting pitch (commands `0x1E`, `0x1F`, `0x20`)
 
@@ -433,15 +442,10 @@ Grain `0x05`:
 3. Pan argument: 0 and up as it is. Negative: **if the volume argument is -5 or below**, `rand() mod 360`;
    else the register -1 - *pan*, made positive, at most 127, x 360 / 127. (The test looks at the wrong
    argument: a pan of -5 with a volume of -1 reads past the registers.)
-4. The child's base volume is what step 2 gives x the base volume of this sound / 127. So bases multiply down the
-   generations, and a command that hands its volume on keeps the proportions.
-5. The child starts as in section 3 with volume = V x 1024 / base volume of this sound, where V is its own volume,
-   game pan = the game pan of this sound, and the game pitch offset and game bend of this sound. The oscillators'
-   parts are not passed on. So with the parent at its record's volume the child plays at its base volume, and a parent
-   that was made louder than its record starts louder children. Each division drops its remainder, so a child can be a
-   step lower than a later command with the same volume makes it. The volume is not cut to 16 bits: with a base volume
-   of 3 and V = 127 it is 43349, and the child is loud.
-6. If it started, it joins the chain. The grain never fails, whatever the start did.
+4. The child starts as in section 3 with game volume = game volume x base volume / 127 of this sound, game pan
+   = the game pan of this sound, and the game pitch offset and game bend of this sound. The oscillators' parts
+   are not passed on.
+5. If it started, it joins the chain. The grain never fails, whatever the start did.
 
 Because the child gets a real pan from its parent, its own pan argument is never heard; only the random number
 it draws matters.
@@ -518,13 +522,6 @@ does not refresh the sound. So:
   bits" below);
 - voices already playing are not touched until the value next changes.
 
-**Values wider than 16 bits.** A new pitch offset or bend (targets 3 and 4) is compared, before it is cut to
-s16, with the one that is kept. One that does not fit counts as changed at every evaluation, so the pitch
-registers are written each time, on every even tick, even if the oscillator stands still. That needs *R* above
-32767: a depth above 1024 for the bend, above about 5504 for the pitch offset. The first evaluation after the
-setup thus brings in a value that would otherwise not be heard until its first change, and tones started after
-it have it from the start. Volume and pan are not written without a change. A replacement has to do the same.
-
 ### Value
 
 *v*, from -32767 to 32767, by shape, with *x* from 0 to 2047 and divisions toward zero:
@@ -565,6 +562,14 @@ in section 6 but without passing it on to the chain. After each one of target 3 
 sound's pitch is written. The refresh comes per oscillator, not per sound, so two bend oscillators cause two
 writes of the pitch register in one tick.
 
+**Values wider than 16 bits.** This holds in all versions. A new pitch offset or bend (targets 3 and 4) is
+compared, before it is cut to s16, with the one that is kept. One that does not fit counts as changed at every
+evaluation, so the pitch registers are written each time, on every even tick, even if the oscillator stands
+still. That needs *R* above 32767: a depth above 1024 for the bend, above about 5504 for the pitch offset. The
+first evaluation after the setup thus brings in a value that would otherwise not be heard until its first
+change, and tones started after it have it from the start. Volume and pan are not written without a change. A
+replacement has to do the same.
+
 ## 9. Random numbers
 
 One generator serves the whole driver, and only what this page describes draws from it, so the sequence of
@@ -595,12 +600,18 @@ These are for a sound editor; the game does not call them. Indexes of the export
 [10-module.md](10-module.md).
 
 **Play one grain** (export 87: bank, index, grain). Neither index is checked. The result is 0 if the record
-has no grains or no block sound is free. Otherwise a sound is made with the own volume 127, whatever the record's is,
+has no grains or no block sound is free. Otherwise a sound is made with the record's volume, game volume 1024,
 game pan 0, no bend or pitch offset, note 60; that one grain runs; the position becomes *none*. If the
 countdown is 0 (it becomes the *next* grain's delay plus the extra ticks) and there is no voice, the sound is
 freed and the result is 0; else the result is a handle. Registers, choice and oscillators are **not** cleared:
 they hold what the last user of that place in memory left. The bank is not set either, so grain `0x05` does
 not work.
+
+**Record changed** (export 109: address of a record in memory). For each active sound made from the record
+that is first in its chain: base volume and pan are read again from the record; if any of its oscillators has
+a shape and target 1, the range of oscillator **0** is computed again (a fault: it should be that
+oscillator's); then volume, pan and pitch of the sound and its voices are written as in section 6, also when
+they did not change, and the volume is passed on to the chain.
 
 ## 11. Fading the reverb depth (command `0x10`)
 
@@ -657,9 +668,9 @@ them left; only streams may have to be waited for ([70-streams.md](70-streams.md
 
 ## 2.6.8
 
-The differences from 2.8.2, which the rest of this page describes. `sc_sounds26.py` and the older scenarios that
-name the version check it. Oscillators, random numbers, choices, loops, registers, the release part and the own
-volume are as there.
+The differences from 2.8.2, the section behind this one. `sc_sounds26.py` and the older scenarios that name the
+version check it. Oscillators, random numbers, choices, loops, registers, the release part and the own volume
+are as there.
 
 **No children.** There are no grains that start or stop another sound. The types 0x05 to 0x13 are not known: the
 original jumps to address 0 for each of them. A replacement fails as 0x07 does in 2.8.2; error 0x5F, which this
@@ -679,3 +690,43 @@ again (section 2). The game pitch offset that is counted from then on is 0, unti
 
 **In a pause** new volumes and pitches, from commands and oscillators, are written to the voices at once
 ([20-voices.md](20-voices.md)).
+
+**Exported functions.** 87 is as in 2.8.2.
+
+## 2.8.2
+
+The differences from US, which is 2.9.3. The record of a sound, the grains and their types, running, ending, the
+release part, the oscillators, the random numbers and the faults of section 13 are the same. `sc_sounds28.py` and
+the older scenarios that name the version check it.
+
+**The own volume (sections 2, 3 and 6).** In place of the game volume a sound keeps its *own volume* V.
+[30-sounds.md](30-sounds.md), "2.8.2", says how it is set: a start always takes the base volume; the commands take
+it for volumes from 0 up, and V = -volume for those below 0. V is at most 127, and below 0 after a start with a
+negative volume, which is silent as in US. Volume = V + LFO volume, limited to 0 to 127. A sound whose record has
+volume 0 can so be made audible by a command with a negative volume.
+
+**Setting volume and pan (section 6).** If the sound is first in its chain, every later sound is set first, with
+the same volume and pan arguments as the sound itself, not with a product. This is done also if nothing changes
+for the first one.
+
+**Children (section 7).** Grain `0x05`:
+
+- The base volume of the child is the volume that step 2 gives x the base volume of this sound / 127. So bases
+  multiply down the generations, and a command that hands its volume on keeps the proportions.
+- The child is started with game volume = V x 1024 / base volume of this sound, where V does not have the
+  oscillators' part. So with the parent at its record's volume it plays at its base volume, and a parent that was
+  made louder than its record starts louder children. Each division drops its remainder, so a child can be a step
+  lower than a later command with the same volume makes it. The game volume is not cut to 16 bits: with a base
+  volume of 3 and V = 127 it is 43349, and the child is loud.
+- Step 1, which does nothing for a base volume of 0, the pan and the pitch are as in US.
+
+**Priority (section 6).** The priority of a voice is that of the tone, always. Bits 1 and 2 of the tone's flags
+have no meaning, and a change of volume changes no priority.
+
+**Narrow pan (record flag 4).** The bounds come from the **record's** volume *r* and V: *low* = *r* / 6 without
+the remainder, *high* = *r* - *low*. V >= *high* leaves *p*; else V <= *low* gives 0; between, *p* <= 180 gives
+*p* x (V - *low*) / (*high* - *low*), and a larger *p* gives 360 - (360 - *p*) x (V - *low*) / (*high* - *low*).
+For a child, too, *r* is its record's volume.
+
+**Exported functions (section 10).** *Play one grain* (87) starts with V = 127, so a tone is heard at full volume
+and not at the record's, until a command sets the volume. *Record changed* (109) does not exist.

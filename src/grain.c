@@ -23,10 +23,10 @@ static s32 random_below(s32 count)
 
 static bool is_random(s32 value) { return value < -BLOCK_REGISTERS; }
 
-/* The child's base is its share of this sound's, and it starts as much above or below it as this sound is. */
 static void start_child(struct block_sound *b, const struct child_grain *g)
 {
-    struct block_start start = {.pan = b->game_pan,
+    struct block_start start = {.volume = b->game_volume * b->base_volume / FULL_VOLUME,
+                                .pan = b->game_pan,
                                 .modifier = b->game_modifier,
                                 .bend = b->game_bend,
                                 .base_volume = g->volume,
@@ -44,8 +44,6 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
     if (g->pan < 0)
         start.base_pan =
             is_random(g->volume) ? (s32)(random_next() % 360) : child_register(b, g->pan) * 360 / 127;
-    start.base_volume = start.base_volume * b->base_volume / FULL_VOLUME;
-    start.volume = b->own_volume * SND_VOLUME_FULL / b->base_volume;
     child = block_start(bank, index, &start);
     if (child)
         sound_add_follower(&b->sound, &child->sound);

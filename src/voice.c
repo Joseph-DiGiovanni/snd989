@@ -468,6 +468,8 @@ void voice_set_tone(struct voice *v, const struct tone *tone)
     v->tone_volume = tone->volume;
     v->program_volume = FULL_VOLUME;
     v->tone_pan = tone->pan;
+    v->tone_priority = tone->priority;
+    v->tone_flags = tone->flags;
     /* A new level keeps the signs of the last one, and this is the first. */
     v->pair.left = v->pair.right = 0;
 }
