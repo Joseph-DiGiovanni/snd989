@@ -973,3 +973,8 @@ held. A replacement keys both on when both pieces are there.
 ## 2.9.5
 
 The parts of this page that are not named here are as in US.
+
+- **0x37**: the piece that was being read is not sent to the main processor any more, and the defect with the
+  endless read is gone (the one after cause 0x42 is not).
+- **0x38** refused because a data read is under way: the packet gets the word 1, not 0, at +0, and that is sent
+  before the error 0x13. The main processor goes on waiting until the running read ends.

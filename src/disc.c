@@ -205,7 +205,7 @@ static void finish_data_read(s32 error)
 
     if (error) {
         report_error_with(ERR_DATA_READ, error, data.sector, data.count, (u32)data.to);
-    } else if (data.to_main) {
+    } else if (data.to_main && !data.break_off) {
         if (!send_to_main(data_buffer, data.to, bytes)) {
             report_error(ERR_DATA_NOT_SENT);
             error = READ_ERROR;
@@ -377,7 +377,7 @@ static s32 refuse(enum snd_error cause, s32 error)
 {
     data.error = error;
     report_error(cause);
-    status_send(0, error);
+    status_send(error == READ_BUSY, error);
     return 0;
 }
 
