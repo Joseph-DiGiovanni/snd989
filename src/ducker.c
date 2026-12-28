@@ -76,6 +76,8 @@ void duckers_tick(void)
     if (!any)
         return;
     active = voices_active_channels();
+    if (!active)
+        return;
     for (int i = 0; i < DUCKERS; i++) {
         bool triggered;
 

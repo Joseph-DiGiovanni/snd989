@@ -105,3 +105,14 @@ def ring_voices_wait_for_any_channel(d):
     d.check("open", d.sim.rpc_poll(opening) is not None, True)
     d.cmd(0x3C)
     d.ticks(2)
+
+
+@new_scenario(versions=SINCE_300)
+def ring_voices_are_cleared(d):
+    """When they are taken, before anything is played."""
+    d.start()
+    start = mark(d)
+    open_ring(d, SLOT, format=VOICE)
+    d.check("written", writes(d, start, "VOLL", "VOLR", "NON"),
+            [(name, 0 if name == "NON" else voice, 0) for voice in (0, 1) for name in ("VOLL", "VOLR", "NON")])
+    d.cmd(0x3C)

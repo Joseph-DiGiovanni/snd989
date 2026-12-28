@@ -6,7 +6,7 @@ import random
 import sc_streams3 as streams
 import sc_voices as old
 from harness import scenario
-from sc_voices import effect_bank, expect, mark, plain, play, registers, trunc, writes
+from sc_voices import FREE, effect_bank, expect, mark, plain, play, registers, trunc, writes
 FROM_13 = ("2.9.13",)
 FULL = 0x10000
 CURVE = old.NEW_CURVE
@@ -180,6 +180,30 @@ def pauses_and_duckers(d):
     streams.play(d, "long", flags=1)
     d.ticks(40)
     expect(d, "cued", registers(d, 0)[0], full)
+
+
+# ---- taking a voice ----
+
+@scenario(versions=("3.0.0",))
+def silent_when_taken(d):
+    """A voice is silent from the moment it is taken, whoever takes it, and what it played is not heard on."""
+    d.start()
+    bank = d.bank(effect_bank(plain(priority=20), plain(priority=30)))
+    d.cmd(0x4E, 0, 0, 0)
+    first = play(d, bank)
+    d.ticks(3)
+    m = mark(d)
+    expect(d, "reserved", d.cmd(0x44, 0, 25), 0)
+    expect(d, "writes", [w[1:] for w in writes(d, m)], [("VOLL[0]", 0), ("VOLR[0]", 0), ("NON[0]", 0)])
+    expect(d, "the sound", d.cmd(0x19, first), 0)
+    expect(d, "not stolen", play(d, bank, 1), 0)
+    d.cmd(0x45, 0)
+    m = mark(d)
+    play(d, bank, 1)
+    expect(d, "start", [w[1:] for w in writes(d, m)],
+           [("VOLL[0]", 0), ("VOLR[0]", 0), ("NON[0]", 0), ("VOLL[0]", 0x1FFE), ("VOLR[0]", 0x1FFE),
+            ("VMIXL[0]", 0xFFFFFF), ("VMIXR[0]", 0xFFFFFF), ("NON[0]", 0), ("PITCH[0]", 0x1000),
+            *[("LSAX[0]", 0x5000)] * True, ("SSA[0]", 0x5040), ("ADSR1[0]", 0xF), ("ADSR2[0]", FREE)])
 
 
 @scenario(versions=("2.9.13", "3.0.0"))

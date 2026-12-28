@@ -636,12 +636,13 @@ void voices_disown(const struct sound *owner)
 }
 
 static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }
+static bool is_paused(const struct voice *v) { return v->owner && v->owner->paused; }
 
 void voices_write_channel_volumes(u32 channels)
 {
     voices_lock();
     for (struct voice *v = voices; v < voices + VOICES; v++)
-        if (has_sound(v) && channels >> v->channel & 1)
+        if (has_sound(v) && !is_paused(v) && channels >> v->channel & 1)
             voice_write_volume(v);
     voices_unlock();
 }
@@ -651,7 +652,7 @@ u32 voices_active_channels(void)
     u32 channels = 0;
 
     for (const struct voice *v = voices; v < voices + VOICES; v++)
-        if (has_sound(v) && !(v->owner && v->owner->paused))
+        if (has_sound(v))
             channels |= 1u << v->channel;
     return channels;
 }

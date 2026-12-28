@@ -154,6 +154,115 @@ def noise(clock, delay=0, kind=9, **more):
     return kind, delay, tone(center=clock, **{"flags": NOISE, **more})[2]
 
 
+@scenario(("3.0.0",))
+def noise_tones(d):
+    """The center note is the noise clock; the bend moves it, 32 steps at most, within 0 to 63; pitch does not."""
+    d.start()
+    for kind in 9, 1:
+        b, h = begin(d, sound([noise(40, kind=kind), wait()]), pitch=500)
+        d.ticks()
+        t = d.sim.tick
+        d.check("clock", d.sim.trace("core_attr")[-1].value, 40)
+        d.check("noise", [v.noise for v in d.sim.voices()], [1])
+        for value, clock in (16384, 56), (32767, 63), (-32768, 8), (-1, 40), (1024, 41), (0, 40):
+            d.cmd(0x1F, h, value)
+            d.check(f"bend {value}", d.sim.trace("core_attr")[-1].value, clock)
+        d.cmd(0x1E, h, 72 * 128)
+        d.cmd(0x20, h, 1000)
+        d.check("no pitch", writes(d, t, "PITCH"), [])
+        d.check("clocks written", len(writes(d, t, "NOISE_CLOCK")), 8)
+        d.cmd(0x13, h)
+        d.ticks(2)
+        d.cmd(0x14, h)
+        d.ticks(2)
+        d.cmd(0x18)
+        d.ticks(2)
+    b, h = begin(d, sound([set_bend(-127), noise(10), set_bend(127, delay=2), wait()]))
+    d.ticks()
+    d.check("low", d.sim.trace("core_attr")[-1].value, 0)
+    d.ticks(3)
+    d.check("high", d.sim.trace("core_attr")[-1].value, 42)
+
+
+@scenario(("3.0.0",))
+def one_noise_tone_for_each_core(d):
+    """Core 0 first, then core 1, then none, unless the priority is higher than that of the core's last one."""
+    d.start()
+    errors(d)
+    b = d.bank(bank(*(sound([noise(20 + p, priority=p), wait(40), end()]) for p in range(8))))
+    seen = []
+    for p in 0, 0, 0, 3, 3, 3, 2, 4:
+        t = d.sim.tick
+        h = d.cmd(0x11, b, p, 1024, 0, 0, 0)
+        d.ticks()
+        seen.append((p, key_ons(d, t + 1), d.sim.trace("core_attr")[-1].where))
+    d.check("voices", seen, [(0, [(0, [0])], 0), (0, [(0, [24])], 1), (0, [], 1), (3, [(0, [1])], 0), (3, [(0, [25])], 1), (3, [], 1),
+                             (2, [], 1), (4, [(0, [2])], 0)])
+    d.check("noise", [v.number for v in d.sim.voices() if v.noise], [0, 1, 2, 24, 25])
+    d.ticks(60)
+    t = d.sim.tick
+    play(d, b, 0)
+    d.ticks()
+    d.check("free again", key_ons(d, t + 1), [(0, [0])])
+
+
+@scenario(versions=("3.0.0",))
+def a_noise_of_a_priority_below_0(d):
+    """It gets no voice, though both cores are free; a plain tone does. Started with -60, a priority p with flags 2 and 4 becomes -60 p / 950."""
+    d.start()
+    rule = 6
+    for name, tones, want in (("-3", [noise(20, priority=50, flags=NOISE | rule)], []),
+                              ("-1", [noise(20, priority=16, flags=NOISE | rule)], []),
+                              ("0", [noise(20, priority=15, flags=NOISE | rule)], [(0, 1)]),
+                              ("-3 and 0", [noise(20, priority=50, flags=NOISE | rule), noise(21, priority=1, flags=NOISE | rule)], [(0, 1)]),
+                              ("-3 and a noise without the rule", [noise(20, priority=50, flags=NOISE | rule), noise(21, priority=0)], [(0, 1)]),
+                              ("-1 in the bank", [noise(20, priority=0xFF)], []),
+                              ("-1 in the bank, no noise", [tone(priority=0xFF)], [(0, 0)]),
+                              ("-3, no noise", [tone(priority=50, flags=rule)], [(0, 0)])):
+        b = d.bank(bank(sound([*tones, wait()])))
+        d.check(f"{name}: starts", d.cmd(0x11, b, 0, -60, 0, 0, 0) != 0, True)
+        d.ticks(2)
+        d.check(name, [(v.number, v.noise) for v in d.sim.voices()], want)
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario(versions=("3.0.0",))
+def a_noise_counts_with_the_priority_it_started_with(d):
+    """The volume changes the priority of its voice by the rule, but not the one that a new noise is compared with."""
+    d.start()
+    b = d.bank(bank(sound([noise(20, priority=126, flags=NOISE | 4), wait()]), sound([noise(21, priority=110), wait()])))
+    for first, then, want in ((1024, 661, [0, 24]),        # started with 126, its voice has 106 now
+                              (500, 1000, [0, 1, 24]),     # started with 96, its voice has 126 now
+                              (1024, 1000, [0, 24]), (500, 501, [0, 1, 24])):
+        h = play(d, b, 0, volume=first)
+        d.ticks(2)
+        d.cmd(0x1B, h, then, 0)
+        for _ in range(3):
+            d.cmd(0x11, b, 1, 1024, 0, 0, 0)
+        d.ticks(2)
+        d.check(f"{first}, then {then}", [v.number for v in d.sim.voices() if v.noise], want)
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario(("3.0.0",))
+def noise_within_the_voices_of_a_channel(d):
+    """A channel limited to one core has its noise there; a voice used for a tone afterwards is no noise."""
+    d.start()
+    d.cmd(0x4E, 2, 30, 40)
+    d.cmd(0x4E, 3, 5, 5)
+    b = d.bank(bank(sound([noise(20), wait()], channel=2), sound([noise(21), wait()], channel=3), sound([tone(), wait()], channel=3)))
+    for i, wanted in (0, 30), (1, 5):
+        t = d.sim.tick
+        play(d, b, i)
+        d.ticks()
+        d.check("voice", key_ons(d, t + 1), [(0, [wanted])])
+    play(d, b, 2)
+    d.ticks()
+    d.check("noise", [(v.number, v.noise) for v in d.sim.voices()], [(5, 0), (30, 1)])
+
+
 # ---- registers ----
 
 @scenario(versions=("2.9.13", "3.0.0"))
@@ -244,6 +353,16 @@ def pans_of_children(d):
     b = d.bank(bank(sound([child(1, -5, -5), child(1, -6, -6), random_register(0, 0, 126), wait()]), sound([wait()])))
     d.cmd(0x67, 1, 5)
     d.check("two drawn before", d.cmd(0x5D, play(d, b, 0), 0), RANDOM[6] % 127)
+
+
+@scenario(("3.0.0",))
+def a_random_delay_of_any_length(d):
+    """The most of 0x1A has 24 bits and no sign; the delay it adds is cut to 16 bits with a sign."""
+    d.start()
+    t = d.sim.tick
+    begin(d, sound([random_delay(-1), tone(), random_delay(-1), tone(volume=50), wait()]))
+    d.ticks(RANDOM[0] + 3)
+    d.check("a negative delay is none", key_ons(d, t), [(RANDOM[0], [0, 1])])
 
 
 @scenario(versions=("2.9.13", "3.0.0"))
@@ -438,6 +557,18 @@ def silence_leaves_the_release_part_out(d):
         alive(d, how + ": later", h, False)
 
 
+# ---- grains of 3.0.0 ----
+
+@scenario(("3.0.0",))
+def noise_and_registers_from_the_game(d):
+    """The first volume of a tone from a register that the game gave at the start, 0x5C."""
+    mono(d)
+    b = d.bank(bank(sound([tone(volume=-3), noise(33, volume=-4), wait()])))
+    h = d.cmd(0x5C, b, 0, 1024, 0, 0, 0, 0, 0, 0, bytes([1, 2, 70, 40]), 0x47)
+    d.ticks()
+    d.check("levels", sorted(x for _, x in levels(d)), sorted([level(1024, 127, 70), level(1024, 127, 40)]))
+
+
 @scenario(versions=("2.9.13", "3.0.0"))
 def waiting_for_voices_that_were_let_go(d):
     """After 0x29, 0x26 goes on at once."""
@@ -575,6 +706,31 @@ def running_out_after_a_key_off(d):
     alive(d, "soon", h, False)
     d.ticks(400)
     alive(d, "later", h, False)
+
+
+@scenario(("3.0.0",))
+def a_changed_record(d):
+    """Export 109: the new volume and pan are heard at once, in the children too."""
+    mono(d)
+    b, h = begin(d, sound([tone(), child(1, volume=80), wait()], volume=100), sound([tone(), wait()]), volume=900)
+    d.ticks()
+    record = b + 0x40
+    d.sim.write(record, bytes([60]))
+    d.sim.call("snd989", 109, record)
+    d.check("levels", sorted(x for _, x in levels(d)), sorted([level(900, 60, 127), level(900 * 60 // 127, 80, 127)]))
+
+
+# ---- in detail ----
+
+@scenario(("3.0.0",))
+def a_noise_is_set_up_in_three_steps(d):
+    """The voice is cleared as for any tone, cleared once more with its NON bit, and then started with it."""
+    mono(d)
+    t = d.sim.tick
+    begin(d, sound([noise(30), wait()]))
+    loud = level(1024, 127, 127)
+    d.check("writes", [(r.register, r.value) for r in d.sim.trace("set_param", "set_switch") if r.tick >= t and r.register in ("VOLL", "VOLR", "NON")],
+            [("VOLL", 0), ("VOLR", 0), ("NON", 0), ("VOLL", 0), ("VOLR", 0), ("NON", 1), ("VOLL", loud), ("VOLR", loud), ("NON", 1)])
 
 
 @scenario(versions=("2.9.13", "3.0.0"))

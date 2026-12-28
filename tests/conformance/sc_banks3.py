@@ -8,7 +8,7 @@ import tempfile
 import harness
 import makebank as mb
 from harness import scenario
-from sc_banks import effects, play, state
+from sc_banks import effects, patched, play, state
 
 FROM_13 = ("2.9.13",)
 
@@ -81,6 +81,55 @@ def disc():
                 f.write(data)
         atexit.register(os.unlink, _image)
     return _image
+
+
+# ---- the format ----
+
+@scenario(versions=("3.0.0",))
+def format_number(d):
+    """The number after "SBlk": below 2 is refused before the samples are read; others are not told apart."""
+    d.start()
+    catch_errors(d)
+    data = effects(2)
+    at = struct.unpack_from("<I", data, 8)[0] + 4
+    for number in (0, 1, 2, 3, 4, 0xFFFFFFFF):
+        sent = len(d.sim.trace("voice_trans"))
+        bank = d.bank(patched(data, at, number))
+        d.check(f"{number} from main memory", bank != 0, number >= 2)
+        d.check("last error", d.cmd(0x52), 0)
+        errors(d, "errors", *([0x71] if number < 2 else []))
+        d.check("memory", d.cmd(0x4A) == 0x1FAFC0, bank == 0)
+        d.check("samples", len(d.sim.trace("voice_trans")) > sent, bank != 0)
+        if bank:
+            d.cmd(6, bank)
+            bank = d.bank(patched(data, at, number), "iop")
+            d.check(f"{number} from IOP memory", bank != 0, True)
+            d.cmd(6, bank)
+        errors(d, "no errors")
+
+
+@scenario(versions=("3.0.0",))
+def grain_data(d):
+    """The tone of a grain lies where its argument says, and gets the address of its sample. The upper half of the delay
+    is not read."""
+    d.start()
+    data = bytearray(effects(2))
+    at = 24
+    grains, tones = struct.unpack_from("<2I", data, at + 0x20)[0], struct.unpack_from("<I", data, at + 0x34)[0]
+    words = [struct.unpack_from("<Ii", data, at + grains + 8 * i) for i in range(2)]
+    d.check("grains", words, [(0x01000000, 0), (0x01000018, 0)])
+    struct.pack_into("<IhH", data, at + grains, 0x01000018, 0, 0x55AA)      # the first sound plays the second tone
+    struct.pack_into("<IhH", data, at + grains + 8, 0x01000000, 3, 0x7FFF)
+    bank = d.bank(bytes(data))
+    for i, sample in enumerate((0x5040 + 128, 0x5040)):
+        since = d.sim.time
+        h = play(d, bank, i)
+        d.ticks(6)
+        starts = [r.value for r in d.sim.trace("set_addr") if r.time >= since and r.register == "SSA"]
+        d.check(f"sound {i}", starts, [sample])
+        d.check("its voice", d.voice(0))
+        d.cmd(0x15, h)
+        d.ticks(2)
 
 
 @scenario(versions=("2.9.13", "3.0.0"))

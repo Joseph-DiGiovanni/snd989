@@ -14,6 +14,7 @@ SINCE_2913 = ("2.9.13", "3.0.0")
 SINCE_300 = ("3.0.0",)
 NOT_300 = ("2.9.13",)          # what 3.0.0 does as PAL
 PRELOAD_NOT, TWO_VOICES, OWN_VOLUME, IN_IOP, IN_EE = 8, 0x20, 0x40, 0x800, 0x2000
+RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000     # the last one is not used
 
 
 def new_scenario(**options):
@@ -647,6 +648,61 @@ def command_without_a_function(d):
     errors(d)
     d.check("results", [d.cmd(0x2B), call(d, 120)], [0, 0])
     d.check("causes", causes(d), [(0x6C, 0)] * 2)
+
+
+# ---- files from a ring in memory ----
+
+class Source:
+    """A file in a ring in memory with its control block, written on as it is read. ee: which of the two are in the main
+    processor's memory, block and data."""
+
+    def __init__(self, d, data, size=0xC000, block_in_ee=False, data_in_ee=False, before=0, after=0, semaphore=-1, place=0):
+        block_in_ee = data_in_ee = True
+        self.d, self.data, self.size, self.block_in_ee = d, bytes(place) + data, size, block_in_ee
+        self.memory = d.sim.ee if data_in_ee else d.sim.ram
+        self.control = d.sim.ee if block_in_ee else d.sim.ram
+        self.ring = d.ee_data(bytes(size)) if data_in_ee else d.sim.alloc(size)
+        words = [size, self.ring, self.ring + place, 0x1234, before, after, semaphore, 0x99] + [0x77] * 8
+        self.at = d.ee_data(bytes(64)) if block_in_ee else d.sim.alloc(64)
+        d.sim.write(self.at, words, self.control)
+        self.written = self.taken = 0
+        self._write(size)
+
+    def _write(self, count):
+        end = min(self.written + count, len(self.data))
+        while self.written < end:
+            at = self.written % self.size
+            part = self.data[self.written:min(end, self.written + self.size - at)]
+            self.memory[self.ring + at:self.ring + at + len(part)] = part
+            self.written += len(part)
+
+    def words(self, count=4):
+        return self.d.sim.words(self.at, count, self.control)
+
+    def go_on(self):
+        """Fills what the driver has read."""
+        taken = self.words()[3]
+        self._write(taken - self.taken)
+        self.taken = taken
+
+    def play(self, handle, ticks=4000):
+        """Goes on until the stream has ended, or for so many ticks."""
+        for _ in range(ticks):
+            if self.d.cmd(0x4F, handle) == -1:
+                break
+            self.d.ticks(1)
+            self.go_on()
+
+
+def start_source(d, source, flags=RING_IOP, second=None, **more):
+    words = dict(volume=1024, pan=0, channel=2, behind=0, offset=0, tag=0)
+    words.update(more)
+    if flags & RING_IOP:
+        flags ^= RING_IOP | RING_EE
+    handle = d.cmd(0x2C, source.at, second.at if second else 0, words["volume"] << 16 | words["offset"],
+                   (words["pan"] & 0xFFFF) << 16, words["channel"], words["behind"], words["tag"], flags)
+    d.check("handle", handle)
+    return handle
 
 
 # ---- reads that fail ----

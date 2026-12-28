@@ -96,8 +96,13 @@ s32 volume_of_game(s32 volume, s32 base)
     return min_s32((volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : volume) * base >> 10, FULL_VOLUME);
 }
 
-static void set_channel_volume(s32 channel, s32 volume)
+void snd_set_channel_volume(s32 channel, s32 volume)
 {
+    if (channel == NO_CHANNEL) {
+        report_error(ERR_CHANNEL_NOT_SETTABLE);
+        return;
+    }
+    volume = clamp_s32(volume, 0, SND_VOLUME_FULL);
     if (channel >= 0 && channel < CHANNELS)
         channel_volumes[channel] = volume;
     callback_channel_volume(channel, volume);
@@ -112,17 +117,6 @@ static void set_channel_volume(s32 channel, s32 volume)
         voices_write_channel_volumes(1u << channel);
         ring_channel_changed(channel);
     }
-}
-
-void snd_set_channel_volume(s32 channel, s32 volume)
-{
-    if (channel == NO_CHANNEL) {
-        report_error(ERR_CHANNEL_NOT_SETTABLE);
-        return;
-    }
-    volume = clamp_s32(volume, 0, SND_VOLUME_FULL);
-    if (channel < 0 || channel >= CHANNELS || channel_volumes[channel] != volume)
-        set_channel_volume(channel, volume);
 }
 
 s32 snd_get_channel_volume(s32 channel)
@@ -150,13 +144,16 @@ static void set_up_mixer(u32 flags)
     sceSdSetCoreAttr(SD_CORE_SPDIF_MODE, (flags & SND_START_DVD ? SD_SPDIF_MEDIA_DVD : 0) |
                                              (flags & SND_START_MAY_COPY ? 0 : SD_SPDIF_COPY_PROHIBIT));
     sceSdSetCoreAttr(SD_CORE_EFFECT_ENABLE | 0, 0);
+    sceSdSetCoreAttr(SD_CORE_EFFECT_ENABLE | 1, 0);
 }
 
 void volume_start(u32 flags)
 {
     if (!(flags & SND_START_LEAVE_CHIP))
         set_up_mixer(flags);
+    for (s32 channel = NO_CHANNEL; channel < CHANNELS; channel++)
+        channel_volumes[channel] = SND_VOLUME_FULL;
     for (s32 channel = 0; channel < SOUND_CHANNELS; channel++)
         snd_set_channel_volume(channel, SND_VOLUME_FULL);
-    set_channel_volume(MASTER_CHANNEL, SND_VOLUME_FULL);
+    snd_set_channel_volume(MASTER_CHANNEL, SND_VOLUME_FULL);
 }
