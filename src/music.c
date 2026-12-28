@@ -532,72 +532,38 @@ const struct sound_class group_class = {
     .step = step_group, .stop = stop_group, .pause = pause_group, .resume = resume_group,
     .set_volume_pan = set_group_volume_pan, .set_modifier = set_group_modifier};
 
-static struct sequence_block *block_of_part(void *handle_word)
+static struct sequence *part_of(void *handle_word)
 {
-    return (struct sequence_block *)((u8 *)handle_word - offsetof(struct sequence_block, handle));
+    return &((struct sequence_block *)((u8 *)handle_word - offsetof(struct sequence_block, handle)))->part;
 }
 
 static u32 last_channel(const struct sequence *q) { return q->status & 15; }
 
-/* NULL if the music is gone or the driver was shut down while the call waited for the voice lock. */
-static struct sequence *begin_change_of_part(void *part, enum voice_call *call)
-{
-    struct sequence_block *block = block_of_part(part);
-
-    tick_hold();
-    *call = voices_wait_for_lock();
-    if (*call == CALL_REFUSED || (*call == CALL_HAS_WAITED && !music_is_loaded(&block->head)))
-        return NULL;
-    return &block->part;
-}
-
-static void end_change_of_part(enum voice_call call)
-{
-    voices_end_call(call);
-    tick_release();
-}
-
 void snd_music_note_on(void *part)
 {
-    enum voice_call call;
-    struct sequence *q = begin_change_of_part(part, &call);
-
-    if (q)
-        note_on(q, last_channel(q), q->position[0], q->position[1]);
-    end_change_of_part(call);
+    struct sequence *q = part_of(part);
+    note_on(q, last_channel(q), q->position[0], q->position[1]);
 }
 
 void snd_music_note_off(void *part)
 {
-    enum voice_call call;
-    struct sequence *q = begin_change_of_part(part, &call);
-
-    if (q)
-        note_off(q, last_channel(q), q->position[0]);
-    end_change_of_part(call);
+    struct sequence *q = part_of(part);
+    note_off(q, last_channel(q), q->position[0]);
 }
 
 void snd_music_bend(void *part)
 {
-    enum voice_call call;
-    struct sequence *q = begin_change_of_part(part, &call);
-
-    if (q)
-        set_bend(q, last_channel(q), q->position[0] | q->position[1] << 7);
-    end_change_of_part(call);
+    struct sequence *q = part_of(part);
+    set_bend(q, last_channel(q), q->position[0] | q->position[1] << 7);
 }
 
 void snd_music_let_go(void *part)
 {
-    enum voice_call call;
-    struct sequence *q = begin_change_of_part(part, &call);
+    struct sequence *q = part_of(part);
+    u32 channel = 1u << last_channel(q);
 
-    if (q) {
-        u32 channel = 1u << last_channel(q);
-        q->sustained &= ~channel;
-        let_go_of_held(q, channel);
-    }
-    end_change_of_part(call);
+    q->sustained &= ~channel;
+    let_go_of_held(q, channel);
 }
 
-void snd_music_reset_channels(void *part) { reset_channels(&block_of_part(part)->part); }
+void snd_music_reset_channels(void *part) { reset_channels(part_of(part)); }

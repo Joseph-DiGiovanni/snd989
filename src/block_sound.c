@@ -552,7 +552,12 @@ bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_r
 
 u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start)
 {
-    const struct block_sound *b = block_start(bank, index, start);
+    const struct block_sound *b;
+
+    if (index >= 0 && index < bank->sound_count && bank->sounds[index].grain_count
+        && voices_wait_for_lock() && (voices_closing() || !bank_is_loaded(&bank->head)))
+        return 0;
+    b = block_start(bank, index, start);
     return b ? b->sound.handle : 0;
 }
 
@@ -632,19 +637,15 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
 {
     static const struct block_start plain = {.volume = SND_VOLUME_FULL, .base_volume = -1, .base_pan = -1};
     struct block_bank *bank = (struct block_bank *)handle;
-    const struct block_record *record;
-    struct block_sound *b = NULL;
+    const struct block_record *record = &bank->sounds[index];
+    struct block_sound *b;
     u32 result = 0;
-    enum voice_call call;
 
     grain = (s16)grain;
-    if (!bank->sounds[index].grain_count)
+    if (!record->grain_count)
         return 0;
     tick_hold();
-    call = voices_wait_for_lock();
-    record = &bank->sounds[index];
-    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded(handle)))
-        b = take_block(bank, record, &plain);
+    b = take_block(bank, record, &plain);
     if (b) {
         s32 extra;
         b->position = grain;
@@ -660,7 +661,6 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
             result = b->sound.handle;
         }
     }
-    voices_end_call(call);
     tick_release();
     return result;
 }

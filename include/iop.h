@@ -105,7 +105,7 @@ int DelayThread(int microseconds);
 void USec2SysClock(u32 microseconds, struct sys_clock *clock);
 
 /* thsemap */
-enum { SA_THPRI = 1 };           /* the most urgent thread goes first, not the first that came */
+enum { SA_THPRI = 1 };                  /* the most urgent thread first, not the one that has waited longest */
 struct sema_param {
     u32 attr, option;
     int initial, max;

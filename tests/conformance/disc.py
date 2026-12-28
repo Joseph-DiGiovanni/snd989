@@ -26,6 +26,9 @@ Left out are the sounds with a sine whose step is more than a period, and those 
 original reads other memory than its table there, and sounds different itself when it is loaded elsewhere
 (60-blocks.md, "Great steps").
 
+Two sounds of Jak II are left out with 3.0.0, because the original never ends them (60-blocks.md, "3.0.0",
+"Families of more than two").
+
 All that both drivers write to the sound chip, transfer, read from the disc and answer must be the same."""
 import argparse
 import bisect
@@ -44,6 +47,7 @@ SECTOR = 2048
 Item = collections.namedtuple("Item", "kind sector size count")
 TONE, OSCILLATOR, CHILD, BRANCH, TEST, SINE, PERIOD = 1, 4, 5, 8, 0x22, 1, 1 << 27
 NOISE = 9       # a tone, too
+NEVER_END = {(682858, 31): {29, 30}}       # by sector and count of sounds, in 3.0.0
 
 
 def find(path):
@@ -168,7 +172,8 @@ def register_values(data, count):
 
 def setup(d):
     d.start()
-    d.check("disc access", d.cmd(0x2A, 1, 0x2000, 1, 1))
+    buffers = 10 if d.version >= "3" else 1      # files have up to 5 channels then
+    d.check("disc access", d.cmd(0x2A, buffers, 0x2000, 1, 1))
     # A bank is read in pieces as large as there is memory for. Before the buffers of streams have been taken, a part
     # of what is left could be in a gap that only one of the drivers has.
     d.leave(0xF0000)
@@ -324,6 +329,8 @@ def job(name, items, a):
     else:
         data = content(a.iso, items[0])
         left_out, registers = without_a_table(data, items[0].count), register_values(data, items[0].count)
+        if a.version >= "3.0.0":
+            left_out |= NEVER_END.get((items[0].sector, items[0].count), set())
         function = lambda d: play_bank(d, items[0], a.seconds, times, left_out, registers)
         if left_out:
             note = f", without {', '.join(map(str, sorted(left_out)))}"
@@ -353,7 +360,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.13")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.0")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")
@@ -393,7 +400,7 @@ def main():
         what = {"bank": "sounds", "music": "pieces of music"}.get(kind, "streams")
         print(f"{len(counts)} {what}, {sum(map(bool, counts))} of them heard")
     if left_out:
-        print(f"{left_out} sounds left out: their sine leaves its table")
+        print(f"{left_out} sounds left out: their sine leaves its table, or the original never ends them")
     return 0 if good == len(todo) else 1
 
 

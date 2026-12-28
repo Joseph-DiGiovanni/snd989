@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The plans of fuzz.py: random banks and music, a disc with streams, and random commands.
+"""The plans of fuzz.py for all versions: random banks and music, a disc with streams, and random commands.
 
 A plan keeps away from what docs/spec asks a replacement to do differently, and only from that:
 
@@ -10,6 +10,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   and 0x46 only time passes, and no stream plays; exported 90 and 91 only for voices reserved with priority
   127; ten ticks pass after each change of a reverb type; and a voice is given back only if nobody can have
   taken it.
+- 20-voices.md, 3.0.0: no tone dies away slowly, because a stream that takes its voice and is stopped before the key-on
+  leaves it dying, and what the original does with it after 0x35 depends on memory that it has given back.
 - 60-blocks.md: in 2.6.8 no grain starts or stops another sound.
 - 20-voices.md, 2.8.2 and before: no sound is paused or continued once a bank has been unloaded, because a voice that a stream
   or 0x44 has taken gets its pitch from the memory of its old bank then; and no tone takes its pan from a register.
@@ -103,12 +105,16 @@ def envelope(r):
 
 def block_tone(r, delay=0):
     adsr1, adsr2 = envelope(r)
+    if mb.block_version > 1:            # no slow release from 3.0.0 on, as in music_tone
+        adsr2 = adsr2 & ~0x3F | min(adsr2 & 0x1F, 10)
     volume = r.choice([r.randint(0, 127), 127, -1, -2, -3, -4, -5, -9])
     pan = r.choice([r.randint(0, 359), 0, 0, -1, -2, -4, -5, -30])
-    return g.tone(r.randrange(6), volume, pan, r.choice([r.randint(0, 126), 64, 126]),
-                  r.choice([-60, -60, 60, r.randint(-90, -30), r.randint(30, 90)]), r.randint(0, 127),
-                  r.randint(0, 24), r.randint(0, 24), adsr1, adsr2, r.choice([0, 0, 1, 1, 2, 3, 4, 5, 6, 7]),
-                  delay=delay)
+    words = [r.randrange(6), volume, pan, r.choice([r.randint(0, 126), 64, 126]),
+             r.choice([-60, -60, 60, r.randint(-90, -30), r.randint(30, 90)]), r.randint(0, 127),
+             r.randint(0, 24), r.randint(0, 24), adsr1, adsr2, r.choice([0, 0, 1, 1, 2, 3, 4, 5, 6, 7])]
+    if mb.block_version > 1 and r.random() < 0.15:          # noise, from 3.0.0 on
+        words[-1] |= 8
+    return g.tone(*words, delay=delay)
 
 
 def oscillator(r, delay):
@@ -116,6 +122,12 @@ def oscillator(r, delay):
                  r.choice([r.randint(0, 1024), r.randint(0, 200), 1024]),
                  r.choice([r.randint(1000, 4000000), r.randint(1000000, 60000000)]),
                  r.randint(0, 2048), r.randrange(4), r.randrange(4), r.randrange(2048), delay=delay)
+
+
+def amount(r):
+    """What is added to a register; the grains of 8 bytes, from 3.0.0 on, have only a byte for it."""
+    x = r.randint(-200, 200)
+    return x if mb.block_version < 2 else max(-128, min(127, x))
 
 
 def any_plain_grain(r, delay):
@@ -129,7 +141,7 @@ def any_plain_grain(r, delay):
         lambda: g.random_register(r.randrange(4), *sorted((r.randint(-128, 127), r.randint(-128, 127))),
                                   delay=delay),
         lambda: g.increment(r.randrange(4), delay), lambda: g.decrement(r.randrange(4), delay),
-        lambda: g.add_register(r.randrange(4), r.randint(-200, 200), delay),
+        lambda: g.add_register(r.randrange(4), amount(r), delay),
         lambda: g.key_off(delay), lambda: g.silence(delay),
         lambda: g.test(r.randrange(4), r.randint(0, 3), r.randint(-128, 127), delay),
         lambda: g.grain(r.choice([0, 2, 3]), delay=delay),
@@ -144,7 +156,7 @@ def global_grain(r, delay):
         lambda: g.set_register(register(), r.randint(-128, 127), delay), lambda: g.grain(0x2C, either(), either(), delay=delay),
         lambda: g.random_register(register(), *sorted((r.randint(-128, 127), r.randint(-128, 127))), delay=delay),
         lambda: g.increment(register(), delay), lambda: g.decrement(register(), delay),
-        lambda: g.add_register(either(), r.randint(-200, 200), delay),
+        lambda: g.add_register(either(), amount(r), delay),
         lambda: g.test(register(), r.randint(0, 3), r.randint(-128, 127), delay)])()
 
 
@@ -375,7 +387,7 @@ def music_bank(seed, version):
             parts.append(make(events + [(r.randint(60, 480), mb.end())]))
         music = mb.group(parts, ident)
         records = [mb.music_record(5, ident, r.choice([127, 100]), channel(), r.choice([0, 0, 90]))] + records
-    programs = [instrument(r, version < "2.9.3") for _ in range(programs)]
+    programs = [instrument(r, version >= "3" or version < "2.9.3") for _ in range(programs)]
     data = mb.music_bank(programs, records=records, id=ident, number=number,
                          samples=some_samples(r), music=music)
     return data, dict(kind="music", sounds=len(records), group=not single, music=3 if single else 1,
@@ -387,6 +399,7 @@ _banks = {}
 
 def bank_of(seed, version):
     if (seed, version) not in _banks:
+        harness.set_formats(version)
         make = music_bank if random.Random(f"kind {seed}").random() < (0.1 if version == "2.9.13" else 0.4) else block_bank
         _banks[seed, version] = make(seed, version)
     return _banks[seed, version]

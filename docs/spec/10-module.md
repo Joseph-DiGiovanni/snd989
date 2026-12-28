@@ -1252,3 +1252,46 @@ Export 108 returns 0 for a place from 129 on.
 
 Error `35` has the voice's address as a second value, and `49` the voice as its first
 ([streams](70-streams.md)).
+
+## 3.0.0
+
+The driver of *Jak II*, built July 3, 2003, with music and streams. (The disc has two modules; this one is
+`989SND.IRX`.) It was built before 2.9.13 but is further on. What is not named here is as in 2.9.13: arguments
+and defaults, services and buffers, tick and timer, priorities, status packet, extensions, callbacks, the
+messages about a tick that is held, and the shutdown with its 33 ms and its 10 seconds if streams play. The
+scenarios are those of `sc_module.py`, `sc_library.py`, `sc_module13.py` and `sc_module3.py` that name the
+version.
+
+**The module.** Module version 3.0 (`0x0300`), the library's still 1.8. The banner gives the version, the date
+and time and the libraries' revision, 2.7.2, and then the two addresses that 2.9.13 prints. In memory it takes
+166,344 bytes. After the start 21,504 bytes less are free on the IOP than with 2.9.13. It takes the functions of
+the other libraries that 2.9.13 takes.
+
+**Startup.** Effect enable = 0 is written for core 1, too, right after core 0. All else, the flags included, is
+as in 2.9.13. The semaphore for loading is not made, and error `73` does not exist.
+
+**Commands.** There are 104, up to `0x67`, as in 2.9.13, but:
+
+| No. | In 3.0.0 | Page |
+|---|---|---|
+| `28`, `29` | back as in PAL: registers of combined music | 50 |
+| `11`, `12`, `5C` | records of kind 4 and 5 of a music bank start again | 30, 50 |
+| `5D` to `5F` | for combined music, too, as in PAL | 50, 60 |
+| `02`, `03`, `57` | block banks of version 2 and up only; `59` does not check it, but a replacement does | [40](40-banks.md) |
+
+`0x68` and above crash the driver; a replacement does nothing.
+
+**Exports.** There are 126, 0 to 125, as in 2.9.13, but 44, 45, 81, 82, 83, 85 and 86 do again what they do in
+PAL ([music by hand](#music-by-hand)).
+
+**Transfers and the voice lock.** A load waits for the sound chip in a loop, as in PAL, and not asleep
+([40-banks.md](40-banks.md)). The interrupt handler of a transfer wakes no load. Data to the main processor go
+as in 2.9.13, with the defect of the one semaphore. That it hangs the driver was not seen; nothing rules it out
+*(read, not run)*.
+
+**Errors.** `1C`, `1D`, `4E`, `59`, `5C`, `60`, `61`, `62` and `68` for music are back. New is `71`, a block
+bank of version 0 or 1. `42` for the memory of streams has the size 80 where 2.9.13 has 84
+([70-streams.md](70-streams.md)).
+
+**Costs.** In instructions of the simulator: 384 in a tick without sounds (2.9.13: 417), 1431 to start an effect
+of one tone (1295), 227 for its `1B` (221), 560 in a tick with music that waits (PAL: 593).

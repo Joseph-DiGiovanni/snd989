@@ -631,3 +631,76 @@ SPU memory is still lost if a later piece of the samples can not be read or sent
 **On the discs** of *Going Commando* (two editions) are 124 different block banks, 91 on each: format 1, container
 kind 3, two parts, part 1 at 0x18, flags 4, without names and user data. They have up to 259 sounds and 2,552 to
 1,704,940 bytes. No music bank was found.
+
+## 3.0.0
+
+Differences from 2.9.13. The scenarios are those of `sc_banks.py` and `sc_banks3.py` that name the version.
+
+- **Block banks** have a new format, with a header of 0x40 bytes, grains of 8 bytes and the grain data, see
+  "Block banks" below. Numbers 0 and 1 at +4 are refused with error 0x71 by commands 0x02, 0x03 and 0x57 and
+  their exports; the result is 0, and command 0x52 gives 0. Command 0x59 does not check it; a replacement
+  refuses there too.
+- **Music banks and sequences** are those of PAL, group blocks of version 1 included, and their records can be
+  started, but for tone sounds.
+- **Loading in pieces** (0x6A, export 129) is not there.
+- **Waiting.** With both DMA channels taken a load looks for one in a loop, and gets it as soon as it is given back.
+  The end of a transfer is waited for in a loop too, not asleep: threads with a lower priority than the load stand
+  still until then. Both are as in PAL.
+- *Defect:* **0x59 without enough SPU memory** for the samples reports its errors (0x20 and 0x1A) and command 0x52
+  gives 0x103, but the result is the bank all the same, without samples. When it is unloaded, SPU memory is given
+  back that it never had, and can be given out twice after that. A replacement does what 2.9.13 does: result 0 and
+  error 0x12, with nothing kept.
+- **Unloading** is as in 2.9.13; music goes as in PAL.
+
+### Block banks
+
+Only a new format is taken, in which the grains are smaller and share their data. The container is as before.
+Part 1 begins with a header of 0x40 bytes:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 to +0x2F | | as in section 2, but the number at +4 is 3. Any number from 2 up (unsigned) is taken, and read in the same way |
+| +0x30 | u32 | 0; the driver's own when loaded |
+| +0x34 | u32 | offset of the *grain data* |
+| +0x38 | u32 | offset of the name block, with flag 0x100 |
+| +0x3C | u32 | offset of the user data, with flag 0x200 |
+
+Name block and user data are as in PAL.
+
+**Sound record**, 12 bytes as in section 3, with the limit at +5 as in 2.9.13. The offset of the first grain
+counts from the grain table, whose grains are 8 bytes now; a record without grains has -8 on the discs.
+
+**Grain**, 8 bytes:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| +0 | u32 | bits 24 to 31 the type; bits 0 to 23 the argument |
+| +4 | s16 | delay before the grain, in ticks |
+| +6 | s16 | 0 on the disc, not read |
+
+| Type | Argument |
+|---|---|
+| 0x01, 0x04 to 0x09 | an offset without a sign from the start of the grain data. There is what used to be at +8 of the grain |
+| 0x1A | one number without a sign |
+| others | three s8: the first in bits 0 to 7, the second in bits 8 to 15, the third in bits 16 to 23 |
+
+What lies in the grain data, at multiples of 4:
+
+| Type | Bytes | Contents |
+|---|---|---|
+| 0x01, 0x09 | 24 | a tone record (section 4), with new flags |
+| 0x04 | 16 | an oscillator, as at +8 to +0x17 of the old grain |
+| 0x05, 0x06, 0x08 | 32 | s32, s32, 4 bytes not read, s32 index of a sound, char[16] name |
+| 0x07 | 32 | s32, s32, 24 bytes for the extension |
+
+The meaning of all of it is in [60-blocks.md](60-blocks.md). Grains may share data, also those of different
+sounds. At loading the address of the samples is added to the sample offset of the tone of each grain of type
+0x01. *Defect:* it is added once for each grain, so if two of this type share a tone, both play from a wrong
+address, outside the bank. A replacement adds it once for each tone. No bank on the disc shares one. Nothing is
+added for type 0x09: such a tone without the flag for noise begins at the offset as it stands, near the start of
+the sound chip's memory. A replacement has to do the same.
+
+A bank of the old format, number 0 or 1, is refused with error 0x71 by commands 0x02, 0x03 and 0x57 and their
+exports: the result is 0, command 0x52 gives 0, and nothing stays allocated. This is found out before the
+samples are read. Command 0x59 does not check it, and the grains are then garbage. A replacement refuses there
+too, in the same way.

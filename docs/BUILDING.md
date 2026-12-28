@@ -57,8 +57,8 @@ can not really happen. In bytes:
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
 | tick | 4096 | 2704 | 1392 | a sound has ended; then grains, see below |
-| commands | 4096 | 3296 | 800 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 3048 | 1048 | the load of a bank over another; then grains |
+| commands | 4096 | 3288 | 808 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 3040 | 1056 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 416 | 1120 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 184 | 1864 | the start of a read |

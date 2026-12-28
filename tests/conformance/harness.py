@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for _path in (HERE, os.path.join(HERE, "..", "..", "tools", "iopsim")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
+import makebank  # noqa: E402
 from iopsim import Sim, SimFault, compare_traces  # noqa: E402
 
 COMMANDS, LOADS = 0x123456, 0x123457
@@ -67,8 +68,8 @@ class Version(str):
         return self in MUSIC
 
 
-MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13")))
+MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0")
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
@@ -81,9 +82,9 @@ def scenario(name=None, iso=False, versions=VERSIONS, args=(), options=None, ski
     """Makes a function a scenario, known as file.name: name is the function's unless given.
 
     iso: whether it needs the game's disc (then it is left out without --iso), or the path of an image, or a
-    function that returns one. versions: those it is for. music: True or False if it is only for versions
-    with music, or without. args: the module's load arguments. options: those of iopsim.Sim, such as
-    cd_seek. skip: kinds of trace records that are not to be compared."""
+    function that returns one. versions: those it is for. music: True or
+    False if it is only for versions with music, or without. args: the module's load
+    arguments. options: those of iopsim.Sim, such as cd_seek. skip: kinds of trace records that are not to be compared."""
     def add(function):
         file = function.__module__.removeprefix("sc_")
         builds = tuple(v for v in VERSIONS if v in versions and music in (None, v.music))
@@ -127,6 +128,13 @@ def _payload(words):
                     for w in words)
 
 
+def set_formats(version):
+    """Lets makebank make the banks that a version takes."""
+    makebank.driver = version
+    makebank.block_version = 1 if version < "3.0.0" else 3
+    makebank.music_version = 1
+
+
 class Driver:
     """The module of a scenario, loaded and not started. `sim` is the simulator, `packet` the address of the
     status packet in sim.ee, `version` one of VERSIONS, and `reply` the words of the last reply of the command
@@ -134,6 +142,7 @@ class Driver:
 
     def __init__(self, module, version, iso=None, args=(), options=None, strict=False):
         self.version, self.packet, self.reply = Version(version), PACKET, []
+        set_formats(self.version)
         self.checks, self.notes = [], []
         self._labels, self._ee = {}, EE_DATA
         if self.version < "2.9.3":

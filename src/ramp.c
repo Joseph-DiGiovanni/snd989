@@ -267,23 +267,21 @@ static void ramp_bend(struct sound *s, s32 bend, s32 ticks, s32 mode)
 
 typedef void (*ramp_function)(struct sound *s, s32 value, s32 ticks, s32 mode);
 
-/* Only one that is over at once changes the voices now. */
-static struct sound_change begin_ramp(u32 handle, s32 ticks)
+/* One with a time only begins, and does not touch the voices. */
+static struct sound *find_for_ramp(u32 handle, s32 ticks)
 {
-    if (ticks == 0)
-        return sound_begin_change(handle);
-    tick_hold();
-    return (struct sound_change){.sound = sound_find(handle)};
+    return ticks ? sound_find(handle) : sound_find_to_change(handle);
 }
 
 static void ramp_of_handle(ramp_function ramp, u32 handle, s32 value, s32 ticks, s32 mode)
 {
-    struct sound_change change = begin_ramp(handle, ticks);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_for_ramp(handle, ticks);
     if (s)
         ramp(s, value, ticks, mode);
-    sound_end_change(change);
+    tick_release();
 }
 
 void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode)
@@ -302,10 +300,11 @@ void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode)
 
 void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode)
 {
-    struct sound_change change = begin_ramp(handle, ticks);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_for_ramp(handle, ticks);
     if (s)
         ramp_pan(s, pan, direction, ticks, mode);
-    sound_end_change(change);
+    tick_release();
 }

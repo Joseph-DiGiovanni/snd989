@@ -105,6 +105,19 @@ static struct sound *find_of_types(u32 handle, u32 types)
 
 struct sound *sound_find(u32 handle) { return find_of_types(handle, ANY_TYPE); }
 
+/* The same for a function that changes its voices, for which it has to wait when another thread has their lock. There
+ * are some that a stream does without. */
+static struct sound *find_to_change(u32 handle, u32 types, bool streams_wait)
+{
+    struct sound *s = find_of_types(handle, types);
+
+    if (s && (s->type != SOUND_STREAM || streams_wait) && voices_wait_for_lock())
+        s = voices_closing() ? NULL : find_of_types(handle, types);
+    return s;
+}
+
+struct sound *sound_find_to_change(u32 handle) { return find_to_change(handle, ANY_TYPE, true); }
+
 /* The row of playing sounds */
 
 /* There are never so many. This ends a walk among sounds that start new ones all the time. */
@@ -278,53 +291,19 @@ void sounds_stop_of_record(const void *record, bool silence)
     sound_walk_end(&walk);
 }
 
-bool any_sound_plays(void) { return first_sound; }
-
-bool any_sound_plays_of(const void *from, const void *end)
-{
-    for (const struct sound *s = first_sound; s; s = s->next)
-        if ((const u8 *)s->record >= (const u8 *)from && (const u8 *)s->record < (const u8 *)end)
-            return true;
-    return false;
-}
-
 /* Commands */
-
-static struct sound_change begin_change(u32 handle, u32 types)
-{
-    struct sound_change change = {.call = CALL_GOES_ON};
-
-    tick_hold();
-    change.sound = find_of_types(handle, types);
-    if (change.sound)
-        change.call = voices_wait_for_lock();
-    if (change.call != CALL_GOES_ON)
-        change.sound = change.call == CALL_REFUSED ? NULL : find_of_types(handle, types);
-    return change;
-}
-
-struct sound_change sound_begin_change(u32 handle) { return begin_change(handle, ANY_TYPE); }
-
-void sound_end_change(struct sound_change change)
-{
-    voices_end_call(change.call);
-    tick_release();
-}
 
 u32 snd_play(s32 bank, s32 index, s32 volume, s32 pan, s32 modifier, s32 bend)
 {
-    u32 handle = 0;
-    enum voice_call call;
+    u32 handle;
 
     tick_hold();
-    call = voices_wait_for_lock();
-    /* The bank may have been unloaded meanwhile. */
-    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded(bank)))
-        handle = bank_play((void *)bank, index, volume, pan, modifier, bend);
-    voices_end_call(call);
+    handle = bank_play((void *)bank, index, volume, pan, modifier, bend);
     tick_release();
     return handle;
 }
+
+bool sounds_play(void) { return first_sound; }
 
 u32 snd_is_playing(u32 handle)
 {
@@ -335,42 +314,41 @@ u32 snd_is_playing(u32 handle)
 
 void snd_pause(u32 handle)
 {
-    struct sound_change change = begin_change(handle, ALL_TYPES);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, ALL_TYPES, false);
     if (s)
         sound_pause_family(s);
-    sound_end_change(change);
+    tick_release();
 }
 
 void snd_continue(u32 handle)
 {
-    struct sound_change change = begin_change(handle, ALL_TYPES);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, ALL_TYPES, false);
     if (s)
         sound_continue_family(s);
-    sound_end_change(change);
+    tick_release();
 }
 
-static bool any_to_pause(u32 channels, bool paused)
-{
-    for (const struct sound *s = first_sound; s; s = s->next)
-        if (channels >> s->channel & 1 && s->paused != paused)
-            return true;
-    return false;
-}
-
+/* What a function does to channels waits for the lock only if there is a sound to do it to. */
 static void set_channels_paused(u32 channels, bool paused)
 {
     struct sound_walk walk;
-    struct sound *s;
-    enum voice_call call;
+    struct sound *s = first_sound;
 
     tick_hold();
-    call = any_to_pause(channels, paused) ? voices_wait_for_lock() : CALL_GOES_ON;
+    while (s && (s->type == SOUND_STREAM || !(channels >> s->channel & 1) || s->paused == paused))
+        s = s->next;
+    if (s && !voices_get_ready()) {
+        tick_release();
+        return;
+    }
     sound_walk_start(&walk);
-    while (call != CALL_REFUSED && (s = sound_walk_next(&walk)))
+    while ((s = sound_walk_next(&walk)))
         if (channels >> s->channel & 1 && s->paused != paused) {
             if (paused)
                 sound_pause_family(s);
@@ -378,7 +356,6 @@ static void set_channels_paused(u32 channels, bool paused)
                 sound_continue_family(s);
         }
     sound_walk_end(&walk);
-    voices_end_call(call);
     tick_release();
 }
 
@@ -387,20 +364,27 @@ void snd_continue_channels(u32 channels) { set_channels_paused(channels, false);
 
 void snd_stop_sound(u32 handle)
 {
-    struct sound_change change = sound_begin_change(handle);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = sound_find_to_change(handle);
     if (s)
         sound_stop(s, false, true);
-    sound_end_change(change);
+    tick_release();
 }
 
 void sounds_stop_channels(u32 channels)
 {
     struct sound_walk walk;
-    struct sound *s;
+    struct sound *s = first_sound;
 
     tick_hold();
+    while (s && !(channels >> s->channel & 1))
+        s = s->next;
+    if (s && !voices_get_ready()) {
+        tick_release();
+        return;
+    }
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
         if (channels >> s->channel & 1)
@@ -414,12 +398,9 @@ void snd_stop_all(void)
     static const u32 all_voices[CORES] = {0xFFFFFF, 0xFFFFFF};
     struct sound_walk walk;
     struct sound *s;
-    enum voice_call call;
 
     tick_hold();
-    call = voices_wait_for_lock();
-    if (call == CALL_REFUSED) {
-        voices_end_call(call);
+    if (!voices_get_ready()) {
         tick_release();
         return;
     }
@@ -432,7 +413,6 @@ void snd_stop_all(void)
     voices_lock();
     voices_silence(all_voices);
     voices_unlock();
-    voices_end_call(call);
     tick_release();
     while (*(struct sound *volatile *)&first_sound)
         DelayThread(SLOW_POLL);
@@ -454,12 +434,13 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 
 void snd_set_volume_pan(u32 handle, s32 volume, s32 pan)
 {
-    struct sound_change change = begin_change(handle, ALL_TYPES);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, ALL_TYPES, true);
     if (s)
         set_volume_pan(s, volume, pan);
-    sound_end_change(change);
+    tick_release();
 }
 
 static void set_bend(struct sound *s, s16 bend)
@@ -476,12 +457,13 @@ static void set_modifier(struct sound *s, s16 modifier)
 
 void snd_set_note(u32 handle, s32 note)
 {
-    struct sound_change change = begin_change(handle, WITH_NOTE);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, WITH_NOTE, false);
     if (s)
         class_of(s)->set_note(s, note);
-    sound_end_change(change);
+    tick_release();
 }
 
 s32 snd_get_note(u32 handle)
@@ -492,12 +474,13 @@ s32 snd_get_note(u32 handle)
 
 void snd_set_bend(u32 handle, s32 bend)
 {
-    struct sound_change change = begin_change(handle, WITH_NOTE);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, WITH_NOTE, false);
     if (s)
         set_bend(s, bend);
-    sound_end_change(change);
+    tick_release();
 }
 
 s32 snd_get_bend(u32 handle)
@@ -508,12 +491,13 @@ s32 snd_get_bend(u32 handle)
 
 void snd_set_modifier(u32 handle, s32 modifier)
 {
-    struct sound_change change = begin_change(handle, WITH_MODIFIER);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = find_to_change(handle, WITH_MODIFIER, false);
     if (s)
         set_modifier(s, modifier);
-    sound_end_change(change);
+    tick_release();
 }
 
 s32 snd_get_nothing(u32 handle)
@@ -525,9 +509,10 @@ s32 snd_get_nothing(u32 handle)
 u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend)
 {
     enum { SMOOTH_TIME = 30 };      /* for half a circle */
-    struct sound_change change = sound_begin_change(handle);
-    struct sound *s = change.sound;
+    struct sound *s;
 
+    tick_hold();
+    s = sound_find_to_change(handle);
     if (s) {
         bool pan_now = (what & (SND_SET_PAN | SND_SET_PAN_SMOOTHLY)) == SND_SET_PAN;
         if (pan_now || what & SND_SET_VOLUME)
@@ -539,6 +524,6 @@ u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s
         if (what & SND_SET_BEND)
             set_bend(s, bend);
     }
-    sound_end_change(change);
+    tick_release();
     return s ? handle : 0;
 }

@@ -10,7 +10,6 @@
 #include "ring.h"
 #include "snd989.h"
 #include "pan_tables.h"
-#include "tick.h"
 #include "voice.h"
 
 enum { LEVEL_MAX = FULL_VOLUME * LEVEL_UNIT, PAN_UNIT = 16383 };
@@ -99,15 +98,6 @@ s32 volume_of_game(s32 volume, s32 base)
 
 static void set_channel_volume(s32 channel, s32 volume)
 {
-    enum voice_call call;
-
-    tick_hold();
-    call = channel >= 0 && channel < SOUND_CHANNELS ? voices_wait_for_lock() : CALL_GOES_ON;
-    if (call == CALL_REFUSED) {
-        voices_end_call(call);
-        tick_release();
-        return;
-    }
     if (channel >= 0 && channel < CHANNELS)
         channel_volumes[channel] = volume;
     callback_channel_volume(channel, volume);
@@ -117,11 +107,11 @@ static void set_channel_volume(s32 channel, s32 volume)
         sceSdSetParam(SD_MVOLL | 1, master);
         sceSdSetParam(SD_MVOLR | 1, master);
     } else if (channel >= 0 && channel < SOUND_CHANNELS) {
+        if (!voices_get_ready())
+            return;
         voices_write_channel_volumes(1u << channel);
         ring_channel_changed(channel);
     }
-    voices_end_call(call);
-    tick_release();
 }
 
 void snd_set_channel_volume(s32 channel, s32 volume)

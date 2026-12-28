@@ -895,3 +895,81 @@ delay.
 So release parts are used. Tone flag 1 or none; tone volumes -1, -2 and -4; pans -2 to -5; registers 0, 1, 2 and 3;
 volume channels 0 and 4; record flags 1, 2, 8, 0x10 and 0x20 with limits from 1 to 8. No bank has children, names or
 global registers.
+
+## 3.0.0
+
+Differences from 2.9.13. The scenarios are those of `sc_blocks_grains.py`, `sc_blocks_sounds.py`, `sc_grains3.py`
+and `sc_sounds13.py` that name the version.
+
+**Grains are 8 bytes**, see below, and:
+
+- `0x08` works as in 2.9.13.
+- `0x16` has no pace: a loop without a delay never ends, as in section 13. So for the original; a replacement ends
+  the sound there.
+- `0x0A` to `0x13` fail with error 0x5F, and a type above 0x2C is not caught, as in 2.9.13. A replacement treats
+  it as 0x5F.
+
+**Play one grain** (export 87) needs the bank now, for a tone's data too, but still does not set it. *Defect:* the
+grain is looked for in the bank of the sound that had the place in memory last, or in low memory if there was none.
+A replacement takes the bank that the function is given.
+
+**Families of more than two** have the defect that "PAL" and "2.9.13" name, and the game has some: the sounds 29 and
+30 of the bank at sector 682858 of *Jak II*, of 31 sounds. Each start of them keeps one of the 64 places in the
+original. In a replacement they end, and `disc.py` leaves them out.
+
+All else is as in 2.9.13: the volume with its product and square, the priority rule, "keep" and the negative
+volumes, the chain of a family, limits, `0x08` and its volume, endings and release parts, and oscillators.
+
+### Grains are 8 bytes
+
+The bank format is new ([40-banks.md](40-banks.md)). A grain has a type, a delay (its low 16 bits, signed) and
+24 bits of arguments. For the types 0x01 and 0x04 to 0x09 these are an offset without a sign into the bank's
+*grain data*, where the same bytes lie that used to follow at +8 of a grain; "@8" in the tables above is @0
+there, "@20" is @12, and so on. For type 0x1A they are one number. For all others they are three signed bytes,
+*a*, *b* and *c*, in place of the three 16-bit arguments: so registers, marks, sizes and amounts are now from
+-128 to 127.
+
+| Type | What is new |
+|---|---|
+| `0x01`, `0x09` | the same handler: a tone. 0x09 stands for noise on the disc, but the tone's flag 8 decides, not the type. The sample offset of 0x09 is not turned into an address at loading, which does not matter with that flag. The tone's flag 8 is under "Noise" |
+| `0x05`, `0x06` | s32 volume @0, s32 pan @4, s32 index @12, name @16; the meaning is as before |
+| `0x07` | s32 extension @0, s32 function @4, 24 bytes for it @8; as in PAL |
+| `0x08` | s32 index @12, name @16; it works as in 2.9.13 |
+| `0x19`, `0x27` | choices *a*, size *b*, last or next *c*, which is kept in the bank |
+| `0x1A` | the most is a number of 24 bits without a sign. What it draws is still at most 65535, and the sum with the next delay is cut to s16, so that from 32768 on the grain comes at once |
+| `0x1B` | percent *a* |
+| `0x1C` | amount *a*, as in 2.9.13 |
+| `0x1D` | amount *a*, as before |
+| `0x1E` to `0x21` | register *a*, value *b*, or *b* and *c* for low and high. Below 0 the register is a global one |
+| `0x22` | register *a* (also a global one), test *b*, value *c* |
+| `0x23` to `0x25` | marks are signed bytes |
+| `0x28` | amount *a*, register *b* (also a global one) |
+| `0x2C` | copies register *a* to register *b*; each may be a global one |
+
+**Global registers** are those of 2.9.13, but the numbers in the grains are bytes: *n* is named by -*n* as
+before, and the values -6 to -37 of a volume or pan stand for the same registers.
+
+### Noise
+
+A tone with flag 8 takes its voice from the core's noise generator. The sample address and the pitch registers
+are not written.
+
+1. Each core has a place for one noise. Core 0 is tried first, if the channel's voices begin on it; then core 1,
+   if they end on it. A core takes the new tone if its place is empty, or has a lower priority. An equal
+   priority is not enough. What counts for the noise that has the place is the priority it **started** with: a
+   new volume changes the priority of its voice, by the priority rule, but not this one. A tone whose priority
+   is below 0 is not even taken by an empty place, so it gets no voice, unlike a tone without flag 8. Such a
+   priority comes from the bank, where it is an s8, or from the priority rule for a sound started with a volume
+   below 0, which counts there as it is: with -60, flags 14 and priority 50 give -3.
+2. A voice is then asked for as for any tone, but on that core only. The noise that was there is not stopped: it
+   sounds on, unless it was the one stolen, but at the new clock, since the chip has one clock for each core.
+3. If no core gives a voice, the grain does nothing, as when a tone gets none.
+4. The voice is set up in three steps, all at once: as for any tone, `VOLL` and `VOLR` become 0 and `NON` is
+   written without its bit; then `VOLL` and `VOLR` are written as 0 again and `NON` with the bit; then the tone
+   starts as usual, and writes its volumes and `NON` with the bit once more. The core's noise clock (attribute
+   `NOISE_CLOCK`) becomes *center note* + (effective bend x 32) / 32767, clamped to 0 to 63. The divisions drop
+   the remainder; the bend ranges are not used.
+
+A new bend sets the clock again, and a new note or pitch offset writes the same clock again; the pitch is never
+written, except by continuing after a pause, where it can not be heard. The place is empty again when the voice
+of its last noise is free. Any voice given to a tone without the flag has its `NON` bit cleared.

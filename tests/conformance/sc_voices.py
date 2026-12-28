@@ -323,7 +323,7 @@ def reserved_stealing(d):
     expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1] if us else [-1, -1, -1])
 
 
-@scenario(versions=("2.9.8", "2.9.13"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0"))
 def reserved_first(d):
     """PAL: a reserved voice at the start of the range stands in the way of voices that are not weaker than it."""
     d.start()
@@ -340,7 +340,7 @@ def reserved_first(d):
     expect(d, "without it the oldest goes", (c != 0, e != 0, d.cmd(0x19, a), d.cmd(0x19, b) != 0), (True, True, 0, True))
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def stolen_sounds_on(d):
     """A stolen voice is not silenced: it sounds until its new owner starts it."""
     d.start()
@@ -570,7 +570,7 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def exports(d):
     """The library's own calls: a voice's state, the lock, keys, the pan of MIDI."""
     d.start()
@@ -601,7 +601,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -704,7 +704,7 @@ def sweep(d, handle, voice, steps, mode, table, volume_of, before):
     return got, wanted, before
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pan_circle(d):
     """All angles around the listener, both ways, in all modes and with both tables: the values, and which side is
     inverted behind the listener."""
@@ -740,7 +740,7 @@ def pan_jumps(d):
     d.check("front in mode 2", registers(d, 0)[:2])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def own_pan_table(d):
     """Export 92: a table of the caller's, used where it lies; command 0x53 goes back to the driver's."""
     d.start()
@@ -764,7 +764,7 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
 def volume_hook(d):
     """The game's function for volume channels: called with the limited value, before the writes, not for the refused
     channel."""
@@ -854,7 +854,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -1012,7 +1012,7 @@ def tone_sounds_few_voices(d):
     expect(d, "no voice", play(d, bank, 0), 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def tone_sounds_gone(d):
     """PAL starts no plain tone sounds."""
     d.start()
@@ -1023,7 +1023,7 @@ def tone_sounds_gone(d):
 
 # ---- ducking ----
 
-@scenario(versions=("2.9.8", "2.9.13"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0"))
 def duck(d):
     """PAL's ducker: channels go down while another has a voice, and come back."""
     d.start()
@@ -1057,7 +1057,7 @@ def duck(d):
     d.check("sounds", (d.cmd(0x19, a) != 0, d.cmd(0x19, b) != 0))
 
 
-@scenario(versions=("2.9.8", "2.9.13"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0"))
 def duck_channel_volume(d):
     """The ducker's factor and the channel's volume multiply, for new sounds too; two duckers take the lower."""
     d.start()

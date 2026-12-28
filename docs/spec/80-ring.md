@@ -317,3 +317,8 @@ As in PAL, with these differences. The checks are those of `sc_ring.py` and `sc_
 - A second 0x3C does not free the buffer again. The defect with the sound memory is still there: once a ring in
   voice mode has been open, each later close frees its place again, and 0x4A reports so much more each time. A
   new driver must free it once.
+
+## 3.0.0
+
+As in 2.9.13, with one difference: in voice mode VOLL, VOLR and the bit in NON of each voice are written with 0
+as soon as it is taken. The volumes are those of PAL.

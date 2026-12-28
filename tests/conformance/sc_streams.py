@@ -12,7 +12,7 @@ import zlib
 
 import grains
 import makebank as mb
-from harness import SINCE_282, SINCE_293, VERSIONS, scenario
+from harness import SINCE_293, VERSIONS, scenario
 
 CUED, REVERB, LOOP = 1, 2, 4
 H = 4096
@@ -666,7 +666,7 @@ def interleaved(name, buffers, flags=0, ticks=0):
 
 for _name, _buffers in (("vpk", 2), ("vpk short", 2), ("vpk two", 2), ("vpk mono", 1), ("vpk three", 3), ("vpk parts", 2)):
     # 2.6.8 loses the channels from the third on
-    stream_scenario(name="stream " + _name, versions=SINCE_282 if _name == "vpk three" else VERSIONS)(interleaved(_name, _buffers))
+    stream_scenario(name="stream " + _name, versions=VERSIONS[1:] if _name == "vpk three" else VERSIONS)(interleaved(_name, _buffers))
 stream_scenario(name="stream vpk loop")(interleaved("vpk", 2, LOOP, 900))
 stream_scenario(name="stream vpk loop short")(interleaved("vpk short", 2, LOOP, 400))
 
@@ -903,7 +903,7 @@ def right_voice_is_outside_from_the_start(d):
 def later_channel_is_outside_from_the_key_on(d):
     """The second voice of a VPK, started elsewhere in the same way: 0x35 in the second tick, from 2.9.13 on 0x34 in the ninth.
     In 2.8.2 the two are apart after one tick, 0x32."""
-    wanted = (9, [0x34]) if d.version >= "2.9.13" else (1, [0x32]) if d.version < "2.9.3" else (2, [0x35])
+    wanted = (9, [0x34]) if d.version >= "2.9.13" and d.version != "3.0.0" else (1, [0x32]) if d.version < "2.9.3" else (2, [0x35])
     setup(d, 8)
     errors(d)
     for name in ("vpk short", "vpk two", "vpk"):
@@ -1640,7 +1640,7 @@ def stream_loop_with_largest_right_offset(d):
 # ---- only in PAL ----
 
 PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
-pal = dict(versions=("2.9.8", "2.9.13"))
+pal = dict(versions=("2.9.8", "2.9.13", "3.0.0"))
 
 
 @stream_scenario(**pal)
@@ -1649,7 +1649,7 @@ def pal_unsupported_command(d):
     d.check("result", d.cmd(0x2B))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pal_two_voices(d):
     setup(d)
     handle = play(d, "middle", flags=TWO_VOICES, pan=30)
@@ -1709,7 +1709,7 @@ def pal_volumes_by_tag_of_others(d):
     voices(d, "plain")
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pal_queue_flags(d):
     setup(d, 2)
     d.check("only behind", play(d, "short", behind=0x84000077, flags=ONLY_BEHIND, what="nothing to queue behind"))
@@ -1724,7 +1724,7 @@ def pal_queue_flags(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pal_only_behind(d):
     """Flag 0x10 with no handle, a stale one and one of a stream that plays."""
     setup(d, 2)
@@ -1860,9 +1860,8 @@ def pal_file_in_main_memory(d):
 
 @stream_scenario()
 def volume_before_the_header(d):
-    """0x1B and 0x22 go by the file whose header was last read into the buffer; from 2.9.8 on 0x2A forgets it. 2.9.13
-    writes nothing."""
-    silent = d.version >= "2.9.13"
+    """0x1B and 0x22 go by the file whose header was last read into the buffer; from 2.9.8 on 0x2A forgets it. 2.9.13 writes nothing."""
+    silent = d.version >= "2.9.13" and d.version != "3.0.0"
     half, full = (0x1FBE, 0x3F80) if d.version < "2.9.3" else (0x1FFE, 0x3FFF)
 
     def written(before):
@@ -1924,7 +1923,7 @@ def channel_volume_before_the_key_on(d):
     d.cmd(0x1B, handle, 500, 0)
     set_ = [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
     d.check("after 0x1B", changed(), set_ or pair)
-    writing = d.version < "2.9.13"
+    writing = d.version < "2.9.13" or d.version == "3.0.0"
     d.check("0x1B writes", bool(set_), writing)
     d.cmd(0x2F, handle)
     d.check("after a stop", changed(), [0, 0] if writing else pair)
@@ -1988,10 +1987,12 @@ def calls_wait_for_the_lock_while_a_stream_plays(d):
 
 # ---- files of the game's disc ----
 
-RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631), "2.9.8": (12345, 12363), "2.9.13": (1225458, 1225525)}
+RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631), "2.9.8": (12345, 12363),
+          "2.9.13": (1225458, 1225525),             # Going Commando's first edition
+          "3.0.0": (19353, 19409)}
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True)
 def retail_streams(d):
     """As the game plays them: one buffer of 8 KiB, cued and let go."""
     setup(d)
@@ -2003,7 +2004,7 @@ def retail_streams(d):
         finish(d, handle)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True)
 def retail_stream_and_data(d):
     setup(d)
     handle = play(d, RETAIL[d.version][1], volume=700, pan=45)
@@ -2015,7 +2016,7 @@ def retail_stream_and_data(d):
     d.check("stopped", begun(d, handle))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def pal_vpk_with_two_voices(d):
     """A VPK has a voice for each channel, whatever the flag says."""
     setup(d, 2)
@@ -2027,7 +2028,7 @@ def pal_vpk_with_two_voices(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.8", "2.9.13"), options=dict(other_fault=0x400000))
+@stream_scenario(versions=("2.9.8", "2.9.13", "3.0.0"), options=dict(other_fault=0x400000))
 def file_in_main_memory_that_can_not_be_read(d):
     """The stream ends with cause 0x6E."""
     setup(d)

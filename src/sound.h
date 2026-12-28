@@ -54,6 +54,10 @@ const struct sound_class *class_of(const struct sound *s);
 void sound_pool_set(enum sound_type type, void *sounds, u32 count, size_t size);
 /* The sound of a handle, NULL when it does not play any more. */
 struct sound *sound_find(u32 handle);
+/* For a function that changes its voices: waits when another thread has the lock of the game. */
+struct sound *sound_find_to_change(u32 handle);
+/* Whether any sound plays, streams included. */
+bool sounds_play(void);
 static inline bool sound_plays(const struct sound *s) { return s->handle & SND_HANDLE_PLAYING; }
 /* The first place of a pool without a playing sound, or NULL. */
 struct sound *sound_find_place(enum sound_type type);
@@ -91,17 +95,6 @@ void sounds_stop_channels(u32 channels);
 
 /* Stops the sounds that play from a record. */
 void sounds_stop_of_record(const void *record, bool silence);
-/* Whether a sound plays, and whether one does whose record lies between the two. */
-bool any_sound_plays(void);
-bool any_sound_plays_of(const void *from, const void *end);
-/* For commands that change a sound's voices: holds the tick and finds the sound, whose handle may have become
- * stale when a call had to wait for the voice lock. */
-struct sound_change {
-    struct sound *sound;
-    enum voice_call call;
-};
-struct sound_change sound_begin_change(u32 handle);
-void sound_end_change(struct sound_change change);
 
 /* Goes through the playing sounds. Any of them may end, and new ones start, before the next is asked for. */
 struct sound_walk {

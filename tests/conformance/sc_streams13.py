@@ -5,7 +5,7 @@ from sc_streams import CUED, FILES, H, HEADER, SECTOR, errors, finish, play, set
 from sc_streams3 import (IN_IOP, OWN_VOLUME, PRELOAD_NOT, base, causes, key_ons, mark, new_scenario, pieces, run_until_the_end,
                          since, with_marks)
 
-ONLY, BOTH = ("2.9.13",), ("2.9.13",)
+ONLY, BOTH = ("2.9.13",), ("2.9.13", "3.0.0")
 
 
 @new_scenario(versions=BOTH)

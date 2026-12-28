@@ -126,6 +126,7 @@ struct music_block {
 };
 
 void banks_unload_all(void);
+bool bank_is_loaded(const struct bank *bank);
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
 
@@ -136,9 +137,6 @@ const struct tone *program_next_tone(const struct program *program, s32 note, co
 
 /* Banks by their number: music banks first, in the order in which they were loaded. NULL if there is none. */
 struct music_bank *bank_of_number(s8 number);
-/* Also for -1, which stands for the first bank there is */
-bool bank_is_loaded(s32 handle);
-bool music_is_loaded(const struct music_block *music);
 
 /* Entering what a load has brought into the lists, and taking it out */
 void block_bank_prepare(struct block_bank *bank);

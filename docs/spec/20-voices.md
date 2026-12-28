@@ -831,3 +831,68 @@ faults named there only the last one is left, in part. In every fourth tick, if 
 Because of 3, and because nothing happens when no ducker is on, the channels of a ducker that is switched off or
 set anew stay low until a ducker that is on, the one set anew included, is triggered or comes back. A
 replacement has to do the same.
+
+## 3.0.0
+
+Differences from 2.9.13. The scenarios are those of `sc_voices.py`, `sc_voices3.py` and `sc_reverb.py` that name the
+version, and `sc_v300.py`.
+
+- **A voice is silent as soon as it is taken**, whoever takes it: a tone, a stream, the ring or command 0x44. The driver
+  writes `VOLL` = 0, `VOLR` = 0, then reads `NON` (switch 0x1400) of the core and writes it back without the voice's
+  bit. Starting a tone writes after that: `VOLL`, `VOLR`, `VMIXL`, `VMIXR`, `NON` without the voice's bit once more,
+  `PITCH`, **`LSAX` = 0x5000**, `SSA`, `ADSR1`, `ADSR2`. The tone's own data set it anew when they
+  are played, so it can not be heard. A tone of noise has neither of the three. 
+- **Noise.** A tone with flag 8 takes its voice from the noise generator ("Noise" in [60-blocks.md](60-blocks.md)).
+- **Command 0x09** writes every time again, also with the volume that the channel has, and calls the hook. It does
+  not write to the voices of a **paused** sound; the volume counts when the sound goes on. For the voices of
+  **streams** see below. 0x0A gives 1024 for channel 15.
+- **Which stream's pause counts.** Each voice names the sound it belongs to, and 0x09 and the ducking pass over it if
+  that one is paused. The voices of a VPK, and the second voice of a mono file (flag 0x20), name their own stream; so
+  they are passed over while it is cued or paused. But the voice of a mono file and the two of a pair name the
+  stream's *place* (bits 16 to 23 of the handle) that used the same stream buffer before, whichever that is. So:
+  - If the buffer has not been used since 0x2A, the voice is always written, also while its stream is cued or paused.
+    A 0x2C that fails for want of voices has not used its buffers: they keep the name they had, or none.
+  - Else it is passed over while that place counts as paused, and only then. Mostly the place is the stream's own,
+    since a new stream gets the lowest that is free. If it is another one, the voice of a stream that plays is
+    passed over because the other one is paused, and that of a paused stream is written.
+  - A place counts as paused from the pause, or a start with flag 1, until its stream goes on. If the stream ends in the
+    pause, that remains until a new stream gets the place.
+  - A queued file uses its buffer like any other, for those that come later. The voice of a stream that goes on to a
+    queued file keeps the name it has; only a VPK's voices get new ones.
+  - A voice that its stream has let go keeps its name while it dies away, and is written or passed over by the same
+    rule. It
+    triggers a ducker in any case.
+  - A voice of a playing stream that was passed over keeps its old volume when the other stream goes on. It gets the new
+    one
+    with the next thing that writes it: a 0x1B, a step of a ramp (0x22) or its own pause and going on, also while the
+    other
+    stream is still paused, or a 0x09 or a change of its channel's factor by the ducking after that one has gone on. A
+    ducker
+    that has come to rest in the meantime writes nothing.
+  - *Defect:* after 0x35 a voice that still dies away names a place whose memory has been given back. What the original
+    finds there is free, and no check expects anything. A replacement keeps the voices as they were until the next 0x2A,
+    and from then on counts them as not paused.
+
+  A replacement has to do the same.
+- The volumes are multiplied and the product is squared, as in 2.9.13. So the volumes at the registers are those of
+  2.9.13: 0x1FFE for 127, 127 and 1024 in the middle.
+- Voices that a stream has let go can be stolen first, as in 2.9.13.
+- The lock is that of 2.9.13, with its defects.
+
+### Ducking
+
+As in 2.9.13, except:
+
+1. A channel counts as triggered when a voice of it is in state 1 or 4, **also one of a paused sound** and of a cued
+   stream.
+2. **If no voice at all is in these states, nothing happens**, and the duckers do not make their step. So one that
+   is down stays down as long as nothing plays, and the next sound of its channels begins quietly and comes back
+   from there.
+3. The voices of paused sounds are not written. They get their volume when they go on. Which voices of streams that
+   holds for is the same as for 0x09. A voice that was passed over is not made up for: a ducker at rest writes nothing,
+   here
+   as in 2.9.13.
+
+A replacement has to do the same. *Defect* (read; the runs show the reads of low memory): for a voice that belongs
+to nobody any more the driver looks into low memory to see whether it is paused. A replacement counts it as not
+paused.

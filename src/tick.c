@@ -54,7 +54,6 @@ static void tick_thread(void *arg)
     for (;;) {
         SleepThread();
         ticks_owed++;
-        voices_wake_forgotten();
         if (hold_count <= 0 && !voices_are_locked()) {
             tick_runs = true;
             tick_first_owed = tick_count + 1;

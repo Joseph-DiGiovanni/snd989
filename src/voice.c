@@ -27,12 +27,11 @@ static struct {
 static int change_semaphore;
 
 /* The lock of the game and of other modules */
-enum { MOST_WAITERS = 64 };             /* threads that wait for it */
 static volatile bool locked;
+static volatile int lock_thread;        /* who has taken it, 0 on its way to one that waits for it */
 static volatile s32 lock_waiters;
-static volatile u32 refusals;           /* how often all that waited were sent away */
-static volatile s32 leaving;            /* those of them that are still on their way out */
-static volatile int lock_owner;         /* the thread that has taken it last, 0 when it is free */
+static volatile s32 waiting_calls;      /* for it, the driver's functions and export 71 */
+static volatile bool closing;           /* the driver shuts down */
 static int lock_semaphore;
 
 /* The locks */
@@ -55,27 +54,57 @@ void voices_unlock(void)
 
 bool voices_are_locked(void) { return locked; }
 
-static void has_left(void)
+bool voices_are_mine(void) { return locked && lock_thread == GetThreadId(); }
+
+static void count_waiting_call(s32 change)
 {
-    int state = interrupts_off();
-    leaving--;
-    interrupts_back(state);
+    int state;
+
+    CpuSuspendIntr(&state);
+    waiting_calls += change;
+    CpuResumeIntr(state);
+}
+
+bool voices_wait_for_lock(void)
+{
+    if (!locked || lock_thread == GetThreadId())
+        return false;
+    count_waiting_call(1);
+    if (snd_lock_voices(true))
+        snd_unlock_voices();
+    count_waiting_call(-1);
+    return true;
+}
+
+bool voices_closing(void) { return closing; }
+bool voices_get_ready(void) { return !voices_wait_for_lock() || !closing; }
+
+/* The calls that wait come back without having done anything, since nobody may be left who gives the lock back. */
+void voices_close(void)
+{
+    if (!voices_are_mine())
+        snd_lock_voices(true);
+    closing = true;
+    snd_unlock_voices();
+    while (waiting_calls)
+        DelayThread(SLOW_POLL);
+    closing = false;
 }
 
 s32 snd_lock_voices(s32 wait)
 {
-    int state, error;
-    u32 before;
+    int state, error, self = GetThreadId();
     bool was_locked;
 
     CpuSuspendIntr(&state);
     was_locked = locked;
     locked = true;
-    before = refusals;
-    if (was_locked && wait)
+    if (!was_locked) {
+        lock_thread = self;
+    } else if (wait) {
         lock_waiters++;
-    if (!was_locked)
-        lock_owner = GetThreadId();
+        waiting_calls++;
+    }
     CpuResumeIntr(state);
     if (!was_locked)
         return 1;
@@ -85,12 +114,13 @@ s32 snd_lock_voices(s32 wait)
     error = WaitSema(lock_semaphore);
     if (error)
         report_error_with(ERR_LOCK_WAIT, error, 0, 0, 0);
-    /* The driver was shut down, and nobody has the lock. */
-    if (!error && refusals != before) {
-        has_left();
-        return 0;
+    else
+        lock_thread = self;
+    if (!error && closing) {
+        snd_unlock_voices();
+        error = 1;
     }
-    lock_owner = error ? 0 : GetThreadId();
+    count_waiting_call(-1);
     return !error;
 }
 
@@ -100,12 +130,12 @@ void snd_unlock_voices(void)
     bool hand_over;
 
     CpuSuspendIntr(&state);
-    lock_owner = 0;
     hand_over = lock_waiters > 0;
     if (hand_over)
         lock_waiters--;
     else
         locked = false;
+    lock_thread = 0;
     CpuResumeIntr(state);
     if (!hand_over)
         return;
@@ -117,94 +147,6 @@ void snd_unlock_voices(void)
         locked = false;
         CpuResumeIntr(state);
     }
-}
-
-/* It goes on if the lock was free, or the caller, an interrupt handler, can not wait. */
-static enum voice_call wait_in_line(int thread)
-{
-    int state = interrupts_off();
-    bool was_locked = locked;
-    u32 before = refusals;
-
-    if (was_locked)
-        lock_waiters++;
-    interrupts_back(state);
-    if (!was_locked)
-        return CALL_GOES_ON;
-    if (WaitSema(lock_semaphore)) {
-        state = interrupts_off();
-        if (lock_waiters > 0)
-            lock_waiters--;
-        interrupts_back(state);
-        return CALL_GOES_ON;
-    }
-    if (refusals != before)
-        return CALL_REFUSED;
-    lock_owner = thread;
-    return CALL_HAS_WAITED;
-}
-
-enum voice_call voices_wait_for_lock(void)
-{
-    int thread;
-    enum voice_call call;
-
-    if (!locked)
-        return CALL_GOES_ON;
-    thread = GetThreadId();
-    if (thread == lock_owner || thread_is_own(thread))
-        return CALL_GOES_ON;
-    /* While it waits it must not hold back the ticks, which a shutdown needs. */
-    tick_release();
-    call = wait_in_line(thread);
-    tick_hold();
-    return call;
-}
-
-void voices_end_call(enum voice_call call)
-{
-    /* Whoever wants to can have released it meanwhile, and another can have it. */
-    if (call == CALL_HAS_WAITED && lock_owner == GetThreadId())
-        snd_unlock_voices();
-    if (call == CALL_REFUSED)
-        has_left();
-}
-
-void voices_refuse_waiting(void)
-{
-    int state = interrupts_off();
-    s32 waiters = lock_waiters;
-
-    lock_waiters = lock_owner = 0;
-    locked = false;
-    refusals++;
-    leaving += waiters;
-    interrupts_back(state);
-    while (waiters-- > 0)
-        SignalSema(lock_semaphore);
-    while (leaving > 0)
-        wait_a_little();
-}
-
-bool voices_lock_ends(bool sounds_play)
-{
-    int thread = GetThreadId();
-    enum voice_call call = CALL_GOES_ON;
-
-    if (locked && (lock_owner == thread || (thread_is_own(lock_owner) && thread_is_own(thread))))
-        voices_refuse_waiting();
-    if (sounds_play)
-        call = wait_in_line(thread);
-    voices_end_call(call);
-    return call != CALL_REFUSED;
-}
-
-void voices_wake_forgotten(void)
-{
-    if (locked || !lock_waiters)
-        return;
-    locked = true;
-    snd_unlock_voices();
 }
 
 /* Masks */
@@ -247,8 +189,7 @@ static void set_all_ranges(s32 first, s32 last)
 void voices_reset(void)
 {
     if (!lock_semaphore) {
-        struct sema_param lock = {.attr = SA_THPRI, .initial = 0, .max = MOST_WAITERS};
-        lock_semaphore = CreateSema(&lock);
+        lock_semaphore = sema_make_by_priority(0);
         change_semaphore = sema_make(1);
     }
     /* A stream that starts on a voice shows what the last sound left there, also after a restart. */
@@ -258,9 +199,8 @@ void voices_reset(void)
     for (int core = 0; core < CORES; core++)
         pending_on[core] = pending_off[core] = reverb_marks[core] = 0;
     set_all_ranges(0, VOICES - 1);
-    /* Nobody waits: a shutdown has sent them all away. */
     locked = false;
-    lock_owner = 0;
+    lock_waiters = 0;
 }
 
 void snd_set_voice_range(s32 channel, s32 first, s32 last)

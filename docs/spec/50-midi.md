@@ -551,3 +551,19 @@ block sounds and streams only. The scenarios are in `sc_midi3.py`.
 
 The errors 0x1C, 0x1D, 0x4E, 0x59, 0x5C, 0x60 to 0x62 and 0x68 for music do not occur any more. A replacement
 may leave out everything else on this page.
+
+## 3.0.0
+
+The player of PAL is back, and the section "2.9.13" of this page does not hold. Everything is as in PAL: data
+(group blocks of version 1), time, events, scripts, registers, levels, ramps, stops, errors and the functions
+for music by hand. All scenarios of `sc_midi.py` give the same values with both. Tone sounds do not play, which
+is as in PAL. What is different comes from the rest of the driver:
+
+- **Voices.** A voice is silent as soon as it is taken, `LSAX` is written, and duckers work as "3.0.0" on
+  [20-voices.md](20-voices.md) says.
+- **The voice lock.** After 0x43 nearly all commands that write to the voices of music that plays wait for it,
+  for ever if the main processor sent the 0x43. As with PAL and 2.9.13 ([20-voices.md](20-voices.md)), a
+  replacement lets them go on. No scenario asks for either.
+- **Global registers** of block sounds (0x66, 0x67) are others than the registers of music; scripts do not reach
+  them.
+- The disc of *Jak II* has 21 different music banks with one piece each.

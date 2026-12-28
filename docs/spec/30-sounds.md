@@ -855,3 +855,20 @@ run)*: one of the 64 places is lost for good. In a replacement the sound has end
 Volumes, all ramps with their rounding, families in chains, the order of stops and what a fade to -4 leaves behind
 are as in PAL. So a volume below 0 is on the scale of 127, a new volume does not end a ramp, and a volume or pan
 that is no change does nothing.
+
+## 3.0.0
+
+Differences from 2.9.13. The scenarios are those of `sc_sounds.py`, `sc_sounds3.py` and `sc_sounds13.py` that name
+the version, and `sc_v300.py`.
+
+- **Music is back**, types 1 and 2: sequences and groups start, and their handles are looked at, with error 0x65 for
+  an index beyond their pools of 32 and 4. The commands reach them as in PAL. See [50-midi.md](50-midi.md). Types 0,
+  3 and from 6 on are stale without an error; records of the kinds 1 to 3 do not play.
+- **0x61** passes over sounds that have ended with one before them. The fault of 2.9.13 is gone.
+- **Ramps are lost again** when their sound ends, as "Ramps that are lost" says for US; 2.9.13 gives them back. A
+  replacement gives them back.
+- All else is as in 2.9.13: the limits, the volumes of block sounds on the scale of the bank's, their ramps with all
+  that is said of them for US, families as rows, and stops with silence that leave release parts out.
+- **Costs**, as in the table of US, with 1 / 3 voices: 0x1B with a new volume 1497 / 2039, 0x1F 1320 / 1610, 0x21
+  with new volume, modifier and bend 4156 / 5278, 0x15 1745 / 1891, 0x15 while paused 1871 / 2173, 0x1F without a
+  voice 1175, with two children 3768.

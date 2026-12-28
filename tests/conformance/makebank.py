@@ -6,8 +6,16 @@
 
 Every function returns bytes, but for the grains and records, which are lists and dictionaries to put into a
 bank. A sample is named by its place in the bank's list of samples: SAMPLES, a looping square wave (0) and a
-short one-shot (1), unless a list is given."""
+short one-shot (1), unless a list is given.
+
+Block banks have two formats: 1, of the drivers before 3.0.0, and 3, of those from 3.0.0 on. A scenario's
+driver sets block_version to the one it takes, and block_bank makes that one unless told otherwise.
+music_version is that of the groups and sequences."""
 import struct
+
+block_version = music_version = 1
+driver = None           # the version of the driver, which harness sets
+WITH_DATA = (1, 4, 5, 6, 7, 8, 9, 10, 11)       # grains of format 3 whose arguments are in the data after the grains
 
 
 # ---- samples ----
@@ -112,44 +120,65 @@ def _names(bank, names):
     return struct.pack("<8s4I32h", bank.encode(), head, head, head, head, *first) + b"".join(entries)
 
 
+def _short_grain(type, delay, argument, data):
+    """The 8 bytes of a grain of format 3; `data` is the bytes that such grains refer to, to which this adds."""
+    if type in WITH_DATA:
+        value = len(data)
+        data += argument[:{1: 24, 9: 24, 4: 16}.get(type, 32)]
+    elif type == 0x1A:
+        value = struct.unpack_from("<h", argument)[0] & 0xFFFFFF
+    else:
+        try:
+            value = int.from_bytes(struct.pack("<3b", *struct.unpack_from("<3h", argument)), "little")
+        except struct.error:
+            raise ValueError(f"grain {type:#x} of format 3 has only a byte for each argument") from None
+    return struct.pack("<Ii", value | type << 24, delay)
+
+
 def block_bank(sounds, samples=None, id=0, number=0, flags=4, spu=0x5040, spu_size=None, name="BANK",
-               names=None, user=None, kind=3):
+               names=None, user=None, kind=3, version=None):
     """A bank of block sounds, given by sound(...) or as dictionaries like its result. names: a list of (name,
-    index) for a name block; user: 16 bytes for each sound."""
+    index) for a name block; user: 16 bytes for each sound; version: the format, block_version unless given."""
+    version = version or block_version
     data, places = _samples(samples)
-    records, grains = b"", b""
+    records, grains, grain_data, grain_size = b"", b"", bytearray(), 40 if version == 1 else 8
     flags |= (0x100 if names else 0) | (0x200 if user else 0)
     for s in sounds:
         s = {**sound([]), **s}
-        at = len(grains) if s["grains"] else 0xFFFFFFD8
+        at = len(grains) if s["grains"] else -grain_size & 0xFFFFFFFF
         records += struct.pack("<bbhBxHI", s["vol"], s["channel"], s["pan"], len(s["grains"]), s["flags"], at)
         for type, delay, *rest in s["grains"]:
             argument = bytearray((rest[0] if rest else b"").ljust(32, b"\0"))
             if type == 1:
                 argument[16:24] = struct.pack("<II", places[struct.unpack_from("<I", argument, 16)[0]], 0)
-            grains += struct.pack("<IhH", type, delay, 0) + argument
-    head = 0x3C if flags & 0x300 else 0x34
+            if version == 1:
+                grains += struct.pack("<IhH", type, delay, 0) + argument
+            else:
+                grains += _short_grain(type, delay, argument, grain_data)
+    head = 0x40 if version > 1 else 0x3C if flags & 0x300 else 0x34
     grains_at = head + len(records)
-    end = grains_at + len(grains)
+    end = grains_at + len(grains) + len(grain_data)
     name_block = _names(name, names) if names else b""
-    out = struct.pack("<4s3Ib3x4h6I", b"SBlk", 1, flags, _id(id), number, 0, len(sounds), len(grains) // 40,
+    out = struct.pack("<4s3Ib3x4h6I", b"SBlk", version, flags, _id(id), number, 0, len(sounds), len(grains) // grain_size,
                       len(places), head, grains_at,
                       spu, len(data), len(data) if spu_size is None else spu_size, 0)
-    if head == 0x3C:
+    if version > 1:
+        out += struct.pack("<I", grains_at + len(grains))
+    if head > 0x34:
         out += struct.pack("<II", end if names else 0, end + len(name_block) if user else 0)
-    out += records + grains + name_block + b"".join(u.ljust(16, b"\0") for u in user or [])
+    out += records + grains + grain_data + name_block + b"".join(u.ljust(16, b"\0") for u in user or [])
     return _container(kind, [out + bytes(-len(out) % 4), data])
 
 
 # ---- music: events are bytes, a track is a list of (pulses before, event) ----
 
 def note_on(channel, key, velocity=127): return bytes([0x90 | channel, key, velocity])
-def note_off(channel, key): return bytes([0xD0 | channel, key])          # the short form the games use
+def note_off(channel, key): return bytes([0xD0 | channel, key])
 def midi_note_off(channel, key, velocity=0): return bytes([0x80 | channel, key, velocity])
 def program_change(channel, number): return bytes([0xC0 | channel, number])
 def control(channel, controller, value): return bytes([0xB0 | channel, controller, value])
 def bend(channel, value): return bytes([0xE0 | channel, value & 127,
-                                        value >> 7])       # 0 to 16383, 8192 the center
+                                        value >> 7])
 def tempo(microseconds): return b"\xff\x51\x03" + microseconds.to_bytes(3, "big")
 def end(): return b"\xff\x2f\x00"
 
@@ -175,22 +204,22 @@ def track(*events):
 def sequence(events, bank="TEST", id=0, tempo=500000, ppq=480, handle=0x03000000, begin=None):
     """A sequence block. `handle` has the part's kind in bits 24 to 28, 0 for a silent part, and its number
     from bit 16 on. begin: where the events begin; without a group that may be 0x28, in place of the handle word."""
-    events_at = begin or 0xDC
-    out = struct.pack("<4s4b7IhHI", b"MID ", 1, 0, 8 if handle >> 24 & 31 else 0, 0, _id(id), 0, _id(bank),
+    events_at = begin or (0xDC if music_version == 1 else 0xE4)
+    out = struct.pack("<4s4b7IhHI", b"MID ", music_version, 0, 8 if handle >> 24 & 31 else 0, 0, _id(id), 0, _id(bank),
                       0, events_at, 0, tempo, ppq, 0, handle)
     out = out.ljust(events_at, b"\0")[:events_at] + events
     return out + bytes(-len(out) % 4)
 
 
-def group(parts, id="TEST"):
-    """A group block of sequence blocks, whose handle words get their numbers."""
+def group(parts, id="TEST", version=None):
+    """A group block of sequence blocks, whose handle words get their numbers. version: music_version unless given."""
     at, places, blocks = 16 + 4 * len(parts), [], []
     for i, p in enumerate(parts):
         handle = struct.unpack_from("<I", p, 0x28)[0] & ~0xFF0000 | i << 16
         blocks.append(p[:0x28] + struct.pack("<I", handle) + p[0x2C:])
         places.append(at)
         at += len(p)
-    head = struct.pack("<4s4bII", b"MMID", 1, 0, 0, len(parts), _id(id), 0)
+    head = struct.pack("<4s4bII", b"MMID", version or music_version, 0, 0, len(parts), _id(id), 0)
     return head + struct.pack(f"<{len(parts)}I", *places) + b"".join(blocks)
 
 

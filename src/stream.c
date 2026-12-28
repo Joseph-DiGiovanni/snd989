@@ -57,6 +57,17 @@ static struct stream *find_stream(u32 handle)
     return s ? stream_of(s) : NULL;
 }
 
+/* The same for a function that changes how the stream sounds: when another thread has the voices locked, that has to
+ * wait. */
+static struct stream *find_stream_to_change(u32 handle)
+{
+    struct stream *s = find_stream(handle);
+
+    if (s && voices_wait_for_lock())
+        s = voices_closing() ? NULL : find_stream(handle);
+    return s;
+}
+
 /* Voices */
 
 static struct voice *file_voice(const struct stream_file *f, int i) { return &voices[f->voices[i]]; }
@@ -850,39 +861,33 @@ static bool any_stream_plays(void)
     return false;
 }
 
-/* False if the driver was shut down while a call waited for the voice lock. */
-static bool stop_streams(void)
+void snd_stop_streams(void)
 {
     enum { ROUNDS = 5, ROUND_TICKS = 2 * TICKS_PER_SECOND };
 
     for (int round = 1; round <= ROUNDS && any_stream_plays(); round++) {
-        enum voice_call call;
         tick_hold();
-        call = voices_wait_for_lock();
-        for (s32 i = 0; call != CALL_REFUSED && i < stream_memory.count; i++)
+        if (!voices_get_ready()) {
+            tick_release();
+            return;
+        }
+        for (s32 i = 0; i < stream_memory.count; i++)
             if (sound_plays(&stream_memory.streams[i].sound))
                 stop(&stream_memory.streams[i].sound, true);
-        voices_end_call(call);
         tick_release();
-        if (call == CALL_REFUSED)
-            return false;
         for (int ticks = 0; ticks < ROUND_TICKS && any_stream_plays(); ticks++)
             tick_wait();
         if (round == ROUNDS - 1)
             disc_break_off();
     }
-    return true;
 }
-
-void snd_stop_streams(void) { stop_streams(); }
 
 void snd_end_streaming(void)
 {
     if (!stream_memory.count)
         return;
     disc_end_data();
-    if (!stop_streams() || !stream_memory.count)    /* another thread has done it meanwhile */
-        return;
+    snd_stop_streams();
     disc_end();
     transfer_thread_end();
     tick_hold();
@@ -978,16 +983,6 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     return s->sound.handle;
 }
 
-static u32 start_stream_of_call(const struct queued_file *left, const struct queued_file *right, s32 volume,
-                                s32 pan, s32 channel)
-{
-    enum voice_call call = voices_wait_for_lock();
-    u32 handle = call == CALL_REFUSED ? 0 : start_stream(left, right, volume, pan, channel);
-
-    voices_end_call(call);
-    return handle;
-}
-
 static u32 play_stream(const struct queued_file *left, const struct queued_file *right, s32 volume, s32 pan,
                        s32 channel, u32 behind)
 {
@@ -996,7 +991,7 @@ static u32 play_stream(const struct queued_file *left, const struct queued_file 
 
     if (!s)
         return behind && left->flags & SND_STREAM_ONLY_QUEUE
-                   ? 0 : start_stream_of_call(left, right, volume, pan, channel);
+                   ? 0 : start_stream(left, right, volume, pan, channel);
     s->not_ahead |= !!(left->flags & SND_STREAM_NOT_AHEAD);
     s->own_volumes |= !!(left->flags & SND_STREAM_OWN_VOLUME);
     if (!(left->flags & SND_STREAM_OWN_VOLUME))
@@ -1022,66 +1017,66 @@ u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 vo
         return 0;
     }
     tick_hold();
+    if (!voices_get_ready()) {
+        tick_release();
+        return 0;
+    }
     result = play_stream(&left, &right, volume, pan, channel, behind);
     tick_release();
     return result;
 }
 
-static struct sound_change begin_change(u32 handle)
-{
-    if (find_stream(handle))
-        return sound_begin_change(handle);
-    tick_hold();
-    return (struct sound_change){.sound = NULL};
-}
-
 void snd_pause_stream(u32 handle)
 {
-    struct sound_change change = begin_change(handle);
+    struct stream *s;
 
-    if (change.sound)
-        pause(change.sound);
-    sound_end_change(change);
+    tick_hold();
+    s = find_stream(handle);
+    if (s)
+        pause(&s->sound);
+    tick_release();
 }
 
 void snd_continue_stream(u32 handle)
 {
-    struct sound_change change = begin_change(handle);
+    struct stream *s;
 
-    if (change.sound)
-        resume(change.sound);
-    sound_end_change(change);
+    tick_hold();
+    s = find_stream(handle);
+    if (s)
+        resume(&s->sound);
+    tick_release();
 }
 
 void snd_stop_stream(u32 handle)
 {
-    struct sound_change change = begin_change(handle);
+    struct stream *s;
 
-    if (change.sound)
-        stop(change.sound, true);
-    sound_end_change(change);
+    tick_hold();
+    s = find_stream_to_change(handle);
+    if (s)
+        stop(&s->sound, true);
+    tick_release();
 }
 
 void snd_pause_streams(void)
 {
-    enum voice_call call;
-
     tick_hold();
-    call = any_stream_plays() ? voices_wait_for_lock() : CALL_GOES_ON;
-    for (s32 i = 0; call != CALL_REFUSED && i < stream_memory.count; i++)
+    for (s32 i = 0; i < stream_memory.count; i++)
         if (sound_plays(&stream_memory.streams[i].sound))
             pause(&stream_memory.streams[i].sound);
-    voices_end_call(call);
     tick_release();
 }
 
 void snd_set_stream_volume_pan(u32 handle, s32 volume, s32 pan)
 {
-    struct sound_change change = begin_change(handle);
+    struct stream *s;
 
-    if (change.sound)
-        set_volume_pan(change.sound, volume, pan);
-    sound_end_change(change);
+    tick_hold();
+    s = find_stream_to_change(handle);
+    if (s)
+        set_volume_pan(&s->sound, volume, pan);
+    tick_release();
 }
 
 /* One that has come to its end counts until its last read or transfer is over. */
@@ -1169,14 +1164,15 @@ u32 snd_stream_time_left(u32 handle)
 
 void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan)
 {
-    struct sound_change change = begin_change(handle);
-    struct stream *s = change.sound ? stream_of(change.sound) : NULL;
+    struct stream *s;
 
+    tick_hold();
+    s = find_stream(handle);
     if (!s) {
         /* nothing */
     } else if (present_file(s)->interleaved) {
         if (tag < 0 || tag >= STREAM_PARTS) {
-            sound_end_change(change);
+            tick_release();
             return;
         }
         s->parts[tag] = own_volume(volume);
@@ -1196,5 +1192,5 @@ void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan)
                 q->pan = pan == SND_PAN_KEEP ? q->pan : pan;
             }
     }
-    sound_end_change(change);
+    tick_release();
 }

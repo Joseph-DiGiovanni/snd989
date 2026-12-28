@@ -161,11 +161,6 @@ void snd_link_banks(void)
 
 /* Unloading */
 
-static struct bank *bank_of_handle(s32 handle)
-{
-    return handle == -1 ? &first_block_bank->head : (struct bank *)handle;
-}
-
 static void remove_sequence_block(struct sequence_block *q)
 {
     LIST_REMOVE(first_music, &q->head);
@@ -210,34 +205,31 @@ static void unload_music(struct music_block *music)
     memory_free(music);
 }
 
-bool music_is_loaded(const struct music_block *music)
-{
-    for (const struct music_block *m = first_music; m; m = m->next)
-        if (m == music)
-            return true;
-    return false;
-}
-
-static bool music_plays(const struct music_block *music)
-{
-    for (const struct music_bank *bank = first_music_bank; bank; bank = bank->next)
-        for (const struct music_record *r = bank->sounds; r < bank->sounds + bank->sound_count; r++)
-            if (is_music(r) && r->music && belongs_to(r->music, music) && any_sound_plays_of(r, r + 1))
-                return true;
-    return false;
-}
-
 void snd_unload_music(s32 handle)
 {
-    struct music_block *music = (struct music_block *)handle;
-    enum voice_call call;
+    for (struct music_block *m = first_music; m; m = m->next)
+        if (m == (void *)handle) {
+            unload_music(m);
+            return;
+        }
+}
 
-    tick_hold();
-    call = music_is_loaded(music) && music_plays(music) ? voices_wait_for_lock() : CALL_GOES_ON;
-    if (call != CALL_REFUSED && music_is_loaded(music))
-        unload_music(music);
-    voices_end_call(call);
-    tick_release();
+static bool any_plays(const struct bank *bank)
+{
+    bool is_block = is_block_bank(bank);
+    const struct block_bank *b = (const struct block_bank *)bank;
+    const struct music_bank *m = (const struct music_bank *)bank;
+    u32 first = is_block ? (u32)b->sounds : (u32)m->sounds,
+        end = is_block ? (u32)(b->sounds + b->sound_count) : (u32)(m->sounds + m->sound_count);
+    struct sound_walk walk;
+    const struct sound *s;
+
+    sound_walk_start(&walk);
+    do {
+        s = sound_walk_next(&walk);
+    } while (s && ((u32)s->record < first || (u32)s->record >= end));
+    sound_walk_end(&walk);
+    return s;
 }
 
 static void stop_sounds_of_bank(const struct bank *bank, bool silence)
@@ -253,27 +245,26 @@ static void stop_sounds_of_bank(const struct bank *bank, bool silence)
     }
 }
 
-static bool bank_plays(const struct bank *bank)
-{
-    if (is_block_bank(bank)) {
-        const struct block_bank *b = (const struct block_bank *)bank;
-        return any_sound_plays_of(b->sounds, b->sounds + b->sound_count);
-    } else {
-        const struct music_bank *m = (const struct music_bank *)bank;
-        return any_sound_plays_of(m->sounds, m->sounds + m->sound_count);
-    }
-}
-
 void snd_stop_bank_sounds(s32 bank, s32 silence)
 {
-    enum voice_call call;
-
     tick_hold();
-    call = bank_plays((const struct bank *)bank) ? voices_wait_for_lock() : CALL_GOES_ON;
-    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded(bank)))
-        stop_sounds_of_bank((const struct bank *)bank, silence);
-    voices_end_call(call);
+    if (any_plays((const struct bank *)bank) && !voices_get_ready()) {
+        tick_release();
+        return;
+    }
+    stop_sounds_of_bank((const struct bank *)bank, silence);
     tick_release();
+}
+
+bool bank_is_loaded(const struct bank *bank)
+{
+    for (const struct block_bank *b = first_block_bank; b; b = b->next)
+        if (&b->head == bank)
+            return true;
+    for (const struct music_bank *m = first_music_bank; m; m = m->next)
+        if (&m->head == bank)
+            return true;
+    return false;
 }
 
 static void unload_bank(struct bank *bank)
@@ -296,40 +287,15 @@ static void unload_bank(struct bank *bank)
     memory_free(memory_of_bank(bank));
 }
 
-bool bank_is_loaded(s32 handle)
-{
-    const struct bank *bank = bank_of_handle(handle);
-
-    for (const struct block_bank *b = first_block_bank; b; b = b->next)
-        if (&b->head == bank)
-            return true;
-    for (const struct music_bank *m = first_music_bank; m; m = m->next)
-        if (&m->head == bank)
-            return true;
-    return false;
-}
-
-/* Another thread can have unloaded it while the call waited. */
-static void unload_bank_of_call(struct bank *bank)
-{
-    enum voice_call call;
-
-    tick_hold();
-    call = bank_plays(bank) ? voices_wait_for_lock() : CALL_GOES_ON;
-    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded((s32)bank)))
-        unload_bank(bank);
-    voices_end_call(call);
-    tick_release();
-}
-
 s32 snd_unload_bank(s32 handle)
 {
     struct bank *bank = (struct bank *)handle;
 
     if (handle == 0 || handle == -1)
         report_error(ERR_UNLOAD_NO_BANK);
-    else if (bank_is_loaded(handle))
-        unload_bank_of_call(bank);
+    else if (bank_is_loaded(bank) && (!any_plays(bank) || !voices_wait_for_lock()
+                                      || (!voices_closing() && bank_is_loaded(bank))))
+        unload_bank(bank);
     else
         report_error(handle % 4 == 0 && is_block_bank(bank) ? ERR_UNLOAD_BLOCK_BANK : ERR_UNLOAD_MUSIC_BANK);
     return 0;
@@ -352,6 +318,11 @@ void snd_announce_banks(void)
 }
 
 /* Sounds of a bank */
+
+static struct bank *bank_of_handle(s32 handle)
+{
+    return handle == -1 ? &first_block_bank->head : (struct bank *)handle;
+}
 
 /* A record of a music bank, NULL for one that has nothing to play. */
 static const struct music_record *music_record(const struct bank *bank, s32 index)
@@ -542,8 +513,7 @@ u32 snd_play_with(const struct snd_play_params *p)
     };
     struct bank *bank = NULL;
     s32 index;
-    u32 handle = 0;
-    enum voice_call call;
+    u32 handle;
 
     if (flags & SND_WITH_REGISTERS)
         memcpy(start.registers, p->registers, sizeof start.registers);
@@ -564,10 +534,7 @@ u32 snd_play_with(const struct snd_play_params *p)
     if (!is_block_bank(bank))
         return snd_play((s32)bank, index, start.volume, start.pan, start.modifier, start.bend);
     tick_hold();
-    call = voices_wait_for_lock();
-    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded((s32)bank)))
-        handle = block_play((struct block_bank *)bank, index, &start);
-    voices_end_call(call);
+    handle = block_play((struct block_bank *)bank, index, &start);
     tick_release();
     return handle;
 }

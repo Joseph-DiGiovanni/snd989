@@ -130,8 +130,8 @@ s32 snd_stop(void)
 {
     if (!started)
         return 0;
-    if (!voices_lock_ends(any_sound_plays()) || !started)       /* another thread has done it meanwhile */
-        return 0;
+    if (sounds_play() || voices_are_mine())
+        voices_close();
     snd_stop_streams();     /* which only the tick can end */
     tick_hold();
     banks_unload_all();
@@ -150,7 +150,6 @@ s32 snd_stop(void)
     reverb_give_transfer_channels();
     transfers_wait_until_free();
     started = false;
-    voices_refuse_waiting();
     return 0;
 }
 

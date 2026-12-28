@@ -37,7 +37,7 @@ def random_numbers(d):
         d.cmd(0x15, h)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def random_registers_with_signs(d):
     """Ranges below and across 0, of one number, and wider than a register holds."""
     d.start()
@@ -52,7 +52,7 @@ def random_bends(d):
     show_all(d, *(sound([tone(down=12, up=24), random_bend(p), wait()]) for p in (100, 0, 7, 125, -100)), times=10, ticks=2)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def set_bends(d):
     """Bends set before and after a tone starts."""
     d.start()
@@ -68,7 +68,7 @@ def add_bends(d):
              sound([lfo(0, 4, 3, 512, 2**27 // 30), tone(down=12, up=12)] + [add_bend(5, delay=3)] * 5), ticks=20)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def register_arithmetic(d):
     """Setting, counting and adding, up to and past both ends."""
     d.start()
@@ -215,7 +215,7 @@ def choices_inside_choices_fail(d):
         alive(d, "alive", h, False)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def failing_grains(d):
     """With their errors: at the start, where the sound does not come to be, and later, where it is keyed off."""
     d.start()
@@ -316,7 +316,7 @@ def loops_flag(d):
         d.check(f"loops {i}", d.cmd(0x1A, b, i), i % 2 if i < 4 else 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
 def one_at_a_time(d):
     """Flag 2 stops the others of the record, with their children, also when the new one does not come to be."""
     d.start()

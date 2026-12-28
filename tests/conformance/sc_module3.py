@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The module in version 2.9.13 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
+"""The module from version 2.9.13 on where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
 exports that are new, changed or gone."""
 import harness
 import sc_library as library
 from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
-SINCE_2913 = ("2.9.13",)
+SINCE_2913 = ("2.9.13", "3.0.0")
 EE = 0x300000
 
 
@@ -26,7 +26,7 @@ MASTER = [("MVOLL[1]", 0x3FFF), ("MVOLR[1]", 0x3FFF)]
 def started_with(flags, digital):
     def run(d):
         d.start(flags)
-        output = [("SPDIF_MODE[0]", digital), ("EFFECT_ENABLE[0]", 0)] + [("EFFECT_ENABLE[1]", 0)] * False
+        output = [("SPDIF_MODE[0]", digital), ("EFFECT_ENABLE[0]", 0)] + [("EFFECT_ENABLE[1]", 0)] * (d.version >= "3.0.0")
         d.check("writes", registers(d), CHIP + output + MASTER)
         d.check("volumes", [d.cmd(0x0A, c) for c in [*range(15), 16]], [0x400] * 16)
     return run
@@ -91,13 +91,13 @@ def shutdown_with(command, silenced):
     return run
 
 
-SILENT = ("2.9.13",)
+SILENT = ("2.9.13", "3.0.0")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
                                    ("is being stopped", 0x15, ())):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
-@scenario(versions=("2.9.13",))
+@scenario(versions=("2.9.13", "3.0.0"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
     d.start()
@@ -182,4 +182,4 @@ def exports_that_stay(d):
     d.check("error", export(d, 103), 0)
     d.check("started", export(d, 6), 1)
     d.check("free pieces", [export(d, 108, i, 0) for i in (128, 129, 1000)], [0, 0, 0])
-    d.check("module's version", d.sim.modules[0].version, 0x209)
+    d.check("module's version", d.sim.modules[0].version, 0x300 if d.version >= "3.0.0" else 0x209)

@@ -888,7 +888,8 @@ queue, and a line is printed (free).
   Otherwise the voice counts as being at the start of half 0.
 - *Apart.* When all voices of a stream that is not paused have been looked at without an error, the bytes they have
   moved on by since the start are compared, each as "The bytes played" counts them, as numbers from 0 to 2^32 - 1: if
-  any differs from the first one's by more than 2048, the stream ends with cause 0x32. That holds for pairs and for VPKs, up to the end of the file.
+  any differs from the first one's by more than 2048, the stream ends with cause 0x32. That holds for pairs and for
+  VPKs, up to the end of the file.
 - *Too far ahead.* For a voice of a pair: if the sectors read of its file, less floor(its bytes played / 2048), are
   more than H / 512 + 1, the stream ends with cause 0x33. The driver reads at most three halves ahead, which are fewer.
   But the numbers are again from 0 to 2^32 - 1. So this cause comes when the counts of both voices have fallen below 0
@@ -1472,3 +1473,142 @@ channel on are lost, see "VPK voices".
 
 *The game.* Both editions of *Going Commando* have only VAGs on the disc, 1,471 and 1,604 different ones, with
 44,100 or 44,056 Hz and whole blocks.
+
+## 3.0.0
+
+The differences from 2.9.13; what is not named here is as in "2.9.13", so partly as in PAL. The checks are the
+scenarios of `sc_streams.py`, `sc_streams3.py` and `sc_streams13.py` that name the version, and
+`sc_streams30.py`. No command or export has been removed; 0x69 and the exports 126 and 127 do not exist yet.
+
+**Files from a ring** are new, in a first form. Flag 0x4000 of 0x2C means that the file comes from a ring in the
+main processor's memory, and words 0 and 1 are the addresses of control blocks there. How that goes is under
+"Files from a ring" below. And:
+
+- There is no other flag for a ring. Without 0x4000 the file comes from the disc.
+- The words of the block from 0x10 on mean nothing: the driver fetches them with the block and writes zeros
+  back.
+- What is passed over, up to a multiple of H and a VPK's sector with the header, shows in the block only when the next
+  piece has
+  been taken, and never in the word at 0x0C.
+- *Errors.* If the block cannot be fetched: cause 0x72, then 0x6E when the header's turn comes, and the stream ends. If
+  a part of
+  the ring cannot be fetched: cause 0x6E, and the stream ends; the block then says what had been taken before. Neither
+  has a value.
+- *Defect:* a VPK whose run of buffers does not begin with the one of its header forgets the ring *(read, not
+  run)*. A replacement must not do this.
+
+**When a voice is taken,** VOLL, VOLR and the voice's bit in NON are written with 0 at once. That is with 0x2C,
+and when a VPK's header or a queued file is read.
+
+**As in PAL**, not as in 2.9.13:
+
+- *A VPK is played from 48 bytes behind the beginning of its buffers*: SSA is the beginning of half 0 + 0x30 for each
+  channel. All
+  else follows from that. 0x31 goes as before. A VPK that is stopped with 0x36 gets it a tick earlier than with the rule
+  under "Marks in the data" from its first byte: after 117 ticks in place of 118 in the scenarios with marks, and with
+  the bends of
+  3000 and 2700 of 0x20 after 39 and 85, as a pair. And a voice of a later channel that is outside its buffer from its
+  key-on has
+  been "looked at" before, so that cause 0x35 comes in the second tick, not 0x34 in the ninth.
+- *LSAX after the start* is written in the first tick in which the file plays and is not paused; the tick of the key-on
+  does not
+  count. So it comes one tick after the key-on, as in 2.9.13, but of a file that was cued already in the first tick
+  after 0x2E.
+- *A cued file and 0x30:* 0x2E takes it off the count at once, not in the next tick.
+- *While the first file does not play yet*, 0x1B and the steps of 0x22 write VOLL and VOLR, with the values that
+  "Pausing,
+  stopping, changing" gives: 0, or what follows from the file that was in the buffer before. 0x2F writes them with 0, and
+  0x20 PITCH with 0. 0x2E and 0x63 write nothing.
+- *There is no end after 121 ticks.* The envelope is looked at from the second tick on, however little has been played.
+  So a VAG with
+  32 bytes of data or more, or a VPK with S of 80 or more, ends as soon as it is played, and its queue goes on. A VPK
+  with two
+  channels and S of 16 to 48 bytes ends 36 ticks after its key-on, without a cause (H = 4096, 48000 Hz). A VPK that fits
+  in its
+  halves loops with flag 4 for ever, not 121 times. No count of ticks stays in a buffer; the volume and pan of flag 0x40
+  do, as
+  in 2.9.13.
+- *Defect: files that never end.* A VAG with 16 bytes of data, a VPK with one channel and S of 16 to 64 bytes and one
+  with two
+  channels and S of 64 play on until they are stopped, partly through memory that is not theirs. That is "A file of one
+  block" under "Defects of the original", and holds for a replacement here too: it ends such a file at once, as one of
+  32 bytes,
+  and its queue goes on. No check expects anything.
+
+**Only here:**
+
+- *A piece that waits for a bank load* goes as soon as the bank's transfer is done: the driver follows up on the end of
+  that transfer
+  as on one of its own, and starts what waits. The other cases under "A piece that waits for a bank load" remain, export
+  88 and
+  the ring: a piece waits until such a channel is given back with export 89, or something else of the streams happens.
+- *Others that want a channel:* a bank load, 0x3B and the command that sets a reverb type all try again and again
+  without sleeping.
+
+As in 2.9.13 are the volumes and their ramps, 0x63 for a part's pan, the queues with a VPK, data reads, that
+there is no cause 0x37 and what happens in its place, and that 0x35 ends only the file. ***The defect that a VPK
+without voices hangs the driver is there too***, and what a replacement does is the same: cause 0x7A and the end
+of the stream.
+
+*The game.* The disc of *Jak II* has 18,530 different VAGs, all of whole blocks and all but 48 with
+44,100 Hz, and no VPK.
+
+### Files from a ring
+
+A program can hand over a file piece by piece: it writes the file into a ring in memory, and the driver takes
+from there what it would otherwise read from the disc.
+
+The *control block* has these words. A pair has two blocks and two rings, a VPK one.
+
+| Offset | Contents | Who writes it |
+|---|---|---|
+| 0x00 | size of the ring in bytes | the program, before the start |
+| 0x04 | address of the ring | the same |
+| 0x08 | address of the next byte the driver will take | the program before the start; then the driver, each time |
+| 0x0C | bytes the driver has taken since the start | the driver, each time; it begins with 0, whatever is there |
+
+The first three words are read once, when the file is given its buffers. For a queued file that is later than
+the command. The word at 0x0C keeps what the program has put there until the first bytes have been taken.
+
+**Places.** The block must be at a multiple of 16: other places cannot be sent to. Let it have 64 bytes at a
+multiple of 64 to itself, since the driver overwrites all of them behind the main processor's data cache. The
+ring, its size and the third word must be multiples of 16 as well, and so all pieces are, but for the last one:
+the driver passes places and sizes to `sceSifGetOtherData` as they are, and that copies units of 16 bytes
+*(read, not run: the simulator copies from any place)*. A replacement need not make up for other places.
+
+**What is taken.** The file begins with its header (VAG or VPK, at the offset given in 0x2C) at the address in
+the block's third word. The driver first copies 2048 bytes from there (4096 if the offset is over 2000) to look
+at the header; these do not count as taken. Then it takes the same pieces as from the disc, header included: H
+bytes each, of the last one only the bytes up to the end of the data. A VPK's pieces are n * H bytes, the last
+one too. At the end of the ring it goes on at its beginning. The size of the ring need not be a multiple of H.
+
+At the start up to four pieces of each file are taken at once, two for the chip and two that wait. After that
+one is taken each time a half has been played. The driver does not know how much has been written, and takes
+what is in the ring: the program must keep ahead, by comparing its own count with the word at 0x0C.
+
+**Each time bytes are taken** they are copied into the driver's buffer, and then the words at 0x08 and 0x0C are
+written.
+
+The driver fetches 64 bytes from the address of the block at the start, and after each piece it sends 64 bytes
+back: the four words, then 48 bytes of zeros. So nothing else may be in these 64 bytes. It waits for this DMA to
+end before it goes on *(read, not run)*.
+
+Nothing is read from the disc, but the turn of a piece comes in the queue like that of a disc read (see "Files
+in memory" under PAL). As with other files in memory, a queued file comes from the same kind of source as the
+present one, whatever its own flags say; its words 0 and 1 are addresses of control blocks.
+
+**A VPK's header** must be at a multiple of H from the beginning of the ring. After the look at it the driver
+goes on to the next such multiple (nowhere, if it is at one) and 2048 bytes further. These bytes are passed
+over, see below.
+
+**Loops** (flag 4) from a ring: after the last piece the driver goes on to the next multiple of H from the
+beginning of the ring. It passes over the bytes in between. There the file must stand again from the beginning
+of its header, so the program writes it again and again, each time at a multiple of H. The seam is then made as
+for the disc, and a VPK's sector with the header is passed over at each round.
+
+*A VAG with T <= H* loops within its half: it is taken once, and nothing after that, not even the bytes up to
+the next multiple of H. The same goes for a pair. A VPK is taken again at each round, also if S <= H.
+
+*Bytes that are passed over* move the address at 0x08, but are not added to the word at 0x0C, which counts only
+the bytes of the pieces. The new address gets into the block with the next piece. So with a loop, or a VPK, a
+program must go by the address at 0x08, or add these bytes itself.

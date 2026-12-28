@@ -9,9 +9,8 @@ import harness
 import makebank as mb
 from harness import scenario
 from sc_banks import effects, play, state
-FROM_13 = ("2.9.13",)
 
-DISC = {}
+FROM_13 = ("2.9.13",)
 
 
 def group(parts, id="SONG", version=2):
@@ -84,7 +83,7 @@ def disc():
     return _image
 
 
-@scenario(versions=("2.9.13",))
+@scenario(versions=("2.9.13", "3.0.0"))
 def tones_do_not_play(d):
     """A music bank without sequences loads; its records start nothing."""
     d.start()
@@ -97,7 +96,7 @@ def tones_do_not_play(d):
     d.check("memory", d.cmd(0x4A), 0x1FAFC0)
 
 
-@scenario(versions=("2.9.13",))
+@scenario(versions=("2.9.13", "3.0.0"))
 def waits_for_a_channel(d):
     """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""
     d.start()

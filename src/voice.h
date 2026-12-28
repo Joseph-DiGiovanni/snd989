@@ -79,22 +79,18 @@ void voices_lock(void);
 void voices_unlock(void);
 /* Whether the game has taken the lock that it can hold. Then nothing of the tick happens. */
 bool voices_are_locked(void);
-
-/* For a call that is about to change voices and holds the tick once. If the game or another module has the
- * lock, a call of a module waits for it, the most urgent thread first. The driver's own threads go on, among
- * them the one with the game's commands, and so does the thread that has the lock.
- * After a wait, what the call had found before may be gone, and it has the lock until it ends. It is refused
- * if the driver was shut down meanwhile: then it must not change anything. */
-enum voice_call { CALL_GOES_ON, CALL_HAS_WAITED, CALL_REFUSED };
-enum voice_call voices_wait_for_lock(void);
-void voices_end_call(enum voice_call call);
-/* Before a shutdown. The lock of whoever does that ends here, since nobody could release it later; for
- * another's it waits if there are sounds to stop. False if another shutdown has come first. */
-bool voices_lock_ends(bool sounds_play);
-/* Wakes all calls that wait, to be refused, and waits until they are gone. */
-void voices_refuse_waiting(void);
-/* In the tick: lets those go on that a release with interrupts off could not wake. */
-void voices_wake_forgotten(void);
+/* For a function that is to change sounds, when it has found something to change. While another thread has the lock of
+ * the game it waits, and gives true: what has been looked up has to be looked up again. So the calls of other modules
+ * wait after command 0x43, and the game's own commands go on. */
+bool voices_wait_for_lock(void);
+/* Waits in the same way. False when the driver has been shut down meanwhile: then the function is to do nothing. */
+bool voices_get_ready(void);
+/* Whether the driver shuts down, for a function that has waited and would look something up again */
+bool voices_closing(void);
+/* For the shutdown: takes the lock, by waiting for it if another thread has it, and sends all home that wait. */
+void voices_close(void);
+/* Whether this thread has the lock. */
+bool voices_are_mine(void);
 
 /* What follows is for whoever has the lock, or runs in the tick. */
 
