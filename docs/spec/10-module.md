@@ -1090,3 +1090,6 @@ nothing. 105 and 106 still find sounds by name. New:
 **Errors.** `69` (a place given for a bank's samples is too small: size given, size needed; the load goes on) and
 `6A` (a multichannel file played with a voice set aside for a second one) are new. Those of music, `1C`, `1D`, `4E`,
 `59`, `5C` and `60` to `62`, do not occur.
+
+**Costs** are those of US, in instructions of the simulator: 274 in a tick without sounds (US 272), about 175 more
+for a block sound that waits (178), 1,340 to start one with command `11` (1,290), 1,470 for `1B`.
