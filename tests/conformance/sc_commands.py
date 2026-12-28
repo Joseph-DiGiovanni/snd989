@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: MIT
-"""Commands and exports one by one, batches, unloading, music, pauses and shutdowns: 10-module.md, 20-voices.md, 40-banks.md
-and 50-midi.md."""
+"""What only versions 2.6.8 and 2.8.2 do: the sections "2.6.8" and "2.8.2" of 10-module.md, 20-voices.md, 40-banks.md and 50-midi.md. For
+sounds and streams see sc_volumes.py and sc_files.py."""
+import functools
 import re
 
 import grains
 import harness
 import makebank as mb
 import sc_streams as streams
-from harness import scenario
 from sc_banks import files, held, name
 from sc_midi import bank, end, event, key_ons, on
 from sc_reverb import mark, on as switched_on, what
+
+scenario = functools.partial(harness.scenario, versions=("2.6.8", "2.8.2"))
 
 
 def catch_errors(d):
@@ -32,16 +34,16 @@ def export(d, ordinal, *arguments):
 
 @scenario()
 def what_there_is(d):
-    """The library has 105 functions, the module version 2.6 and three threads."""
+    """The library has 105 functions, the module version 2.6 or 2.8 and three threads."""
     d.start()
     d.check("exports", len(d.sim.exports("snd989")), 105)
-    d.check("version", d.sim.modules[0].version, 0x206)
+    d.check("version", d.sim.modules[0].version, 0x206 if d.version == "2.6.8" else 0x208)
     d.check("threads", [t.priority for t in d.sim.threads()], [9, 58, 59])
 
 
-@scenario(args=("nonsense",))
-def unknown_argument(d):
-    """One that begins with no known name is reported."""
+@scenario(args=("limit_2meg",))
+def no_limit_of_memory(d):
+    """The argument of later versions is one that begins with no known name."""
     d.start()
     d.check("reported", re.search(r"(cause|error) 7\b", d.sim.printed()) is not None, True)
 
@@ -189,8 +191,9 @@ def loads_from_the_disc_by_either_service(d):
     """And by the library; the sequences of a bank alone, too."""
     d.start()
     for load in (lambda n, *w: d.cmd(n, *w), lambda n, *w: d.load(n, *w), lambda n, *w: export(d, {3: 10, 5: 13}[n], *w)):
-        at = load(3, 126459, 0)
-        music = load(5, 126459, 0x863C0)
+        sector, sequences = (6863, 0x5AB78) if d.version == "2.8.2" else (126459, 0x863C0)
+        at = load(3, sector, 0)
+        music = load(5, sector, sequences)
         d.check("loaded", (at != 0, music != 0), (True, True))
         d.cmd(7, music)
         d.cmd(6, at)
@@ -316,102 +319,3 @@ def shutdown_keeps_type_0(d):
         d.ticks(5)
         d.check(name, len([n for n, _ in what(d, since) if n == "EVOLL[1]"]), count)
         d.cmd(1)
-
-
-SET_REGISTER = 0x80000001
-
-
-@scenario(iso=streams.disc)
-def reads_are_told_by_commands(d):
-    """The error goes to the main processor's software register 9, and after it the state to register 8. The packet's address is not
-    used."""
-    d.start()
-    d.sim.ee[d.packet:d.packet + 32] = b"\xAA" * 32
-    d.cmd(0x2A, 1, 0x2000, 1, 1)
-    d.check("nothing yet", len(d.sim.trace("sif_command")), 0)
-    d.cmd(0x38, 1100, 4, harness.EE_DATA)
-    d.cmd(0x36, 1)
-    sent = [(r.command, r.size, r.ee, r.more, r.data.hex()) for r in d.sim.trace("sif_command")]
-    d.check("sent", sent, [(SET_REGISTER, 24, 0, 0, "0900000000000000"), (SET_REGISTER, 24, 0, 0, "0800000000000000")])
-    d.check("status", d.status(), (0, 0))
-    d.check("packet", bytes(d.sim.ee[d.packet:d.packet + 32]), b"\xAA" * 32)
-
-
-@scenario()
-def digital_output_leaves_the_mixer(d):
-    d.start()
-    for flags in (0, 0), (0, 1), (1, 0), (1, 1), (2, 1):
-        since = mark(d)
-        d.cmd(0x0D, *flags)
-        d.check(f"{flags}", what(d, since), [])
-
-
-@scenario()
-def first_voice_reserved(d):
-    """Voice 0 is in state 2 when it is reserved, the others in state 3. It is given back like the others."""
-    d.start()
-    d.check("reserved", [d.cmd(0x44, 2, 5) for _ in range(3)], [0, 1, 2])
-    d.check("states", [export(d, 69, n) for n in range(4)], [2, 3, 3, 0])
-    for n in range(3):
-        d.cmd(0x45, n)
-    d.check("free", [export(d, 69, n) for n in range(4)], [0] * 4)
-
-
-def written(d, since):
-    return [(n, v) for n, v in what(d, since) if n[:3] in ("VOL", "PIT")]
-
-
-@scenario()
-def paused_effect_is_written(d):
-    """What is set in a pause goes to the voices at once, so that the sound can be heard again."""
-    d.start()
-    h = d.cmd(0x11, d.bank(grains.bank(grains.sound([grains.tone(), grains.wait()]))), 0, 1024, 0, 0, 0)
-    d.ticks(3)
-    d.cmd(0x13, h)
-    for name, words, wanted in (
-            ("volume", (0x1B, h, 500, 30), [("VOLL[0]", 968), ("VOLR[0]", 2905)]), ("note", (0x1E, h, 70 * 128), [("PITCH[0]", 7298)]),
-            ("bend", (0x1F, h, 2000), [("PITCH[0]", 7348)]), ("modifier", (0x20, h, 100), [("PITCH[0]", 7687)]),
-            ("channel", (9, 0, 700), [("VOLL[0]", 452), ("VOLR[0]", 1357)]),
-            ("continued", (0x14, h), [("VOLL[0]", 452), ("VOLR[0]", 1357), ("PITCH[0]", 4314)])):
-        since = mark(d)
-        d.cmd(*words)
-        d.check(name, written(d, since), wanted)
-
-
-@scenario()
-def paused_music_is_written(d):
-    d.start()
-    h = d.cmd(0x11, d.bank(bank([on(0) + on(300) + end()])), 0, 1024, 0, 0, 0)
-    d.ticks(3)
-    d.cmd(0x13, h)
-    for name, words, wanted in (("volume", (0x1B, h, 500, 30), [("VOLL[0]", 372), ("VOLR[0]", 1116)]),
-                                ("modifier", (0x20, h, 100), [("PITCH[0]", 4285)]), ("channel", (9, 0, 700), []),
-                                ("continued", (0x14, h), [("VOLL[0]", 372), ("VOLR[0]", 1116), ("PITCH[0]", 4285)])):
-        since = mark(d)
-        d.cmd(*words)
-        d.check(name, written(d, since), wanted)
-
-
-@scenario()
-def memory_of_size_0(d):
-    """0x47 gives the place that a piece would get, and takes nothing. 0x49 does so for a size of 0 without an error."""
-    d.start()
-    catch_errors(d)
-    free = d.cmd(0x4A)
-    d.check("place", (d.cmd(0x47, 0), d.cmd(0x47, 0), d.cmd(0x4A) == free), (0x5040, 0x5040, True))
-    d.check("a piece", d.cmd(0x47, 64), 0x5040)
-    d.cmd(0x49, 0x5040, 0)
-    d.check("still taken", free - d.cmd(0x4A), 64)
-    d.cmd(0x49, 0x5040, 64)
-    d.check("given back", d.cmd(0x4A) == free, True)
-    errors(d, "no errors")
-
-
-@scenario()
-def registers_of_music_are_not_checked(d):
-    """0x29 for no music does nothing, whatever the register, and tells nothing."""
-    d.start()
-    catch_errors(d)
-    for number in 15, 16, -1:
-        d.cmd(0x29, 0, number, 5)
-    errors(d, "no errors")

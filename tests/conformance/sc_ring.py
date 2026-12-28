@@ -39,6 +39,11 @@ def frames(slot, channel):
     return bytes(out)
 
 
+def feed(d, ring, slot, channel, region=4 * SLOT):
+    d.sim.write(ring, frames(slot, channel))
+    d.cmd(0x5A, SLOT, slot * SLOT + channel * region)
+
+
 # ---- PCM ----
 
 @scenario()
@@ -73,7 +78,7 @@ def pcm_position(d):
 
 @scenario()
 def pcm_feeding(d):
-    """What the game does: a block of 0x400 bytes stays free before the position."""
+    """What the games do: a block of 0x400 bytes stays free before the position."""
     d.start()
     data = pcm(4 * SIZE)
     ring = open_ring(d)

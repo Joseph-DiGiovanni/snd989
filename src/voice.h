@@ -132,6 +132,8 @@ void voices_pause(const struct sound *owner);
 void voices_continue(const struct sound *owner);
 void voices_disown(const struct sound *owner);
 
+/* Whether the first core's sound goes into the second's reverb. */
+
 /* Writes the volumes of the voices of channels again, a bit for each. */
 void voices_write_channel_volumes(u32 channels);
 /* The voices of a core that are not free, a bit for each. */

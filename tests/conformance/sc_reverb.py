@@ -2,7 +2,6 @@
 """Reverb: its type, memory and depth, and changes of the depth over time."""
 from harness import scenario
 
-
 SIZES = [0, 9920, 8000, 18496, 28640, 44512, 63168, 98368, 98368, 15360]
 TOP = 0x1FFFFF          # the end of sound memory: the first reverb area is at its end
 UNIT = 0x20000

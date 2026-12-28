@@ -125,35 +125,35 @@ counts waits on it as ticks.
 
 ### Which functions let go of the tick
 
-Most functions hold the tick once, over all that they do, so no tick can run in the middle. Those in the table let
-go of it in between. A tick that comes due there runs there, with all that it does, and the function goes on after
-it.
+This section holds for all versions, from 2.6.8 on; where they differ it says so. Most functions hold the tick once,
+over all that they do, so no tick can run in the middle. Those in the table let go of it in between. A tick that
+comes due there runs there, with all that it does, and the function goes on after it.
 
-| Command (exports) | The parts, each held by itself |
-|---|---|
-| `21` | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
-| `11`, `12` (24) for a block sound | with flag 2 of the record: the stop of the sounds of this record; then the start |
-| the same | each tone |
-| `4D`, several commands in one call | each command, as it does alone; a tick can run between any two |
-| `06` (11) for a block bank | the stop of all its sounds; then the bank is taken out |
-| `32` (59), a stream's time left | the length of the file; its position |
-| `34` (57), stopping all streams | each stream is muted and marked; then the wait for their end, without a hold |
-| 51, pausing all streams | each stream |
-| `35` (56), the end of streaming | the stops, as in `34`. The waits and the taking down are not held |
-| `18` (31) with streams | muting and marking all of them; then the key-offs and the wait, without a hold |
+| Command (exports) | Versions | The parts, each held by itself |
+|---|---|---|
+| `21` | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
+| `11`, `12` (24) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
+| the same | all | each tone, those of children as well |
+| `4D`, several commands in one call | all | each command, as it does alone; a tick can run between any two |
+| `06` (11) for a block bank | all | the stop of all its sounds; then the bank is taken out |
+| `32` (59), a stream's time left | all | the length of the file; its position |
+| `34` (57), stopping all streams | all | each stream is muted and marked; then the wait for their end, without a hold |
+| 51, pausing all streams | all | each stream |
+| `35` (56), the end of streaming | all | the stops, as in `34`. The waits and the taking down are not held |
+| `18` (31) with streams | all | muting and marking all of them; then the key-offs and the wait, without a hold |
 
 **A replacement may hold the tick over the whole** of each command, but not while `34`, `35` or `18` wait: the hold
 keeps off only the tick there, and if no tick happens to come due in between, the original does the same. Between
 two commands of a `4D` it lets go.
 
 **A start can thus be torn**: if a tick runs between two tones, the first is keyed on in that tick and the second in
-the next.
+the next. With a child, the tones of the family can be split in the same way.
 
 **If the sound ends between two parts of `21`**, the parts that are left do nothing, as for a stale handle. The
 result is the handle all the same.
 
-**All commands and exports.** "Held" is over the whole, once. An export stands behind the command that does the
-same.
+**All commands and exports.** Each was run in every version that has it. "Held" is over the whole, once. An export
+stands behind the command that does the same.
 
 | Command (export) | The tick |
 |---|---|
@@ -162,9 +162,9 @@ same.
 | `02` to `05` (9, 10, 12, 13), loads; `07`, `08`, `52` (14, 15, 103); 98 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
-| `0A` to `0F`, `10`, `4E`, `50`, `51` (17 to 23, 96, 101, 102); 84, 92 | not held |
+| `0A` to `0F`, `10`, `4E`, `50`, `51`, `53` (17 to 23, 96, 101, 102); 84, 92 | not held |
 | `11`, `12` (24) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
-| `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
+| `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound with its family, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
 | `16`, `17` (67, 68); 30 | held, once for all sounds |
 | `18` (31) | held, once for all sounds; with streams see the table above |
 | `19`, `1A`, `1C` (25, 26, 34); `41`, `42` (70); 69 | not held |
@@ -190,8 +190,8 @@ same.
 its turn within a function that holds the tick. Only what takes the voice lock waits for it.
 
 What a function does that has to wait for the voice lock, and in which order such functions go on:
-[20-voices.md](20-voices.md). `sc_holds.py` lets a tick come due at one point after another of `1B`, `13` and `09`.
-For the others the holds themselves were watched.
+[20-voices.md](20-voices.md). `sc_holds.py` lets a tick come due at one point after another of `1B`, `13`, `09` and
+`15`. For the others the holds themselves were watched.
 
 ### One run
 

@@ -95,12 +95,16 @@ def depths(d):
 
 @scenario()
 def volume_depth_goes_by_the_record(d):
-    """The range comes from the record's volume, also with another game volume."""
+    """The range comes from the record's volume, also with another game volume and for a child with its own."""
     d.start()
-    b = d.bank(bank(sound([lfo(0, VOLUME, TRIANGLE, 700, step(100)), tone(), wait()], volume=60), sound([wait()])))
+    family = d.version >= "2.8.2"
+    b = d.bank(bank(sound([lfo(0, VOLUME, TRIANGLE, 700, step(100)), tone(), wait()], volume=60), sound([child(0, 120), wait()] if family else [wait()])))
     h = play(d, b, 0, volume=0x200)
     d.ticks(110)
     d.cmd(0x15, h)
+    if family:
+        play(d, b, 1)
+        d.ticks(110)
 
 
 @scenario()

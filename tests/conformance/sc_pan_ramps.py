@@ -47,8 +47,8 @@ def replace(d, begin, outside):
     """A sound for each case; `outside` says whether the driver keeps a pan as it was given."""
     for case in CASES:
         first, goal, way, new_goal, new_way = case
-        if first < -90 and outside:
-            first = -80         # the original reads outside its pan table below -90
+        if first < -90 and outside and d.version < "2.8.2":
+            first = -80         # 2.6.8 reads outside its pan table below -90
         h = begin()
         d.cmd(0x1B, h, 0x7FFFFFFF, first)
         d.cmd(0x23, h, goal, way, 30, 0)

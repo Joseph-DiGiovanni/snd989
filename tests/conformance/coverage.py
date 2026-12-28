@@ -17,8 +17,8 @@ import shutil
 import subprocess
 import tempfile
 
+import fuzz
 import harness
-import plans
 
 ROOT = os.path.abspath(os.path.join(harness.HERE, "..", ".."))
 
@@ -39,8 +39,8 @@ class Watched(harness.Driver):
         Watched.seen = (Watched.seen or 0) | bits & (1 << loaded.text_size // 4) - 1
 
 
-def run(entry, module, iso):
-    d = Watched(module, iso, entry.args, entry.options)
+def run(entry, module, version, iso):
+    d = Watched(module, version, iso, entry.args, entry.options)
     try:
         d._load()
         entry.function(d)
@@ -50,16 +50,17 @@ def run(entry, module, iso):
     d.sim.close()
 
 
-def job(work, module, iso):
+def job(work, module, version, iso):
     kind, name = work
     if kind == "plan":
-        plan = plans.Planner(name, 400, True).plan()
-        entry = harness.Scenario(f"plan {name}", plans.Player(plan), True, (), plans.options_of(plan), ())
-        run(entry, module, plans.image_of(plan))
+        made = fuzz.maker(version)
+        plan = made.Planner(name, version, 400, True).plan()
+        entry = harness.Scenario(f"plan {name}", made.Player(plan), True, (), (), made.options_of(plan), ())
+        run(entry, module, version, made.image_of(plan))
     else:
         entry = harness.find_scenarios()[name]
         image = entry.iso() if callable(entry.iso) else iso if entry.iso is True else entry.iso or None
-        run(entry, module, image)
+        run(entry, module, version, image)
     seen, Watched.seen = Watched.seen, None
     return seen or 0
 
@@ -99,6 +100,7 @@ def places(path, folder):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2")
     p.add_argument("--iso", help="the game's disc, for the scenarios that need it")
     p.add_argument("--only", action="append", default=[], help="as in run.py")
     p.add_argument("--plans", help="a range of seeds for plans of fuzz.py to run as well")
@@ -107,7 +109,7 @@ def main():
     p.add_argument("-j", type=int, default=1, metavar="N", help="how many to run at the same time")
     a = p.parse_args()
     work = [("scenario", s.id) for s in harness.select(a.only)
-            if not (s.iso is True and not a.iso)]
+            if a.version in s.versions and not (s.iso is True and not a.iso)]
     if a.plans:
         low, _, high = a.plans.partition("-")
         work += [("plan", n) for n in range(int(low), int(high or low) + 1)]
@@ -115,7 +117,7 @@ def main():
         module = build(a.source, folder)
         where, seen = places(module + "rel.lines", folder), 0
         with concurrent.futures.ProcessPoolExecutor(a.j) as pool:
-            for future in [pool.submit(job, w, module + "irx", a.iso) for w in work]:
+            for future in [pool.submit(job, w, module + "irx", a.version, a.iso) for w in work]:
                 seen |= future.result()
     total, reached = collections.Counter(), collections.Counter()
     lines = collections.defaultdict(lambda: [0, 0, ""])

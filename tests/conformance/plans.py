@@ -10,7 +10,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   and 0x46 only time passes, and no stream plays; exported 90 and 91 only for voices reserved with priority
   127; ten ticks pass after each change of a reverb type; and a voice is given back only if nobody can have
   taken it.
-- 20-voices.md: no sound is paused or continued once a bank has been unloaded, because a voice that a stream
+- 60-blocks.md: in 2.6.8 no grain starts or stops another sound.
+- 20-voices.md, 2.8.2 and before: no sound is paused or continued once a bank has been unloaded, because a voice that a stream
   or 0x44 has taken gets its pitch from the memory of its old bank then; and no tone takes its pan from a register.
 - 40-banks.md, 70-streams.md: the original holds its streams up while it waits for a transfer to the sound
   chip, or for a free channel for one. So either such transfers take no time (even seeds), or no bank is loaded
@@ -23,22 +24,28 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
 - 40-banks.md: all sounds are stopped before a bank is unloaded, and the
   header of the music in a bank does not cross the end of a sector.
 - 50-midi.md: music that has time in it, scripts in groups only, with numbers that exist, and part 0 defines
-  each macro first. No script stops a part, which cuts others off if the part does not play.
+  each macro first. In 2.8.2 no script stops a part, which cuts others off if the part does not play.
 - 60-blocks.md, section 13: grains with arguments in range, loops and jumps with a delay, and in release
   parts nothing that jumps, waits or fails; a sound with a release part begins with a delay.
+  Sounds with children use voices of core 0 only (section 5). No bank has both children and release parts, whose
+  chains the original cuts. A sound that is a child itself starts none with flag 2: an older one before it in its
+  chain would be stopped with it, and no command to the family reaches the new one (section 13).
 - 70-streams.md: no pairs of files shorter than half a buffer ("Short stereo files"), started or queued, no single
   file behind a pair, no VPK in a queue, no file of one block, no 0x37 while a stream plays, time after a stream with a queue is
-  stopped and before 0x35, and no such stop while another stream has a queue. No data read is under way at 0x35.
-  The ring is opened a tick after the last command, and files with a header offset over 1984 do not loop. No VPK is played once 0x4E has left a volume channel few voices.
+  stopped and before 0x35, and no such stop while another stream has a queue. With 2.8.2 no data read is under way at 0x35.
+  The ring is opened a tick after the last command,
+  and files with a header offset over 1984 do not loop. No VPK is played once 0x4E has left a volume channel few voices.
   Files of ragged size are over four halves long, so that all buffers a voice can run through have been filled, have
   31 bytes or more in their last piece, do not loop, and are not in the IOP's memory, where what lies behind them
   would be played. Their position is not asked for. 0x1B is sent to a stream only when it is loaded (0x4F): until
   then the volumes may be what the memory of its buffer holds.
 - 60-blocks.md, "Great steps": nothing is done against a sine whose step target 5 lifts over a period. That can happen
   in one of a thousand or two of the banks, and then the original sounds from other memory.
-- 30-sounds.md: nothing is done against a tone sound that takes back all the voices it has got. About one plan in
+- 30-sounds.md, 2.6.8: nothing is done against a tone sound that takes back all the voices it has got. About one plan in
   200 comes to it, and then the original has forgotten its record.
-- 80-ring.md: one ring at a time.
+- 10-module.md, 30-sounds.md and 80-ring.md: with 2.8.2 no commands and exports that it does not have, and the ring in
+  block mode only.
+- 80-ring.md: one ring at a time, and neither another nor a shutdown after one in voice mode.
 """
 import os
 import random
@@ -54,6 +61,7 @@ import sc_streams as streams
 
 RAMPS = 60
 ERROR, VOLUME, BANK = 1, 2, 3       # numbers of the callbacks
+CHILD_CHANNEL = 5                   # of block sounds with children: the generator keeps it on core 0
 DISC_BANKS = 1500                   # the sector of the first bank on the generated disc
 BANK_SECTORS = 64
 POOL = 16                           # banks of a pool; a plan uses the pool of its seed
@@ -62,7 +70,7 @@ UNCHANGED = 0x7FFFFFFF
 NEAR = 100e-6                       # seconds: so much two threads can come before each other in one driver only
 # The commands and the exported functions with a result
 ANSWERS = {0x06, 0x0A, 0x0C, 0x11, 0x19, 0x1A, 0x1C, 0x1D, 0x21, 0x26, 0x28, 0x2A, 0x2C, 0x30, 0x31, 0x32,
-           0x33, 0x36, 0x37, 0x41, 0x42, 0x43, 0x44, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x4F, 0x52}
+           0x33, 0x36, 0x37, 0x41, 0x42, 0x43, 0x44, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x4F, 0x52, 0x5B}
 RESULTS = {17, 19, 25, 26, 34, 35, 37, 39, 45, 47, 69, 70, 78, 79, 80, 84, 124}
 
 
@@ -122,8 +130,9 @@ def any_plain_grain(r, delay):
     ])()
 
 
-def block_grains(r, release):
-    """The grains of a sound."""
+def block_grains(r, index, count, children, release, version):
+    """The grains of a sound. Its children, and the sounds it goes over to, come later in the bank, so no sound contains
+    itself."""
     out = []
     plain_grain = lambda r, delay: any_plain_grain(r, delay)
     pause = lambda: r.choice([0, 0, 0, 1, 2, r.randint(1, 30), r.randint(20, 120)])
@@ -148,10 +157,17 @@ def block_grains(r, release):
                     g.test(r.randrange(4), r.randint(0, 2), r.randint(-60, 60)),
                     r.choice([lambda: g.goto(number, r.randint(1, 60)),
                               lambda: g.goto_random(number, number + r.randint(0, 1), r.randint(1, 60))])()]
-        elif kind < 0.97:
-            out.append(g.wait_for_voices(pause()))
+        elif kind < 0.93 and children and index + 1 < count:
+            volume = r.choice([r.randint(0, 127), 127, -1, -3, -5, -8])
+            pan = r.randint(0, 359) if r.random() < 0.6 else r.randint(-4, -1) if volume >= -4 else -5
+            out.append(g.child(r.randrange(index + 1, count), volume, pan, pause()))
+            if r.random() < 0.3:
+                out.append(g.stop_child(r.randrange(index + 1, count), pause()))
         else:
-            out.append(g.end(pause()))
+            if kind < 0.97:
+                out.append(g.wait_for_voices(pause()))
+            else:
+                out.append(g.end(pause()))
     if release:
         out.append(g.release_part(pause()))
         out += [plain_grain(r, pause()) for _ in range(r.randint(1, 4))]
@@ -160,38 +176,60 @@ def block_grains(r, release):
     return out[:120]
 
 
-def block_bank(seed):
+def goals_of(sound):
+    """The sounds that the grains 0x05 of a sound start."""
+    return {struct.unpack_from("<i", data, 12)[0] for kind, _, data in sound["grains"] if kind == 5}
+
+
+def without_pan_of_register(grain):
+    """2.8.2 reads outside its table for a pan of a register below 0: such a tone gets the pan 0."""
+    kind, delay, data = grain
+    if kind == 1 and -4 <= struct.unpack_from("<h", data, 4)[0] < 0:
+        data = data[:4] + bytes(2) + data[6:]
+    return kind, delay, data
+
+
+def block_bank(seed, version):
     r = random.Random(f"block {seed}")
-    count, release = r.randint(4, 12), r.random() < 0.3
-    sounds = []
-    for _ in range(count):
-        channel = r.choice([0, 0, 0, 1, 2, 3, 4, 6])
-        sounds.append(g.sound(block_grains(r, release and r.random() < 0.6),
+    count, children = r.randint(4, 12), r.random() < 0.5
+    release = not children and r.random() < 0.6
+    children = children and version >= "2.8.2"         # 2.6.8 has no grains that start others
+    sounds, limits = [], None
+    for i in range(count):
+        channel = CHILD_CHANNEL if children else r.choice([0, 0, 0, 1, 2, 3, 4, 6])
+        sounds.append(g.sound(block_grains(r, i, count, children, release and r.random() < 0.6, version),
                               r.choice([127, 127, 100, r.randint(0, 127)]), channel,
                               r.choice([0, 0, r.randint(0, 359)]), r.choice([0, 0, 1, 2, 3, 4, 6])))
+    for n in {i for sound in sounds for i in goals_of(sound)}:
+        for i in goals_of(sounds[n]):
+            sounds[i]["flags"] &= ~2
+    for sound in sounds:
+        sound["grains"] = [without_pan_of_register(x) for x in sound["grains"]]
     names = [(f"S{i}", i) for i in range(count)] if r.random() < 0.4 else None
     user = [bytes([i] * 16) for i in range(count)] if r.random() < 0.4 else None
     data = mb.block_bank(sounds, some_samples(r), number=20 + seed % POOL, names=names, user=user,
                          name=f"B{seed % 100}")
+    if limits:
+        data = g.limited(data, limits)
     return data, dict(kind="block", sounds=count, named=bool(names), user=bool(user),
-                      name=f"B{seed % 100}", careful=release)
+                      name=f"B{seed % 100}", careful=release, children=children)
 
 
-def music_tone(r, low=0, high=127):
+def music_tone(r, low=0, high=127, fast=False):
     adsr1, adsr2 = envelope(r)
-    # no slow release: a stream that gets the voice would leave it dying after 0x35,
-    # and music loaded later could key off a voice of music that is unloaded (50-midi.md)
-    adsr2 = adsr2 & ~0x3F | min(adsr2 & 0x1F, 10)
+    if fast:        # no slow release: a stream that gets the voice would leave it dying after 0x35,
+                    # and in 2.8.2 music loaded later could key off a voice of music that is unloaded (50-midi.md)
+        adsr2 = adsr2 & ~0x3F | min(adsr2 & 0x1F, 10)
     return mb.tone(r.randrange(6), r.randint(20, 127), r.choice([0, r.randint(0, 359)]), r.randint(0, 126),
                    r.choice([-60, 60, r.randint(-80, -40)]), r.randint(0, 127), r.randint(0, 24),
                    r.randint(0, 24), adsr1, adsr2, r.choice([0, 1]), low, high)
 
 
-def instrument(r):
+def instrument(r, fast):
     tones = []
     for _ in range(r.randint(0, 5)):
         low, high = sorted((r.randint(0, 127), r.randint(0, 127)))
-        tones.append(music_tone(r, *r.choice([(0, 127), (low, high)])))
+        tones.append(music_tone(r, *r.choice([(0, 127), (low, high)]), fast))
     return mb.program(tones, r.randint(40, 127), r.choice([0, r.randint(0, 359)]))
 
 
@@ -222,14 +260,15 @@ def note_events(r, programs, number, length):
     return out
 
 
-def script_steps(r, parts):
-    """Operations with numbers that exist. A test is followed by one operation or by a block."""
+def script_steps(r, parts, stop=0x03):
+    """Operations with numbers that exist. A test is followed by one operation or by a block. stop: the operation that
+    stops a part, or another one for it."""
     v = lambda: r.choice([r.randint(0, 127), r.randint(0, 6)])
 
     def step():
         return r.choice([lambda: [0x13, r.randrange(16), v()], lambda: [0x14, r.randrange(16)],
                          lambda: [0x15, r.randrange(16)], lambda: [0x10, r.randrange(2)],
-                         lambda: [0x12, r.randrange(1, parts)], lambda: [0x12, r.randrange(1, parts)],
+                         lambda: [0x12, r.randrange(1, parts)], lambda: [stop, r.randrange(1, parts)],
                          lambda: [0x0C, r.randrange(3)],
                          lambda: [r.choice([0x09, 0x20, 0x77])]])()
     out = []
@@ -259,7 +298,8 @@ def filter_of(r, number):
     return out + [0xF7]
 
 
-def music_bank(seed):
+def music_bank(seed, version):
+    """A music bank whose groups are of the version that mb.music_version has."""
     r = random.Random(f"music {seed}")
     ident, number, programs = f"M{seed % POOL:03}", 1 + seed % POOL, r.randint(2, 6)
     single = r.random() < 0.3
@@ -287,7 +327,7 @@ def music_bank(seed):
         for i in range(1, count):
             events = note_events(r, programs, number, r.randint(480, 4800))
             for _ in range(r.randint(1, 4)):
-                ops = script_steps(r, count)
+                ops = script_steps(r, count, 0x12)
                 if r.random() < 0.15:
                     ops += [0x11, r.randrange(1, count)]
                 elif r.random() < 0.15:
@@ -299,7 +339,7 @@ def music_bank(seed):
             parts.append(make(events + [(r.randint(60, 480), mb.end())]))
         music = mb.group(parts, ident)
         records = [mb.music_record(5, ident, r.choice([127, 100]), channel(), r.choice([0, 0, 90]))] + records
-    programs = [instrument(r) for _ in range(programs)]
+    programs = [instrument(r, True) for _ in range(programs)]
     data = mb.music_bank(programs, records=records, id=ident, number=number,
                          samples=some_samples(r), music=music)
     return data, dict(kind="music", sounds=len(records), group=not single, music=3 if single else 1,
@@ -309,11 +349,11 @@ def music_bank(seed):
 _banks = {}
 
 
-def bank_of(seed):
-    if seed not in _banks:
+def bank_of(seed, version):
+    if (seed, version) not in _banks:
         make = music_bank if random.Random(f"kind {seed}").random() < 0.4 else block_bank
-        _banks[seed] = make(seed)
-    return _banks[seed]
+        _banks[seed, version] = make(seed, version)
+    return _banks[seed, version]
 
 
 def offset_of(data, i):
@@ -339,9 +379,9 @@ def write_image(path, banks):
 
 def image_of(plan):
     """The disc of a plan, made once in the folder for temporary files, which fuzz.py removes at its end."""
-    pool = plan["pool"]
-    path = os.path.join(tempfile.gettempdir(), f"fuzz-{pool}.iso")
-    return path if os.path.exists(path) else write_image(path, lambda i: bank_of(POOL * pool + i)[0])
+    pool, version = plan["pool"], plan["version"]
+    path = os.path.join(tempfile.gettempdir(), f"fuzz-{version}-{pool}.iso")
+    return path if os.path.exists(path) else write_image(path, lambda i: bank_of(POOL * pool + i, version)[0])
 
 
 def options_of(plan):
@@ -381,19 +421,20 @@ class Planner:
     ["r", n] stands for the result of operation n. What it knows of the driver's state is only what it needs to
     keep to the rules above."""
 
-    def __init__(self, seed, length, shutdowns=True):
-        self.r, self.pool = random.Random(f"plan {seed}"), seed % 64
+    def __init__(self, seed, version, length, shutdowns=True):
+        self.r, self.version, self.pool = random.Random(f"plan {seed}"), version, seed % 64
         self.length, self.shutdowns, self.fast = length, shutdowns, seed % 2 == 0
         self.out, self.next, self.ragged = [], 0, set()     # the last: streams with a file of ragged size
         self.master, self.channels = (8, range(7))
-        self.no_pauses = False      # see "20-voices.md" above
+        self.no_pauses = False      # see "20-voices.md, 2.8.2" above
         self.started()
 
     def started(self):
         self.banks, self.sounds, self.groups, self.pieces, self.reserved = {}, [], [], [], []
         self.streams, self.queued, self.buffers, self.ring = [], set(), 0, None
-        self.few_voices = False
+        self.ring_over = self.few_voices = False
         self.ramps = self.held = 0
+        self.op("cmd", 0x4E, CHILD_CHANNEL, 0, 23)
 
     def op(self, kind, *arguments):
         self.out.append([self.next, kind, *arguments])
@@ -427,7 +468,7 @@ class Planner:
         self.wait()
         self.op("cmd", 0x18)
         self.op("ticks", 30)
-        return dict(pool=self.pool, fast=self.fast, operations=self.out)
+        return dict(version=self.version, pool=self.pool, fast=self.fast, operations=self.out)
 
     # what the words may be
 
@@ -468,8 +509,8 @@ class Planner:
         seed = POOL * self.pool + i
         if any(known["seed"] == seed for known in self.banks.values()):
             return
-        handle = self.together(("bank", i, r.choice(["file", "file", "disc", "disc"])), ("cmd", 8))
-        about = bank_of(seed)[1]
+        handle = self.together(("bank", i, r.choice(["ee", "iop", "disc", "disc"])), ("cmd", 8))
+        about = bank_of(seed, self.version)[1]
         self.banks[handle[1]] = dict(about, seed=seed)
 
     def unload(self):
@@ -548,7 +589,7 @@ class Planner:
         if r.random() < 0.1:
             self.op("cmd", 0x0B, r.choice([0, 0, 1, 2]))
         if r.random() < 0.1:
-            self.op("cmd", 0x0B, r.randrange(3))
+            self.op("cmd", 0x53 if self.version >= "2.8.2" else 0x0B, r.randrange(3))
 
     def registers(self):
         r = self.r
@@ -608,7 +649,7 @@ class Planner:
     def ranges(self):
         r = self.r
         if r.random() < 0.3:
-            self.op("cmd", 0x0D, r.randrange(3), r.randrange(2))
+            self.together(("cmd", 0x0D, r.randrange(3), r.randrange(2)), ("cmd", 0x4E, CHILD_CHANNEL, 0, 23))
         else:
             low = r.choice([0, 0, r.randint(-2, 40)])
             high = r.choice([47, 50, r.randint(max(low, 0), 47)])
@@ -653,8 +694,8 @@ class Planner:
         self.op("call", *([37, h] if self.no_pauses and words[0] in (27, 28, 67, 68) else words))
 
     def close_streams(self):
-        """0x36 waits for a data read, which 0x35 forgets."""
-        return [("cmd", 0x34), ("ticks", 20)] + [("cmd", 0x36, 1), ("cmd", 0x35)]
+        """0x36 waits for a data read, which 0x35 of 2.8.2 forgets."""
+        return [("cmd", 0x34), ("ticks", 20)] + [("cmd", 0x36, 1)] * True + [("cmd", 0x35)]
 
     def set_up(self):
         """Streaming on, or off and on again with other sizes."""
@@ -732,20 +773,24 @@ class Planner:
     def ring_work(self):
         r = self.r
         if self.ring is None:
-            self.ring = [self.op("ring", r.randint(0, 1024), r.randint(0, 359), r.choice([2, 3])), False]
+            if self.ring_over:
+                return
+            voices = False
+            self.ring = [self.op("ring", 3 if voices else 2, r.randint(0, 1024), r.randint(0, 359),
+                                 r.choice([2, 3])), voices, False]
+            self.ring_over = voices
             return
-        ring, playing = self.ring
+        ring, voices, playing = self.ring
         kind = r.random()
         if not playing:
-            r.choice([1, 2]), r.choice([44100, 48000, 22050])
-            self.op("ring start", ring)
-            self.ring[1] = True
+            self.op("ring start", ring, voices, r.choice([1, 2]), r.choice([44100, 48000, 22050]))
+            self.ring[2] = True
         elif kind < 0.4:
-            self.op("ring place", ring)
+            self.op("ring place", ring, voices)
         else:
             if kind < 0.85:
                 self.op("cmd", 0x3D)
-                self.ring[1] = False
+                self.ring[2] = False
             else:
                 self.op("cmd", 0x3C)
                 self.ring = None
@@ -758,6 +803,8 @@ class Planner:
         self.together(("cmd", 0x18), ("ticks", self.all_stopped()))
 
     def shutdown(self):
+        if self.ring_over:
+            return
         steps = [("cmd", 0x34), ("cmd", 0x18)] + ([("cmd", 0x3C)] if self.ring else [])
         steps += (self.close_streams()[1:] if self.buffers else []) + [("cmd", 0x51, 3, 0), ("ticks", 20)]
         self.together(*steps, ("cmd", 1), ("start",))
@@ -830,7 +877,8 @@ class Player:
         return result if self.answered(number) else None
 
     def answered(self, number):
-        return number in self.answers and number not in (6, 0x2A)
+        return (number in self.answers and not (number == 6)
+                and not (number == 0x2A and self.d.version < "2.8.2"))
 
     def do_batch(self, commands):
         results = self.d.batch(*commands)
@@ -849,10 +897,20 @@ class Player:
         self.d.start()
 
     def do_bank(self, i, source):
-        data = bank_of(POOL * self.plan["pool"] + i)[0]
+        data = bank_of(POOL * self.plan["pool"] + i, self.plan["version"])[0]
         if source == "disc":
             return self.address(self.d.load(3, DISC_BANKS + BANK_SECTORS * i, offset_of(data, i)))
-        return self.address(self.d.bank(data, link=False))
+        return self.address(self.d.bank(data, source, link=False))
+
+    def do_named(self, bank, bank_name, name, volume, pan, pitch, bend):
+        names = bank_name.encode().ljust(8, b"\0"), name.encode().ljust(16, b"\0")
+        return self.d.cmd(0x54, bank, 0, *names, volume, pan, pitch, bend)
+
+    def do_record(self, bank, index):
+        at = EE_READ - 0x1000
+        found = self.d.cmd(0x56, bank, index, bytes(24), at)
+        self.d.ticks(1)
+        return [found, *self.d.sim.words(at, 4, self.d.sim.ee)]
 
     def do_iop(self, size):
         at = self.address(self.d.cmd(0x39, size))
@@ -888,26 +946,38 @@ class Player:
                         return 0
                     d.sim.write(words[i], data + bytes(0x5000))     # the original sends what is behind it too
         words += [volume << 16 | offsets[0], pan << 16 | offsets[1], channel, behind]
-        return d.cmd(0x2C, *words, flags | source)
+        return d.cmd(0x2C, *words, *[], flags | source)
 
     def do_read(self, first, count, ticks):
         d = self.d
+        d.sim.write(d.packet, [1], d.sim.ee)
         streams.read_data(d, first, count, EE_READ)
         d.ticks(ticks)
         return [*d.status(), zlib.crc32(d.sim.ee[EE_READ:EE_READ + count * 2048])]
 
-    def do_ring(self, volume, pan, channel):
+    def do_ring(self, format, volume, pan, channel):
         self.d.ticks(1)
-        return self.address(self.d.cmd(0x3B, 0x6000, volume, pan, channel))
+        words = [0x400 if format == 3 else 0x6000, volume, pan, channel, format]
+        words.pop()         # it has no formats
+        return self.address(self.d.cmd(0x3B, *words))
 
-    def do_ring_start(self, ring):
+    def do_ring_start(self, ring, voices, channels, rate):
         if not ring:
             return None
-        self.d.sim.write(ring, sc_ring.pcm(0x6000))
-        self.d.cmd(0x3E, ring, 0x6000, ring, 0, 0)
+        if voices:
+            for slot in range(4):
+                for channel in range(channels):
+                    sc_ring.feed(self.d, ring, slot, channel)
+            self.d.cmd(0x3E, ring, 0x1000, 0, rate, channels)
+        else:
+            self.d.sim.write(ring, sc_ring.pcm(0x6000))
+            self.d.cmd(0x3E, ring, 0x6000, ring, 0, 0)
 
-    def do_ring_place(self, ring):
+    def do_ring_place(self, ring, voices):
         if not ring:
+            return None
+        if voices:
+            self.d.cmd(0x5B)
             return None
         return self.d.cmd(0x40) & 0xFFFFFF != 0         # the place moves with every microsecond
 

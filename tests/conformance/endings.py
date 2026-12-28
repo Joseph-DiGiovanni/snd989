@@ -60,7 +60,7 @@ def start(d, kind):
             d.mine.append(first[i])
 
     def play(pair, behind, flags):
-        return d.cmd(0x2C, *pair, 1024 << 16, 0, 2, behind, flags)
+        return d.cmd(0x2C, *pair, 1024 << 16, 0, 2, behind, *[], flags)
 
     handle = play(first, 0, flags | source)
     if handle and queue:
@@ -146,31 +146,32 @@ def trial(d, kind, ending, tick, voices, buffers, seed):
 
 
 def job(case):
-    module, name, *rest, seed = case
+    module, version, name, *rest, seed = case
     options = {"spu_rate": 20000000000} if seed % 2 else {}
     kind = KINDS[name]
-    entry = harness.Scenario("ending", None, True, (), options, ())
+    entry = harness.Scenario("ending", None, True, (version,), (), options, ())
     found = []
     entry = entry._replace(function=lambda d: found.append(trial(d, kind, *rest, seed)))
-    result = harness.run_scenario(entry, module, streams.disc(), True)
+    result = harness.run_scenario(entry, module, version, streams.disc(), True)
     return case, result.error.split("\n")[0] if result.error else found[0]
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--module", required=True)
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2")
     p.add_argument("--step", type=int, default=1, help="ticks between the endings")
     p.add_argument("-j", type=int, default=1, metavar="N", help="how many to run at the same time")
     a = p.parse_args()
     r = random.Random(1)
-    cases = [(a.module, name, ending, tick, voices, r.randint(2, 4), r.randrange(10 ** 6))
+    cases = [(a.module, a.version, name, ending, tick, voices, r.randint(2, 4), r.randrange(10 ** 6))
              for name in KINDS for ending in ENDINGS for tick in range(0, 41, a.step) for voices in (1, 2, 3)]
     streams.disc()
     bad = collections.defaultdict(list)
     with concurrent.futures.ProcessPoolExecutor(a.j, multiprocessing.get_context("fork")) as pool:
         for case, wrong in pool.map(job, cases, chunksize=8):
             if wrong:
-                bad[case[1], case[2], wrong[:60]].append(case[3:])
+                bad[case[2], case[3], wrong[:60]].append(case[4:])
     for (name, ending, wrong), those in bad.items():
         print(f"{name}; {ending}: {wrong} ({len(those)} cases; tick, voices, buffers, seed {those[0]})")
     print(f"{len(cases)} endings, {sum(map(len, bad.values()))} of them wrong")

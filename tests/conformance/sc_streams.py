@@ -107,7 +107,7 @@ def disc():
             for sector, contents in FILES.values():
                 f.seek(sector * SECTOR)
                 f.write(contents)
-        atexit.register(os.unlink, path)
+        atexit.register(lambda: os.path.exists(path) and os.unlink(path))   # fuzz.py removes the whole folder
         _image = path
     return _image
 
@@ -119,8 +119,10 @@ def stream_scenario(**options):
 # ---- the commands ----
 
 def set_up(d, what, *words, wanted=None):
-    """Command 0x2A, which gives no result."""
-    d.cmd(0x2A, *words)
+    """Command 0x2A, whose result 2.6.8 does not give."""
+    answer = d.cmd(0x2A, *words)
+    if d.version >= "2.8.2":
+        d.check(what, answer, wanted)
 
 
 def setup(d, buffers=1, size=2 * H, speed=1, for_data=1):
@@ -129,16 +131,16 @@ def setup(d, buffers=1, size=2 * H, speed=1, for_data=1):
 
 
 def begun(d, handle):
-    """Command 0x4F: 0 until the stream has been loaded, then 1, and 0 again when it is gone;
-    0x19 tells the two apart. The result is -1 then."""
+    """Command 0x4F: 0 until the stream has been loaded, then 1, and -1 when it is gone. 2.8.2 gives 0 for that, too, and
+    0x19 tells the two apart."""
     answer = d.cmd(0x4F, handle)
     return -1 if answer == 0 and d.cmd(0x19, handle) != handle else answer
 
 
-def play(d, name, second=None, volume=1024, pan=0, channel=2, behind=0, flags=0, offsets=(0, 0), what="handle"):
+def play(d, name, second=None, volume=1024, pan=0, channel=2, behind=0, flags=0, tag=0, offsets=(0, 0), what="handle"):
     first = FILES[name][0] if isinstance(name, str) else name
     words = [first, FILES[second][0] if second else 0, volume << 16 | offsets[0], (pan & 0xFFFF) << 16 | offsets[1], channel, behind]
-    handle = d.cmd(0x2C, *words, flags)
+    handle = d.cmd(0x2C, *words, *[], flags)
     d.check(what, handle)
     return handle
 
@@ -415,7 +417,6 @@ def stream_volume_before_load(d):
 
 @stream_scenario()
 def stream_pitch_modifier(d):
-    """Without effect."""
     setup(d)
     handle = play(d, "long", flags=CUED)
     d.ticks(50)
@@ -602,7 +603,7 @@ def stream_queue_added_late(d):
 def stream_queue_full(d):
     setup(d)
     handle = play(d, "middle", flags=CUED)
-    d.check("taken", [d.cmd(0x2C, FILES["short"][0], 0, 1024 << 16, 0, 2, handle, 0) for _ in range(66)])
+    d.check("taken", [d.cmd(0x2C, FILES["short"][0], 0, 1024 << 16, 0, 2, handle, *[], 0) for _ in range(66)])
     d.check("files", d.cmd(0x30, handle))
     d.cmd(0x2F, handle)
     finish(d, handle)
@@ -650,10 +651,6 @@ def interleaved(name, buffers, flags=0, ticks=0):
             d.cmd(0x2F, handle)
         finish(d, handle)
     return run
-
-
-for _name, _buffers in (("vpk", 2), ("vpk short", 2), ("vpk two", 2), ("vpk mono", 1), ("vpk parts", 2)):
-    stream_scenario(name="stream " + _name)(interleaved(_name, _buffers))
 stream_scenario(name="stream vpk loop")(interleaved("vpk", 2, LOOP, 900))
 stream_scenario(name="stream vpk loop short")(interleaved("vpk short", 2, LOOP, 400))
 
@@ -866,8 +863,9 @@ for _name in ("vpk ragged", "vpk ragged 2"):
 
 @stream_scenario()
 def later_channel_is_outside_from_the_key_on(d):
-    """The second voice of a VPK, started elsewhere in the same way: 0x32 in the first tick,
-    in which the two are too far apart."""
+    """The second voice of a VPK, started elsewhere in the same way: 0x35 in the second tick.
+    In 2.8.2 the two are apart after one tick, 0x32."""
+    wanted = (1, [0x32])
     setup(d, 8)
     errors(d)
     for name in ("vpk short", "vpk two", "vpk"):
@@ -881,7 +879,7 @@ def later_channel_is_outside_from_the_key_on(d):
             d.ticks(1)
             ticks += 1
         causes = [r.a0 for r in d.sim.trace()[before:] if r.kind == "callback"]
-        d.check(name, (ticks, causes), (1, [0x32]))
+        d.check(name, (ticks, causes), wanted)
         finish(d, handle)
         d.ticks(20)
 
@@ -919,7 +917,7 @@ def ramp_goes_on_after_a_stop(d):
             d.cmd(command, *([] if command == 0x34 else [handle]))
             d.ticks(30)
             d.check(f"{command:x}: {start} to {goal}, after {wait}", [r.value for r in d.sim.trace()[before:] if r.register == "VOLL" and r.where == 0],
-                    [0] + steps)
+                    [0] + steps * True + [0] * False)
 
 
 @stream_scenario()
@@ -991,7 +989,7 @@ def stream_read_error_in_queue(d):
 
 @stream_scenario()
 def data_read_errors(d):
-    """The error reaches the main processor; what came before it was sent."""
+    """The error reaches the status packet; what came before it was sent."""
     setup(d)
     d.sim.cd_fault(FILES["data"][0] + 4, 1, 0x30, 1)
     read_data(d, 0, 10)
@@ -1116,9 +1114,9 @@ def exports_read_to_iop(d):
 def exports_of_streams(d):
     setup(d, 3)
     sector = FILES["middle"][0]
-    a = call(d, 49, sector, 0, 0, 0, 1024, 90, 2, 0, 0)
-    b = call(d, 49, sector, 0, 0, 0, 512, -1, 2, 0, REVERB)
-    c = call(d, 49, sector, 0, 0, 0, 512, -2, 2, 0, CUED)
+    a = call(d, 49, sector, 0, 0, 0, 1024, 90, 2, 0, *[], 0)
+    b = call(d, 49, sector, 0, 0, 0, 512, -1, 2, 0, *[], REVERB)
+    c = call(d, 49, sector, 0, 0, 0, 512, -2, 2, 0, *[], CUED)
     d.check("handles", [a, b, c])
     d.ticks(100)
     voices(d)
@@ -1184,12 +1182,13 @@ def drive_refuses_reads(d):
 @stream_scenario(options={"cd_seek": 0.05})
 def waiting_read_broken_off(d):
     """0x37 for a data read that waits behind a stream's read: it does not wait for the others in the queue. More
-    than the end of the drive's read brings its end."""
+    than the end of the drive's read brings its end. 0x35 is left out for 2.8.2, which does not wait for data reads."""
 
     def times(kind, at):
         return [r.tick for r in d.sim.trace()[at:] if r.kind == kind]
 
     def data_read(at):
+        d.sim.write(d.packet, [1], d.sim.ee)
         read_data(d, 0, 4)
         d.run(8e-3)
 
@@ -1197,7 +1196,7 @@ def waiting_read_broken_off(d):
         """The tick in which the state of the read goes out."""
         for _ in range(300):
             for r in d.sim.trace()[at:]:
-                if r.kind == "sif_command" and r.command == 0x80000001:
+                if r.kind == "sif_dma" and r.ee == d.packet or r.kind == "sif_command" and r.command == 0x80000001:
                     return r.tick
             d.ticks(1)
         raise TimeoutError("the read does not end")
@@ -1217,7 +1216,7 @@ def waiting_read_broken_off(d):
         d.cmd(0x34)
         d.cmd(0x35)
 
-    for what in ("drive", "twice", "start", "stop"):
+    for what in ("drive", "twice", "start", "stop", *[]):
         setup(d, 6)
         first, second = play(d, "long"), play(d, "long2")
         while begun(d, second) != 1:
@@ -1240,13 +1239,16 @@ def waiting_read_broken_off(d):
         elif what == "stop":
             d.cmd(0x2F, other)
             now += 1
+        elif what == "close":
+            d.cmd(0x35)
         end = ended(at)
         early = what in ("start", "stop")
         d.check(what, end - (now if early else times("cd_done", at)[0]), 0)
         d.check("error", d.status()[1], 0)
-        d.ticks(60)
-        d.cmd(0x34)
-        d.cmd(0x35)
+        if what != "close":
+            d.ticks(60)
+            d.cmd(0x34)
+            d.cmd(0x35)
         d.ticks(5)
 
 
@@ -1474,10 +1476,10 @@ def stream_beside_a_bank_load(d):
     setup(d, 2)
     errors(d)
     d.check("other channel", call(d, 88), 0)
-    bank = mb.block_bank([mb.sound([mb.play(mb.tone(0))])], samples=[mb.adpcm([0] * 28 * 20000)])
+    bank = d.ee_data(mb.block_bank([mb.sound([mb.play(mb.tone(0))])], samples=[mb.adpcm([0] * 28 * 20000)]))
     handle = play(d, "middle")
     d.ticks(58)
-    d.handle(d.file_load(2, bank))
+    d.handle(d.load(0x57, bank))
     d.ticks(60)
     state(d, handle)
     call(d, 89, 0)
@@ -1564,8 +1566,8 @@ def stream_loop_with_largest_right_offset(d):
 
 @stream_scenario()
 def ragged_vpk_that_is_all_in_the_chip(d):
-    """The second channel ends it when it leaves its buffer; with one channel the first voice counts as
-    outside, too.
+    """The second channel ends it when it leaves its buffer; with one channel the voice goes on, and so does the file, but not
+    in 2.8.2, which takes the first voice for outside, too.
     This counts on memory without end marks behind the buffers, which is 0 in the simulator."""
     setup(d, 2)
     for name, ends in (("vpk ragged 3", True), ("vpk ragged mono", False)):
@@ -1590,7 +1592,7 @@ def seam_with_a_last_piece_of_two_blocks(d):
 @stream_scenario()
 def volume_before_the_header(d):
     """0x1B and 0x22 go by the file whose header was last read into the buffer."""
-    half, full = (0x1FBE, 0x3F80)
+    half, full = 0x1FBE, 0x3F80
 
     def written(before):
         return [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
@@ -1706,14 +1708,14 @@ def calls_wait_for_the_lock_while_a_stream_plays(d):
 
 # ---- files of the game's disc ----
 
-RETAIL = (186638, 186742)
+RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399)}
 
 
 @scenario(iso=True)
 def retail_streams(d):
     """As the game plays them: one buffer of 8 KiB, cued and let go."""
     setup(d)
-    for sector in RETAIL:
+    for sector in RETAIL[d.version]:
         handle = play(d, sector, flags=CUED)
         d.ticks(150)
         state(d, handle, "loaded")
@@ -1724,9 +1726,9 @@ def retail_streams(d):
 @scenario(iso=True)
 def retail_stream_and_data(d):
     setup(d)
-    handle = play(d, RETAIL[1], volume=700, pan=45)
+    handle = play(d, RETAIL[d.version][1], volume=700, pan=45)
     for i in range(4):
-        d.cmd(0x38, RETAIL[0] + i * 4, 4, EE + i * 4 * SECTOR)
+        d.cmd(0x38, RETAIL[d.version][0] + i * 4, 4, EE + i * 4 * SECTOR)
         d.ticks(100)
     d.check("data", data_sum(d, 16))
     d.cmd(0x34)

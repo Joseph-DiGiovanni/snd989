@@ -3,12 +3,13 @@
 
 Values that docs/spec/20-voices.md gives by a rule are also compared with that rule here (expect), so that a failure
 tells whether the page or a module is wrong."""
+import functools
 import math
 import struct
 
+import harness
 import makebank
 import sc_streams as streams
-from harness import scenario
 
 FREE = 0x1FC0           # ADSR2: sustain for ever, release at once
 SLOW = 0x1FCD           # the same with a release of some tenths of a second
@@ -16,7 +17,28 @@ FAST = 0x000F           # ADSR1: attack at once, sustain at full
 KEEP = 0x7FFFFFFF       # a volume that leaves the volume as it is
 
 
-FACTOR, WHOLE = 256, 0x7F00         # of a full volume, and what a square is divided by
+RETAIL = {"2.8.2": 38210}       # sectors of a bank of effects
+
+
+FACTOR, WHOLE = 258, 0x7FFE         # of a full volume, and what a square is divided by
+
+
+def rules(version):
+    """The numbers of the version whose values are to be computed."""
+    global FACTOR, WHOLE
+    FACTOR, WHOLE = (256, 0x7F00)
+
+
+def scenario(**options):
+    """The harness's; the arithmetic below then goes by the version."""
+    def add(function):
+        @functools.wraps(function)
+        def run(d):
+            rules(d.version)
+            function(d)
+        harness.scenario(**options)(run)
+        return function
+    return add
 
 
 def expect(d, name, value, wanted):
@@ -63,6 +85,8 @@ def trunc(a, b):
 CURVE = [(math.floor(16383 * math.cos(math.radians(i / 2))), math.floor(16383 * math.sin(math.radians(i / 2))))
          for i in range(180)]
 CURVE[1] = (16382, 182)
+
+
 def pan_pair(a, pan, table=CURVE, mode=0, before=(0, 0)):
     if a == 0:
         return 0, 0
@@ -645,6 +669,7 @@ def channel_volume(d):
 def stream_with_an_old_pair(d):
     """A stream's voice that is not keyed on yet has the volumes of the sound before it: a change of the channel's
     volume writes them."""
+    rules(d.version)
     d.start()
     bank = d.bank(effect_bank(plain(2, 100, 60)))
     before = pan_pair(level(127, 100), 60)
@@ -659,6 +684,43 @@ def stream_with_an_old_pair(d):
     expect(d, "old volumes", registers(d, 0)[:2], tuple(register(x, 0x300) for x in before))
     d.ticks(100)
     d.check("plays", registers(d, 0)[:2])
+
+
+@streams.stream_scenario(versions=("2.8.2",))
+def stream_of_channels(d):
+    """A file of several channels: the first voice is taken by the command, the others when the header has been
+    read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
+    d.start()
+    d.cmd(0x2A, 3, 0x2000, 1, 1)
+    bank = d.bank(effect_bank(plain(2), plain(2, priority=1)))
+    d.cmd(0x4E, 2, 8, 11)
+    for name, count in (("vpk three", 3), ("vpk short", 2)):
+        handle, first = streams.play(d, name), None
+        expect(d, "at once", voices_of(busy(d)), [8])
+        log = []
+        for i in range(500):
+            d.ticks(1)
+            now = voices_of(busy(d))
+            if now != first:
+                log.append((i, now))
+                first = now
+            if name == "vpk three" and i == 150:
+                break
+        d.check("taken", log)
+        expect(d, "all", log[0][1] if log[0][1] != [8] else log[1][1], list(range(8, 8 + count)))
+        if name == "vpk short":
+            expect(d, "all free after the end", busy(d), 0)
+            continue
+        other = play(d, bank)
+        expect(d, "the fourth", voices_of(busy(d)), [8, 9, 10, 11])
+        expect(d, "no more", play(d, bank, 1), 0)
+        d.cmd(0x15, handle)
+        d.ticks(2)
+        d.check("stopped", (voices_of(busy(d)), d.cmd(0x19, other) != 0))
+        for _ in range(3):
+            d.check("again", (play(d, bank, 1) != 0, voices_of(busy(d))))
+        d.cmd(0x18)
+        d.ticks(5)
 
 
 @scenario()
@@ -761,6 +823,25 @@ def tone_sounds_once(d):
         expect(d, f"record {i}", (d.cmd(0x19, a) != 0, d.cmd(0x19, b) != 0), (i != 2, True))
         d.cmd(0x18)
         d.ticks(2)
+
+
+@scenario(versions=("2.8.2",))
+def tone_sounds_few_voices(d):
+    """With fewer voices than tones, later tones take those of earlier ones if their priority allows; the sound
+    exists as long as one voice is left."""
+    d.start()
+    bank = d.bank(tone_bank(RECORDS, (127, 0, TONES)))
+    d.cmd(0x4E, 0, 3, 3)
+    h = play(d, bank, 0)
+    expect(d, "started", h != 0, True)
+    d.check("the last tone", registers(d, 3))
+    d.cmd(0x4E, 0, 3, 4)
+    other = play(d, bank, 0)
+    d.ticks(1)
+    d.check("both", (d.cmd(0x19, h) != 0, d.cmd(0x19, other) != 0, [registers(d, v) for v in (3, 4)]))
+    d.cmd(0x44, 0, 126)
+    d.cmd(0x44, 0, 126)
+    expect(d, "no voice", play(d, bank, 0), 0)
 
 
 # ---- many together ----

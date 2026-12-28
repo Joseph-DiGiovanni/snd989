@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Block sounds: volume, pan and priority of tones, the ways to end, exported functions, whole programs at
-random, and the disc's own sounds (60-blocks.md, 2, 3, 6, 10 and 11)."""
+"""Block sounds: volume, pan and priority of tones, children, the ways to end, exported functions, whole programs at
+random, and the disc's own sounds (60-blocks.md, 2, 3, 5 to 7, 10 and 11)."""
 
 import random
 
 from grains import *  # noqa: F403
 from harness import scenario
+
 
 def stop(d, h, ticks=3):
     d.cmd(0x15, h)
@@ -97,7 +98,8 @@ def random_tones(d):
     """Volume draws before pan."""
     d.start()
     both = tone(volume=-128, pan=-30000)      # any below -4, later only -5
-    both = tone(volume=-128, pan=-90)   # plain numbers there, and a pan below -90 reads outside the table
+    if d.version < "2.8.2":
+        both = tone(volume=-128, pan=-90)   # plain numbers there, and a pan below -90 reads outside the table
     b = d.bank(bank(sound([tone(volume=-5), tone(pan=-5), both, wait()])))
     for _ in range(12):
         stop(d, play(d, b, 0), 1)
@@ -462,8 +464,9 @@ def reverb_fades_cut_short(d):
 # ---- programs at random, and the disc ----
 
 
-def random_sound(rng, count):
-    """A program that cannot hang: jumps have a delay before them, and choices are complete and not nested."""
+def random_sound(rng, count, children, drawn=True):
+    """A program that cannot hang: jumps have a delay before them, and choices are complete and not nested.
+    drawn: whether the volume and pan of a tone may come from registers and random numbers, which 2.6.8 does not know."""
     out = []
 
     def simple():
@@ -473,8 +476,8 @@ def random_sound(rng, count):
         if n < 5:
             return tone(
                 rng.randrange(3),
-                rng.choice((127, 90, 40)),
-                rng.choice((0, 0, 90, 300)),
+                rng.choice((127, 90, 40, *(-1, -2, -5) * drawn)),
+                rng.choice((0, 0, 90, 300, *(-3, -5) * drawn)),
                 rng.randrange(40, 90),
                 down=rng.randrange(13),
                 up=rng.randrange(13),
@@ -494,6 +497,10 @@ def random_sound(rng, count):
                 rng.randrange(2048),
                 delay=delay,
             )
+        if n == 6 and children:
+            return child(rng.choice(children), rng.choice((127, 60, -1, -5)), rng.choice((0, 90, -5)), delay=delay)
+        if n == 7 and children:
+            return stop_child(rng.choice(children), delay=delay)
         return rng.choice(
             (
                 random_delay(rng.randrange(8), delay),
@@ -515,7 +522,7 @@ def random_sound(rng, count):
         n = rng.randrange(8)
         if n == 0:
             choices, size = rng.randrange(1, 5), rng.randrange(1, 4)
-            plain = [random_register(0, 1, 100), tone(ONE_SHOT, 50), tone(SHORT, 80, delay=2), set_bend(50), random_delay(5)]
+            plain = [random_register(0, 1, 100), tone(ONE_SHOT, -1 if drawn else 50), tone(SHORT, 80, delay=2), set_bend(50), random_delay(5)]
             out += [rng.choice((random_play, play_in_turn))(choices, size), *(rng.choice(plain) for _ in range(choices * size))]
         elif n == 1:
             out += [loop_start(delay=3), simple(), random_register(3, 0, 9), test(3, 2, 7), loop_exit(), loop_end(delay=2)]
@@ -535,7 +542,7 @@ def random_programs(seed):
         for i in range(10):
             sounds.append(
                 sound(
-                    random_sound(rng, rng.randrange(3, 14)),
+                    random_sound(rng, rng.randrange(3, 14), list(range(len(sounds)))[-4:] if d.version >= "2.8.2" else [], d.version >= "2.8.2"),
                     rng.randrange(30, 128),
                     rng.randrange(3),
                     rng.randrange(360),
@@ -584,15 +591,15 @@ for _seed in range(12):
     random_programs(_seed)
 
 
-# The sectors of the block banks on the game's disc, and how many sounds they have.
-BLOCK_BANKS = ((123171, 40), (123974, 49), (124213, 56))
+# The sectors of the block banks on the discs, and how many sounds they have.
+BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96))}
 
 
 @scenario(iso=True)
 def the_games_own_sounds(d):
     """Every sound of the first block banks of the disc, one started each 5 ticks, 8 at a time."""
     d.start()
-    for sector, count in BLOCK_BANKS:
+    for sector, count in BLOCK_BANKS[d.version][:3]:
         b = d.load(3, sector, 0)
         d.check("loaded", b != 0, True)
         d.cmd(8)

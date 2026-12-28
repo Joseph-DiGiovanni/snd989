@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Streams in odd places, their pauses, and the volume of the ring (docs/spec/70-streams.md and 80-ring.md)."""
+"""What 2.6.8 and 2.8.2 do with streams and with the ring and no later version (docs/spec/70-streams.md and 80-ring.md,
+"2.6.8" and "2.8.2")."""
 import atexit
 import os
 import struct
@@ -8,6 +9,9 @@ import tempfile
 from harness import scenario
 from sc_ring import CHANNEL, open_ring, start_pcm
 from sc_streams import CUED, REVERB, FILES, H, HEADER, SECTOR, base_of, begun, call, errors, finish, setup, vag, vpk
+
+ONLY = ("2.6.8", "2.8.2")
+OLDEST, SECOND = ("2.6.8",), ("2.8.2",)
 
 
 def with_marks(contents, marks, first=HEADER):
@@ -36,7 +40,7 @@ OWN, _image = {}, None
 def disc():
     global _image
     if _image is None:
-        handle, path = tempfile.mkstemp(suffix=".iso", prefix="files-")
+        handle, path = tempfile.mkstemp(suffix=".iso", prefix="streams28-")
         with os.fdopen(handle, "wb") as f:
             sector = 16
             for name, contents in _files():
@@ -53,8 +57,8 @@ def disc():
     return _image
 
 
-def own_scenario(**options):
-    return scenario(iso=disc, **options)
+def own_scenario(versions=ONLY, **options):
+    return scenario(iso=disc, versions=versions, **options)
 
 
 def start(d, name, second=None, **options):
@@ -414,11 +418,13 @@ def second_read_for_the_iop(d):
     d.check("read", bytes(d.sim.ram[at:at + 20 * SECTOR]) == FILES["data"][1][:20 * SECTOR], True)
 
 
+# ---- 2.6.8 ----
+
 def volumes(d, start):
     return [(r.register, r.value) for r in d.sim.trace()[start:] if r.register in ("VOLL", "VOLR")]
 
 
-@own_scenario()
+@own_scenario(versions=OLDEST)
 def volume_in_a_pause(d):
     """0x1B writes the registers of a stream that is paused or cued, and a stop does; the voice stays at pitch 0."""
     setup(d, 2)
@@ -440,7 +446,7 @@ def volume_in_a_pause(d):
     finish(d, handle)
 
 
-@own_scenario()
+@own_scenario(versions=OLDEST)
 def cued_vpk_sounds(d):
     """A VPK of two channels does not wait for 0x2E, nor does it take flag 2, though it counts as paused for 0x2D."""
     setup(d, 2)
@@ -461,7 +467,7 @@ def cued_vpk_sounds(d):
     finish(d, handle)
 
 
-@own_scenario(options={"cd_seek": 0.1})
+@own_scenario(versions=OLDEST, options={"cd_seek": 0.1})
 def set_up_without_waiting(d):
     """0x2A does not wait until the drive is free."""
     d.start()
@@ -474,7 +480,7 @@ def set_up_without_waiting(d):
     finish(d, start(d, "short"))
 
 
-@own_scenario(options={"cd_seek": 0.1})
+@own_scenario(versions=OLDEST, options={"cd_seek": 0.1})
 def refused_reads_have_no_answer(d):
     """But for the one that comes while another is under way. Nor does a read of no sectors."""
     def sent(count, ticks=5):
@@ -499,18 +505,22 @@ def refused_reads_have_no_answer(d):
 
 @scenario()
 def ring_volumes(d):
-    """The registers after the start, by output mode. A side that is turned over is at its loudest instead."""
+    """The registers after the start, by output mode. In 2.6.8 a side that is turned over is at its loudest instead."""
     d.start()
+
+    def side(value):
+        return 0x7FFF if d.version == OLDEST[0] and (value > 0x7FFF or value == 0x6E62) else value
     for mode, volume, pan, left, right in (
-            (0, 1024, 0, 0x7EFA, 0x7EFA), (0, 1024, 90, 0, 0x7FFF), (0, 1024, 180, 0x7FFF, 0x7EFA), (0, 1024, 200, 0x7FFF, 0x7FFF),
+            (0, 1024, 0, 0x7EFA, 0x7EFA), (0, 1024, 90, 0, 0x7FFF), (0, 1024, 180, 0x8106, 0x7EFA), (0, 1024, 200, 0x7FFF, 0xAC76),
             (0, 1024, -90, 0x7FFF, 0), (0, 341, 45, 0x410, 0x17B4), (0, 8, 0, 0, 0), (0, 512, 90, 0, 0x3E80), (0, 1100, 0, 0x7FFF, 0x7FFF),
-            (0, 1024, 500, 0x7FFF, 0x7FFF), (1, 1024, 0, 0x7FFF, 0x7FFF), (1, 341, 45, 0x1BC6, 0x1BC6), (1, 512, 90, 0x3E80, 0x3E80),
-            (0, 1100, 180, 0x7FFF, 0x7FFF)):
+            (0, 1024, 500, 0xD2A6, 0x7FFF), (1, 1024, 0, 0x7FFF, 0x7FFF), (1, 341, 45, 0x1BC6, 0x1BC6), (1, 512, 90, 0x3E80, 0x3E80),
+            (0, 1100, 180, 0x6E62, 0x7FFF)):
         d.cmd(0x0B, mode)
         ring = open_ring(d, 0x1000, volume, pan)
         before = len(d.sim.trace())
         start_pcm(d, ring, size=0x1000)
-        d.check(f"{mode}: {volume}, {pan}", [r.value for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")], [left, right])
+        d.check(f"{mode}: {volume}, {pan}", [r.value for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")],
+                [side(left), side(right)])
         d.cmd(0x3C)
     d.cmd(0x0B, 0)
     for channel_volume, right in ((0x200, 0x0FA0), (0x155, 0x06EC)):
@@ -523,7 +533,7 @@ def ring_volumes(d):
 
 @scenario()
 def ring_pan_tables(d):
-    """It goes by the table in use, which export 92 sets. A ring on channel 7 is neither scaled nor squared. There are no
+    """It goes by the table in use, 0x53 and export 92. A ring on channel 7 is neither scaled nor squared. There are no
     limits but one for the side."""
     d.start()
 
@@ -533,10 +543,14 @@ def ring_pan_tables(d):
         start_pcm(d, ring, size=0x1000)
         d.check(what, [r.value for r in d.sim.trace()[before:] if r.register in ("BVOLL", "BVOLR")], list(expected))
         d.cmd(0x3C)
+    if d.version in SECOND:
+        d.cmd(0x53, 1)
+        sides("linear", 0x06F0, 0x1BC6)
+        d.cmd(0x53, 0)
     sides("constant power", 0x0410, 0x17B4)
     sides("channel 7", 0x2024, 0x4D98, channel=7)
-    sides("2048", 0x7FFF, 0x7FFF, volume=2048, pan=0)
-    sides("-1024", 0x7FFF, 0x7FFF, volume=-1024, pan=0)
+    sides("2048", *[0xA412 if d.version in SECOND else 0x7FFF] * 2, volume=2048, pan=0)
+    sides("-1024", *[0x8106 if d.version in SECOND else 0x7FFF] * 2, volume=-1024, pan=0)
     table = d.sim.alloc(720)
     d.sim.write(table, struct.pack("<360h", *[0x1000, 0x2000] * 180))
     d.sim.call("snd989", 92, table)
@@ -569,7 +583,7 @@ def ring_beside_streams(d):
     d.cmd(0x3C)
     errors(d)
     d.check("refused", [d.cmd(0x3B, 6, 1024, 0, 2), d.cmd(0x3B, 0x400000, 1024, 0, 2)], [0, 0])
-    d.check("causes", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x1E, 0), (0x1E, 0x400000)])
+    d.check("causes", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(0x1E, 0), (0x1E if d.version == OLDEST[0] else 0x1F, 0x400000)])
     ring = open_ring(d, 0x1000)
     d.check("four words", ring != 0, True)
     d.cmd(0x3C)

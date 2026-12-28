@@ -66,6 +66,14 @@ def oscillator(target, depth, step, shape=1, number=0, other=0, width=1024, flag
                                  int(step))
 
 
+def child(index, vol=127, pan=0, delay=0):
+    return 5, delay, struct.pack("<iiii", vol, pan, 0, index)
+
+
+def stop_child(index, delay=0):
+    return 6, delay, struct.pack("<iiii", 0, 0, 0, index)
+
+
 def sound(grains, vol=127, channel=0, pan=0, flags=0):
     return dict(grains=grains, vol=vol, channel=channel, pan=pan, flags=flags)
 

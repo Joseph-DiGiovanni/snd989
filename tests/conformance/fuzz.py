@@ -33,8 +33,8 @@ import plans
 
 def run(plan, module, strict=False, other=None):
     options = {"clear_memory": 1, "crc_to_end": 1, "clear_filler": 1, **plans.options_of(plan), **(other or {})}
-    entry = harness.Scenario("plan", plans.Player(plan), True, (), options, ())
-    return harness.run_scenario(entry, module, plans.image_of(plan), strict)
+    entry = harness.Scenario("plan", plans.Player(plan), True, (plan["version"],), (), options, ())
+    return harness.run_scenario(entry, module, plan["version"], plans.image_of(plan), strict)
 
 
 def operation_at(plan, checks):
@@ -209,14 +209,14 @@ def shrink(plan, reference, module, seconds):
 
 def job(seed, a):
     start = time.time()
-    plan = plans.Planner(seed, a.length, not a.no_shutdowns).plan()
+    plan = plans.Planner(seed, a.version, a.length, not a.no_shutdowns).plan()
     whole = len(plan["operations"])
     plan, trouble, first = survived(plan, a.reference)
     lines, kind, first = differences(plan, a.reference, a.module)
     shift = first.notes[-1] if first.notes else None
     lucky = chance(plan, a.reference, a.module) if lines and not first.error else 0
     state = "FAIL" if lines and not lucky else "tick" if lines else "late" if shift else "ok  "
-    head = f"{state} seed {seed} {len(plan['operations'])} operations, "
+    head = f"{state} seed {seed} [{a.version}] {len(plan['operations'])} operations, "
     head += f"{len(first.checks)} checks, {len(first.trace)} records, {first.seconds:.0f} s in "
     if trouble:
         head += "0 s\n     " + trouble + f" (of {whole})\n     "
@@ -226,7 +226,7 @@ def job(seed, a):
         plan = shrink(plan, a.reference, a.module, a.shrink)
         lines = differences(plan, a.reference, a.module)[0]
         os.makedirs(a.keep, exist_ok=True)
-        path = os.path.join(a.keep, f"{seed}.json")
+        path = os.path.join(a.keep, f"{a.version}-{seed}.json")
         with open(path, "w") as f:
             json.dump(plan, f)
         lines += [f"{len(plan['operations'])} operations left, in {path}:"]
@@ -242,6 +242,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2")
     p.add_argument("--seeds", default="1-20", help="seeds and ranges of them, as in 1-200,317")
     p.add_argument("--length", type=int, default=400, help="operations of a plan")
     p.add_argument("--no-shutdowns", action="store_true", help="leave the driver running for all of a plan")
@@ -257,6 +258,7 @@ def main():
 def compare_plan(a):
     with open(a.plan) as f:
         plan = json.load(f)
+    plan["version"] = harness.Version(plan["version"])
     lines = differences(plan, a.reference, a.module)[0]
     print("\n".join(lines) or "ok")
     print("\n".join(["  " + plans.show(o) for o in plan["operations"]] + plans.show_banks(plan)))

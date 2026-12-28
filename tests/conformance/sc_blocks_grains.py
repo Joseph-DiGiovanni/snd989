@@ -221,6 +221,8 @@ def failing_grains(d):
     d.start()
     errors(d)
     bad = [end(), loop_end(), loop_exit(), goto(3), goto_random(4, 4)]
+    if d.version >= "2.8.2":                # 2.6.8 jumps to address 0
+        bad += [grain(n) for n in range(8, 0x14)]
     b = d.bank(bank(*(sound([tone(), g, tone(volume=9), wait()]) for g in bad), *(sound([tone(), (kind, 3, data), wait()]) for kind, _, data in bad)))
     for i in range(2 * len(bad)):
         h = d.cmd(0x11, b, i, 0x400, 0, 0, 0)

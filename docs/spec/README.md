@@ -3,7 +3,10 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-The build described is the one of *Jak and Daxter: The Precursor Legacy*, version 2.6.8.
+Two builds are described: version 2.8.2, the one of a prototype of *Sly Cooper and the Thievius Raccoonus* of
+May 19, 2002, and version 2.6.8, the one of *Jak and Daxter: The Precursor Legacy*. The pages describe 2.8.2,
+and the last section says what is different in 2.6.8. A page that has no such section is still about 2.6.8
+alone.
 
 | Page | Contents |
 |---|---|

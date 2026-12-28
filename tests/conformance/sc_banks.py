@@ -8,8 +8,8 @@ import makebank as mb
 from harness import scenario
 
 # Sectors of a music bank and of a block bank.
-DISC = (126459, 123171)
-SEQUENCES_AT = 0x863C0       # where the third part of that music bank begins
+DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210)}
+SEQUENCES_AT = {"2.6.8": 0x863C0, "2.8.2": 0x5AB78}       # where the third part of that music bank begins
 
 
 def waves(count, seed=0):
@@ -90,7 +90,7 @@ def load_music_bank(d):
 
 
 @scenario()
-def load_large_from_a_file(d):
+def load_large_from_main_memory(d):
     """More than one transfer of the main processor's memory (0x3FFF0 bytes)."""
     d.start()
     data = noise(0x48000)
@@ -105,8 +105,9 @@ def refused_containers(d):
     d.start()
     good = effects()
     for kind in (0, 2, 4, 0xFFFFFFFF):
-        d.check(f"kind {kind:#x}", d.bank(patched(good, 0, kind)), 0)
-        d.check(f"kind {kind:#x}: last error", d.cmd(0x52), 0)
+        for source in ("ee", "iop"):
+            d.check(f"kind {kind:#x} from {source}", d.bank(patched(good, 0, kind), source), 0)
+            d.check(f"kind {kind:#x} from {source}: last error", d.cmd(0x52), 0)
     state(d, "after")
 
 
@@ -235,10 +236,10 @@ def allocator_that_refuses(d):
     d.check("bank", d.bank(effects()), 0)
     d.check("bank: last error", d.cmd(0x52), 0x102)
     d.check("0x39", d.cmd(0x39, 100), 0)
-    d.check("ring", d.cmd(0x3B, 0x400, 0x400, 0, 2, 2), 0)
+    d.check("ring", d.cmd(0x3B, 0x400, *[], 0x400, 0, 2, 2), 0)
     calls = d.sim.trace("callback")
-    d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7), (1, 6)])
-    d.check("sizes", [r.a0 for r in calls][1:], [100, 0x400])
+    d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7)] + [(1, 6)] * True)
+    d.check("sizes", [r.a0 for r in calls][1:], [100] + [0x400] * True)
     d.sim.call("snd989", 97, 0, 0)
     load(d, effects())
 
@@ -276,7 +277,7 @@ def unload_cuts_effects(d):
 
 @scenario()
 def unload_releases_music(d):
-    """Music that came with its bank is cut."""
+    """Music that came with its bank is keyed off, not cut. 2.8.2 cuts it."""
     d.start()
     bank = load(d, song(release=0x0C))
     handle = play(d, bank)
@@ -386,11 +387,11 @@ def separate_sequences(d):
     d.check("music", [d.handle(a), d.handle(b)], ["#1", "#2"])
     d.check("not linked", [play(d, x) for x in banks], [0, 0])
     d.cmd(8)
-    sounds = [play(d, x) for x in banks]
-    d.check("started", [int(h != 0) for h in sounds], [1, 1])
+    music, sounds = int(True), [play(d, x) for x in banks]
+    d.check("started", [int(h != 0) for h in sounds], [music, music])
     d.ticks(5)
     d.cmd(7, a)
-    d.check("one gone", [int(d.cmd(0x19, h) != 0) for h in sounds], [0, 1])
+    d.check("one gone", [int(d.cmd(0x19, h) != 0) for h in sounds], [0, music])
     d.check("cannot start", play(d, banks[0]), 0)
     d.ticks(5)
     a = sequences(d, held("AAAA", 72))
@@ -410,7 +411,7 @@ def group_parts_by_record(d):
     music = sequences(d, mb.group([mb.sequence(mb.track((0, mb.note_on(0, key)), (0x4000, mb.end()))) for key in (50, 70)]))
     d.cmd(8)
     handles = [play(d, bank, i) for i in range(3)]
-    d.check("started", [int(h != 0) for h in handles], [1, 1, 0])
+    d.check("started", [int(h != 0) for h in handles], [int(True)] * 2 + [0])
     d.ticks(5)
     d.check("voices", [d.voice(n) for n in d.playing()])
     d.cmd(7, music)
@@ -613,7 +614,7 @@ def little_iop_memory_for_music(d):
 def disc_reads_of_a_music_bank(d):
     """Which sectors are read, in how many reads, for a bank in three parts."""
     d.start()
-    music, _ = DISC
+    music, _ = DISC[d.version]
     bank = d.load(3, music, 0)
     d.cmd(8)
     state(d, "loaded")
@@ -627,7 +628,7 @@ def disc_reads_of_a_music_bank(d):
 @scenario(iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
-    _, block = DISC
+    _, block = DISC[d.version]
     bank = d.load(3, block, 0)
     d.cmd(8)
     d.check("sound", play(d, bank))
@@ -638,7 +639,7 @@ def disc_reads_of_a_block_bank(d):
 def disc_byte_offsets(d):
     """A sector less and 2048 bytes more is the same place."""
     d.start()
-    music, _ = DISC
+    music, _ = DISC[d.version]
     for back in (1, 3):
         bank = d.load(3, music - back, 2048 * back)
         d.check(f"back {back}", bank != 0)
@@ -652,14 +653,14 @@ def disc_byte_offsets(d):
 def disc_sequence_file(d):
     """Sequences alone: useless before their bank is there; the sector in the buffer is not read twice."""
     d.start()
-    music, _ = DISC
-    early = d.load(5, music, SEQUENCES_AT)
+    music, _ = DISC[d.version]
+    early = d.load(5, music, SEQUENCES_AT[d.version])
     d.check("early", early != 0)
     d.cmd(7, early)
     bank = d.load(3, music, 0)
     d.check("bank", bank != 0)
-    late = d.load(5, music, SEQUENCES_AT)
-    again = d.load(5, music, SEQUENCES_AT)
+    late = d.load(5, music, SEQUENCES_AT[d.version])
+    again = d.load(5, music, SEQUENCES_AT[d.version])
     d.check("late", late != 0 and again != 0 and late != again)
     d.cmd(7, again)
     d.cmd(7, late)
@@ -672,7 +673,7 @@ def disc_sequence_file(d):
 def disc_errors(d):
     """A read fails in each part of a load; the load after it is good."""
     d.start()
-    music, _ = DISC
+    music, _ = DISC[d.version]
     for sector, error in ((0, 0x30), (1, 0x14), (2, 0x31), (181, 0x15), (182, 0x13)):
         d.sim.cd_fault(music + sector, 1, error, 1)
         d.check(f"fault at {sector}", d.load(3, music, 0))
@@ -686,7 +687,7 @@ def disc_errors(d):
 def disc_reads_with_streaming_on(d):
     """With command 0x2A the reads are cut into halves of its buffer."""
     d.start()
-    _, block = DISC
+    _, block = DISC[d.version]
     d.check("disc", d.cmd(0x2A, 1, 0x2000, 1, 1))
     bank = d.load(3, block, 0)
     d.cmd(8)
@@ -698,7 +699,7 @@ def disc_reads_with_streaming_on(d):
 def disc_byte_reader(d):
     """Export 98 at every kind of place and size."""
     d.start()
-    music, _ = DISC
+    music, _ = DISC[d.version]
     at = d.sim.alloc(0x3000)
     for sector, offset, size in ((0, 0, 32), (0, 100, 5000), (0, 2047, 2), (1, 0, 2048), (1, 0, 4096),
                                  (0, 4100, 10), (3, 0, 4097), (0, 1, 2048)):

@@ -15,20 +15,20 @@ import time
 import harness
 
 
-def job(name, reference, module, iso, exact, everything, strict):
+def job(name, reference, module, version, iso, exact, everything, strict):
     entry = harness.find_scenarios()[name]
     image = entry.iso() if callable(entry.iso) else entry.iso
     if isinstance(image, bool):
         image = iso if image else None
     start = time.time()
-    first = harness.run_scenario(entry, reference, image)
+    first = harness.run_scenario(entry, reference, version, image)
     lines, notes = [], first.notes
     status = "ok"
     if first.error:
         status, lines = "FAIL", ["the reference: " + first.error]
     second = None
     if module:
-        second = harness.run_scenario(entry, module, image, strict)
+        second = harness.run_scenario(entry, module, version, image, strict)
         if second.notes != notes:
             notes = [f"reference: {n}" for n in notes] + [f"module: {n}" for n in second.notes]
         if second.error:
@@ -36,7 +36,7 @@ def job(name, reference, module, iso, exact, everything, strict):
         lines += harness.compare(first, second, exact, everything)
         if lines:
             status = "FAIL"
-    head = f"{status:4} {name} {len(first.checks)} checks, {len(first.trace)} records, "
+    head = f"{status:4} {name} [{version}] {len(first.checks)} checks, {len(first.trace)} records, "
     head += f"{first.seconds:.2f} s in {time.time() - start:.2f} s"
     return status == "ok", "\n".join([head] + ["     " + x.replace("\n", "\n     ") for x in notes + lines])
 
@@ -46,6 +46,7 @@ def main():
     p.add_argument("--reference", help="the original module")
     p.add_argument("--module", help="the module to compare with it")
     p.add_argument("--iso", help="the game's disc, for the scenarios that need it")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2", help="which build the reference is")
     p.add_argument("--only", action="append", default=[], metavar="FILE.SCENARIO",
                    help="a scenario, a pattern or a file's name; may be repeated")
     p.add_argument("--exact", action="store_true", help="the order of all records within a tick counts")
@@ -59,13 +60,13 @@ def main():
     if a.list:
         for s in chosen:
             text = (s.function.__doc__ or "").strip().partition("\n")[0]
-            print(f"{s.id:40} {'disc ' if s.iso else ''}{text}")
+            print(f"{s.id:40} {'/'.join(s.versions):6} {'disc ' if s.iso else ''}{text}")
         return 0
     if not a.reference:
         p.error("--reference is needed")
-    todo = [s for s in chosen if not (s.iso is True and not a.iso)]
-    left = len(chosen) - len(todo)
-    settings = (a.reference, a.module, a.iso, a.exact, a.all, a.strict)
+    todo = [s for s in chosen if a.version in s.versions and not (s.iso is True and not a.iso)]
+    left = sum(a.version in s.versions for s in chosen) - len(todo)
+    settings = (a.reference, a.module, a.version, a.iso, a.exact, a.all, a.strict)
     if a.j > 1:
         with concurrent.futures.ProcessPoolExecutor(a.j) as pool:
             results = []

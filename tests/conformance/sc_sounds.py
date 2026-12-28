@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Sounds and handles, docs/spec/30-sounds.md: starting by index and name, limits, stale handles, volume, pan and pitch,
-ramps, pause, stop. What the page gives by a rule is also compared with that rule (`expected`)."""
+ramps, families, pause, stop. What the page gives by a rule is also compared with that rule (`expected`)."""
 import math
 import struct
 
@@ -136,7 +136,7 @@ def is_playing(d):
     bank = d.bank(block_bank([[play()]]))
     h = start(d, bank)
     d.check("playing", d.cmd(0x19, h), h)
-    d.check("0 and -1", [d.cmd(0x19, 0), d.cmd(0x19, -1)], [0, 0])
+    d.check("0 and -1", [d.cmd(0x19, 0), d.cmd(0x19, -1)], [0, -1 if d.version >= "2.8.2" else 0])
     d.cmd(0x13, h)
     d.check("paused", d.cmd(0x19, h), h)
     d.cmd(0x15, h)
@@ -185,7 +185,7 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
     d.cmd(0x1B, -1, 0, 0)
     d.check("errors", len(d.sim.trace("callback")), 0)
     d.cmd(0x24, 0x82040001, 1, 1, 0)
-    d.check("a ramp", len(d.sim.trace("callback")), 0)
+    d.check("a ramp looks", len(d.sim.trace("callback")), int(False))
 
 
 # ---- starting ----
@@ -286,7 +286,7 @@ def sequence_33_gives_minus_one(d):
     bank = d.bank(sequences_bank(127))
     results = d.batch(*[(0x11, bank, 0, FULL, -1, 0, 0)] * 34)
     d.check("started", [r if r == -1 else int(r != 0) for r in results], [1] * 32 + [-1, -1])
-    d.check("is it playing", d.cmd(0x19, results[32]), 0)
+    d.check("is it playing", d.cmd(0x19, results[32]), -1 if d.version >= "2.8.2" else 0)
     d.cmd(0x15, results[3])
     d.check("the free slot", start(d, bank) & 0xFFFFFFFF, 0x81030003)
 
@@ -500,7 +500,7 @@ def changes_to_a_paused_sound(d):
     d.cmd(0x1E, h, 8000)
     d.cmd(0x20, h, 64)
     d.cmd(0x1F, h, 9999)
-    d.check("paused", registers(d))
+    d.check("paused", registers(d), [(0, 0, 0, 0)] if d.version >= "2.8.2" else None)       # 2.6.8 writes at once
     d.cmd(0x14, h)
     d.check("continued", registers(d))
 
@@ -549,7 +549,7 @@ def left_volumes(d, bank, index):
 
 @scenario()
 def block_volume_ramps(d):
-    """Fades that are too fast, and rises: every step's volume by the page's formula."""
+    """Fades that are too fast, rises that never arrive (but not in 2.8.2): every step's volume by the page's formula."""
     d.start()
     bases = (127, 100, 64)
     bank = d.bank(block_bank(*([[play()], base] for base in bases)))
@@ -835,6 +835,17 @@ def paused_sounds_do_not_ramp(d):
     d.check("continued", d.cmd(0x1D, h), 7780)
 
 
+# ---- families ----
+
+def family(d):
+    """A sound with two children, the first of which has a child of its own; in the order head, 1, 2, 3 of the row."""
+    bank = d.bank(block_bank([[mb.child(1, 100, 20), mb.child(3, 50, 90), play()], 100, 1, 60], [[mb.child(2, 90, 300), play()], 80, 2, 30],
+                             [[play()], 127, 2, 0], [[play()], 127, 3, 0]))
+    h = start(d, bank)
+    d.ticks(2)
+    return bank, h
+
+
 # ---- pause ----
 
 @scenario()
@@ -977,7 +988,7 @@ def unload_stops_and_silences(d):
     sounds = [start(d, first), start(d, second)]
     d.ticks(2)
     d.cmd(6, first)
-    busy(d, "handles", *sounds, expected=[0, 1])
+    busy(d, "handles", *sounds, expected=[int(False), 1])
     d.check("voices", registers(d))
     d.ticks(2)
     d.check("after", registers(d))
@@ -1020,18 +1031,18 @@ def exported_functions(d):
 
 # ---- with the disc ----
 
-SECTORS = (123171, 126459, 186638)         # effects, music, a voice stream
+SECTORS = {"2.6.8": (123171, 126459, 186638), "2.8.2": (38210, 6863, 37923)}         # effects, music, a voice stream
 
 
 def stream(d, sector, volume=FULL, cued=0):
-    return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, cued)
+    return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, *[], cued)
 
 
 @scenario(iso=True)
 def disc_effects(d):
     """Every sound of a bank of the game, one after another, some changed, faded or stopped."""
     d.start()
-    bank = d.load(3, SECTORS[0], 0)
+    bank = d.load(3, SECTORS[d.version][0], 0)
     d.cmd(8)
     for index in range(0, 142):
         h = start(d, bank, index, 900, 30)
@@ -1051,7 +1062,7 @@ def disc_effects(d):
 @scenario(iso=True)
 def disc_music(d):
     d.start()
-    bank = d.load(3, SECTORS[1], 0)
+    bank = d.load(3, SECTORS[d.version][1], 0)
     d.cmd(8)
     h = start(d, bank)
     d.ticks(400)
@@ -1077,7 +1088,7 @@ def disc_stream(d):
     """What is particular to streams in the commands for all sounds."""
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)
-    h = stream(d, SECTORS[2], 512)
+    h = stream(d, SECTORS[d.version][2], 512)
     d.check("handle", h & 0xFFFFFFFF, 0x84000002)
     d.ticks(200)
     level = lambda: [r[1:3] for r in registers(d)]
@@ -1109,7 +1120,7 @@ def disc_stream(d):
 def disc_cued_stream_is_started_by_continue(d):
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)
-    h = stream(d, SECTORS[2], cued=1)
+    h = stream(d, SECTORS[d.version][2], cued=1)
     d.ticks(200)
     d.check("cued", [int(d.cmd(0x19, h) == h), registers(d)])
     d.cmd(0x17, -1)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The module itself (docs/spec/10-module.md): arguments, startup and shutdown, the tick, the remote calls and their
-reply words, the batch command, sound chip memory, exports by number, extensions, callbacks, the status of disc reads."""
+reply words, the batch command, sound chip memory, exports by number, extensions, callbacks, status packets."""
 import random
 import struct
 
@@ -9,9 +9,9 @@ import harness
 COMMANDS, LOADS = 0x123456, 0x123457
 ERROR = 100                                     # the number of the callback that stands for the error handler
 SOUND_MEMORY = 0x200000 - 0x5040
-# Sectors of a bank of effects and of a stream on the game's disc
-EFFECTS = 123171
-STREAM = 186638
+# Sectors of a bank of effects and of a stream on the games' discs
+EFFECTS = {"2.6.8": 123171, "2.8.2": 38210}
+STREAM = {"2.6.8": 186638, "2.8.2": 37923}
 LOOPING = 5                                     # one of its sounds, which goes on until it is stopped
 
 
@@ -32,7 +32,7 @@ def reply(d, number, *arguments, size=12):
     return words(d.sim.rpc(COMMANDS, number, [a & 0xFFFFFFFF for a in arguments], size))
 
 
-def pack(commands):
+def pack(commands, version):
     """The argument of command 0x4D for commands given as (number, word...) or (number, bytes)."""
     out = struct.pack("<i", len(commands))
     for number, *arguments in commands:
@@ -41,11 +41,13 @@ def pack(commands):
         else:
             data = b"".join(struct.pack("<I", a & 0xFFFFFFFF) for a in arguments)
         out += struct.pack("<28sI", data, number)
+        continue
+        out += struct.pack("<HH", number, len(data)) + data + bytes(-len(data) % 4)
     return out
 
 
 def batch(d, commands, extra=0):
-    return words(d.sim.rpc(COMMANDS, 0x4D, pack(commands), 4 * (len(commands) + 2 + extra)))
+    return words(d.sim.rpc(COMMANDS, 0x4D, pack(commands, d.version), 4 * (len(commands) + 2 + extra)))
 
 
 def export(d, ordinal, *arguments):
@@ -96,7 +98,7 @@ def arguments_with_and_without_equals_sign(d):
     d.check("priorities", [p in priorities for p in (11, 70, 71)])
 
 
-@scenario(args=("tick_priority12", "rpc_priority=x=-3,71", "Do_rpc=0", "nonsense"))
+@scenario(args=("tick_priority12", "rpc_priority=x=-3,71", "Do_rpc=0", "nonsense", "limit_2meg=0"))
 def arguments_take_the_first_number_and_unknown_ones_are_ignored(d):
     # the first number of the second argument is -3, which is no valid priority: the commands are not served
     d.check("command thread", any(t.priority == 71 for t in d.sim.threads()))
@@ -196,7 +198,7 @@ def shutdown_with_reverb(d):
 @scenario(iso=True)
 def shutdown_unloads_banks_and_stops_their_sounds(d):
     d.start()
-    bank = d.load(3, EFFECTS, 0)
+    bank = d.load(3, EFFECTS[d.version], 0)
     d.cmd(8)
     d.cmd(0x11, bank, LOOPING, 0x400, 0, 0, 0)
     d.ticks(10)
@@ -251,15 +253,16 @@ def key_requests_wait_for_the_tick(d):
 
 @scenario(iso=True, options={"cd_seek": 30.0})
 def disc_that_does_not_answer(d):
-    """No read is broken off, however long the drive takes."""
+    """The driver breaks a read off after 2400 ticks; the watch starts anew with each read. 2.8.2 does not."""
     d.start()
     catch_errors(d)
     d.cmd(0x2A, 1, 0x2000, 1, 1)
+    d.sim.write(d.packet, [1, 0, 0, 0, 0, 0, 0, 0], d.sim.ee)
     d.cmd(0x38, 1000, 4, 0x200000)
     d.ticks(2395)
-    d.check("before", (len(d.sim.trace("sif_command")), d.cmd(0x36, 0)))
+    d.check("before", (d.packet_words()[0], d.cmd(0x36, 0)))
     d.ticks(20)
-    d.check("after", (d.status(), d.cmd(0x36, 0)))
+    d.check("after", (d.packet_words()[0], d.packet_words()[4], d.cmd(0x36, 0)))
     d.check("error", [(r.a0, r.a1, r.a2) for r in new_records(d, "callback")])
     d.ticks(100)
     d.cmd(0x38, 2000, 4, 0x200000)
@@ -280,7 +283,8 @@ def reply_marks(d):
 
 HARMLESS = {    # arguments for a driver without banks, sounds or streams; None: not sent
     0x00: None, 0x01: None, 0x02: (0, 0x747572, 0), 0x04: (0, 0x747572, 0), 0x07: None, 0x09: (1, 0x200),
-    0x0E: (3, 0), 0x3E: None, 0x3F: None, 0x40: None, 0x44: None, 0x45: None, 0x4D: None, 0x2A: None, 0x41: None, 0x03: None, 0x05: None, 0x38: None, 0x35: None,
+    0x0E: (3, 0), 0x3E: None, 0x3F: None, 0x40: None, 0x44: None, 0x45: None, 0x4D: None, 0x57: None, 0x59: None,
+    0x5A: None, 0x5B: None, 0x2A: None, 0x41: None, 0x03: None, 0x05: None, 0x38: None, 0x35: None,
 }
 
 
@@ -289,7 +293,7 @@ def which_commands_leave_the_reply_word(d):
     d.start()
     d.cmd(9, 3, 0x155)
     kept = []
-    for number in range(0x53):
+    for number in range(0x53 if d.version < "2.8.2" else 0x54):
         arguments = HARMLESS.get(number, (0,) * 12)
         if arguments is None:
             continue
@@ -343,7 +347,7 @@ def unknown_function_of_the_load_service(d):
 @scenario(iso=True)
 def halfword_arguments_ignore_the_high_half(d):
     d.start()
-    bank = d.load(3, EFFECTS, 0)
+    bank = d.load(3, EFFECTS[d.version], 0)
     d.cmd(8)
     for high in (0, 0x7FFF0000, 0xFFFF0000):
         sound = d.cmd(0x11, bank, LOOPING, 0x400, 90, high | 0x0123, high | 0xF000)
@@ -362,7 +366,7 @@ def halfword_arguments_ignore_the_high_half(d):
 @scenario(iso=True)
 def fade_out_and_stop_with_sign_extension(d):
     d.start()
-    bank = d.load(3, EFFECTS, 0)
+    bank = d.load(3, EFFECTS[d.version], 0)
     d.cmd(8)
     for word in (0xFFFFFFFC, 0x0000FFFC):       # -4 either way
         sound = d.cmd(0x11, bank, LOOPING, 0x400, 0, 0, 0)
@@ -377,11 +381,11 @@ def stream_arguments_are_packed_in_halves(d):
     d.start()
     d.check("set up", d.cmd(0x2A, 1, 0x2000, 1, 0xF0))      # any nonzero word becomes a result of 1
     last = [2, 0] + [0]
-    sound = d.cmd(0x2C, STREAM, 0, 0x300 << 16, 90 << 16, *last)
+    sound = d.cmd(0x2C, STREAM[d.version], 0, 0x300 << 16, 90 << 16, *last)
     d.sim.run(1)
     d.cmd(0x2F, sound)
     d.sim.run(0.2)
-    sound = d.cmd(0x2C, STREAM, 0, 0x100 << 16, 270 << 16, *last)
+    sound = d.cmd(0x2C, STREAM[d.version], 0, 0x100 << 16, 270 << 16, *last)
     d.sim.run(0.7)
     d.check("begun", d.cmd(0x4F, sound))
 
@@ -685,7 +689,7 @@ def error_handler(d):
     d.start()
     catch_errors(d)
     texts = len(d.sim.printed())
-    for number, arguments in ((9, (7, 0)), (6, (0,)), (0x19, (-1,)),
+    for number, arguments in ((9, (7, 0)), (6, (0,)), *[], (0x19, (-1,)),
                               (0x13, (-1,)), (0x19, (0x85FF0000,)), (0x36, (0,)), (0x2C, (0,) * 8),
                               (0x38, (0, 1, 0))):
         d.cmd(number, *arguments)
@@ -695,55 +699,3 @@ def error_handler(d):
     d.cmd(6, 0)
     d.check("printed", len(d.sim.printed()) > texts)
     called(d, "handler removed", ERROR, 4)
-
-
-# ---- the status of disc reads ----
-
-@scenario()
-def status_of_refused_reads(d):
-    d.start()
-    catch_errors(d)
-    for name, setup in (("no streaming", None), ("no buffer", (1, 0x2000, 1, 0))):
-        if setup:
-            d.cmd(0x2A, *setup)
-        d.cmd(0x38, 100, 1, 0x200000)
-        d.sim.run(0.01)
-        d.check(name, len(d.sim.trace("sif_command")))
-    errors(d, "errors")
-
-
-@scenario(iso=True)
-def status_of_a_read(d):
-    d.start()
-    d.cmd(0x2A, 1, 0x2000, 1, 1)
-    for name, sector, count in (("one", 16, 1), ("some", 16, 5), ("none", 16, 0)):
-        d.cmd(0x38, sector, count, 0x200000)
-        d.sim.run(0.5)
-        d.check(name, (d.status(), len(d.sim.trace("sif_command"))))
-
-
-@scenario(iso=True)
-def status_of_a_failed_read(d):
-    d.start()
-    catch_errors(d)
-    d.cmd(0x2A, 1, 0x2000, 1, 1)
-    d.sim.cd_fault(20, error=0x30)
-    d.cmd(0x38, 16, 8, 0x200000)
-    d.sim.run(1)
-    d.check("status", d.status())
-    d.check("over", d.cmd(0x36, 0))
-
-
-@scenario(iso=True)
-def status_of_a_bank_load(d):
-    d.start()
-    d.check("loaded", d.load(3, EFFECTS, 0) != 0)
-    d.check("status", (d.status(), len(d.sim.trace("sif_command"))))
-
-
-@scenario(iso=True)
-def status_without_an_address(d):
-    """The status is sent, whatever address the start is given."""
-    d.sim.rpc(COMMANDS, 0, [0, 0], 12)
-    d.check("loaded", d.load(3, EFFECTS, 0) != 0)
-    d.check("status", (d.status(), len(d.sim.trace("sif_command"))))

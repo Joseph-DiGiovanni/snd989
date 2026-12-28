@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Music: sequences, their time and events, groups of parts and their scripts (docs/spec/50-midi.md)."""
 
+import functools
 import random
 
 import harness
 import makebank
 
-scenario = harness.scenario
+scenario = functools.partial(harness.scenario, music=True)
 
 TEMPO, PPQ = 342857, 480  # a delta time of 240 is about 41 ticks
 LONG = 4000  # pulses: longer than any scenario here waits
@@ -1411,12 +1412,12 @@ def muted_channels(d):
 
 # ---- the games' music ----
 
-DISC = (126459, 126734, 127007, 127287)  # the first sectors of music banks
+DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625)}  # the first sectors of music banks
 
 
 def disc_music(d, which):
     d.start()
-    d.at = d.load(3, DISC[which], 0)
+    d.at = d.load(3, DISC[d.version][which], 0)
     d.cmd(8)
     d.since = d.sim.tick
     d.cmd(0x27, 100)

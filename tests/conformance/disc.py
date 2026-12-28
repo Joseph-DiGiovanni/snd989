@@ -276,18 +276,18 @@ def job(name, items, a):
         function = lambda d: play_bank(d, items[0], a.seconds, times, left_out)
         if left_out:
             note = f", without {', '.join(map(str, sorted(left_out)))}"
-    entry = harness.Scenario(name, function, True, (), {"clear_memory": 1}, ())
-    first = harness.run_scenario(entry, a.reference, a.iso)
+    entry = harness.Scenario(name, function, True, (a.version,), (), {"clear_memory": 1}, ())
+    first = harness.run_scenario(entry, a.reference, a.version, a.iso)
     for less, what in ((NARROW, "small register values"), ("sections", "the sections of a boss fight"),
                        (None, "the level alone")):
         if first.error and items[0].kind == "music":
             note, values = f", with {what}, for {first.error.splitlines()[0]}", less
             times.clear()
-            first = harness.run_scenario(entry, a.reference, a.iso)
+            first = harness.run_scenario(entry, a.reference, a.version, a.iso)
     heard = key_ons(first, times)
     lines = ["the reference: " + first.error] if first.error else []
     if a.module:
-        second = harness.run_scenario(entry, a.module, a.iso, True)
+        second = harness.run_scenario(entry, a.module, a.version, a.iso, True)
         lines += ["the module: " + second.error] if second.error else []
         lines += harness.compare(first, second, exact=True)
     silent = [n for n, count in heard.items() if not count]
@@ -302,6 +302,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2")
     p.add_argument("--iso", required=True, help="the game's disc")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")
     p.add_argument("--seconds", type=float, default=8, help="the longest time a sound of a block bank plays")

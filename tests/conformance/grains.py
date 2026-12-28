@@ -25,6 +25,14 @@ def lfo(number, target, shape, depth, step, width=1024, other=0, flags=0, start=
     return grain(4, delay=delay, data=struct.pack("<BBBBHHBBHI", number, target, other, shape, width, depth, flags, 0, start, step))
 
 
+def child(index, volume=127, pan=0, delay=0, name=""):
+    return grain(5, delay=delay, data=struct.pack("<iiii", volume, pan, 0, index) + name.encode())
+
+
+def stop_child(index, delay=0, name=""):
+    return grain(6, delay=delay, data=struct.pack("<iiii", 0, 0, 0, index) + name.encode())
+
+
 def wait(ticks=ALWAYS): return grain(0x14, delay=ticks)
 def loop_start(delay=0): return grain(0x15, delay=delay)
 def loop_end(delay=0): return grain(0x16, delay=delay)
@@ -69,3 +77,13 @@ def play(d, handle, index, volume=0x400, pan=0, pitch=0, bend=0):
 
 def alive(d, name, h, expected=None):
     d.check(name, d.cmd(0x19, h) == h, expected)
+
+
+def limited(data, limits):
+    """A bank with the limits of its sounds set, byte 5 of each record."""
+    out = bytearray(data)
+    part = struct.unpack_from("<I", out, 8)[0]
+    records = part + struct.unpack_from("<I", out, part + 0x1C)[0]
+    for i, n in enumerate(limits):
+        struct.pack_into("<b", out, records + 12 * i + 5, n)
+    return bytes(out)

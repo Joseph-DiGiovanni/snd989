@@ -291,12 +291,13 @@ def waiting_with_interrupts_off(d):
 
 @scenario()
 def keys_of_voices_that_nobody_has(d):
+    """Export 90 keys a reserved voice on."""
     d.start()
-    for arguments in ((0, 0), (0, 23), (1, 0), (1, 23)):
+    for arguments in ((0, 0, 1), (0, 23, 0), (1, 0, 1), (1, 23, 1)):
         export(d, KEY_ON, *arguments)
     d.ticks(1)
-    export(d, KEY_ON, 0, 0)
-    export(d, KEY_ON, 1, 5)
+    export(d, KEY_ON, 0, 0, 0)
+    export(d, KEY_ON, 1, 5, 1)
     d.ticks(1)
     for core, voice in ((0, 0), (0, 23), (1, 0), (1, 5), (1, 23)):
         export(d, KEY_OFF, core, voice)
@@ -466,7 +467,7 @@ def reverb_waits_for_a_transfer_channel(d):
 def stream_priority(d):
     d.start()
     before = {t.id for t in d.sim.threads()}
-    d.cmd(0x2A, 1, 0x2000, 1, 0)
+    d.check("set up", d.cmd(0x2A, 1, 0x2000, 1, 0), int(d.version >= "2.8.2"))       # 2.6.8 gives no answer
     added = [t.priority for t in d.sim.threads() if t.id not in before]
     d.check("priorities", (min(added), max(added) <= 83), (80, True))
 

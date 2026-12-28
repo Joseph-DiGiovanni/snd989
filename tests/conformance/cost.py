@@ -24,8 +24,8 @@ VOICES = 1, 3, 8
 
 
 class Meter:
-    def __init__(self, module):
-        self.d, self.rows = harness.Driver(module), {}
+    def __init__(self, module, version):
+        self.d, self.rows = harness.Driver(module, version), {}
         self.d._load()
         self.d.start()
 
@@ -68,10 +68,31 @@ class Meter:
             self.cost(what + "0x11", 0x11, bank, 0, 0x400, 0, 0, 0, times=2)
             self.cost(what + "0x15", 0x15, handle, times=1)
             self.end()
+        if self.d.version >= "2.8.2":        # 2.6.8 has none
+            self.families()
+        samples = [bytes(range(1, 17)) * 0x10000]
 
     def end(self):
         self.d.cmd(0x18)
         self.d.ticks(20)
+
+    def families(self):
+        g, one = grains, [grains.tone(), grains.wait()]
+        bank = self.d.bank(makebank.block_bank([makebank.sound(x) for x in (
+            [g.wait()], one, [g.child(0), g.child(0), g.wait()], [g.child(1), g.child(1), *one])]))
+        for index, what in enumerate(("no voice: ", "paused, 1 voice: ", "0 + 0 + 0 voices: ", "1 + 1 + 1 voices: ")):
+            handle = self.d.cmd(0x11, bank, index, 0x400, 0, 0, 0)
+            self.d.ticks(6)
+            if index == 1:
+                self.d.cmd(0x13, handle)
+            self.cost(what + "0x1B", 0x1B, handle, 600, -2, times=1)
+            self.cost(what + "0x1F", 0x1F, handle, 50)
+            self.cost(what + "0x21 volume, modifier, bend", 0x21, handle, 25, 700, 90, 10, 100, times=1)
+            if index != 1:
+                self.cost(what + "0x13", 0x13, handle, times=1)
+                self.cost(what + "0x14", 0x14, handle, times=1)
+            self.cost(what + "0x15", 0x15, handle, times=1)
+            self.end()
 
     def ticks(self):
         d = self.d
@@ -88,12 +109,12 @@ class Meter:
         self.tick("and a volume ramp")
 
 
-def measure(path):
+def measure(path, version):
     with open(path, "rb") as f:
         module = f.read()
     rows = {}
     for part in Meter.commands, Meter.ticks:
-        meter = Meter(module)
+        meter = Meter(module, version)
         part(meter)
         rows |= meter.rows
     return rows
@@ -103,10 +124,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2",
+                   help="which build the reference is")
     a = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="cost-") as tempfile.tempdir:
-        original = measure(a.reference)
-        own = measure(a.module) if a.module else {}
+        original = measure(a.reference, a.version)
+        own = measure(a.module, a.version) if a.module else {}
     print(f"{'':46} original{'   own  own/original' if own else ''}  calls")
     for name, (cost, calls) in original.items():
         line = f"{name:46} {cost:8}"

@@ -38,24 +38,55 @@ KINDS = ("sd_init", "set_param", "set_switch", "set_addr", "core_attr", "effect"
          "clean_effect",
          "voice_trans", "block_trans",
          "cd_read", "cd_command", "sif_dma", "sif_command", "other_data", "callback")
-PACKET = 0x100000           # an address in the main processor's memory, for command 0
+PACKET = 0x100000           # where the main processor's memory has the status packet
 EE_DATA = 0x400000          # and the data of scenarios, from here up
 SCENARIOS = {}
-Scenario = collections.namedtuple("Scenario", "id function iso args options skip")
+
+
+class Version(str):
+    """The name of a build, which compares by its numbers, also with a plain string."""
+
+    def _key(self):
+        return [int(n) for n in self.split(".")]
+
+    def __lt__(self, other):
+        return self._key() < Version(other)._key()
+
+    def __le__(self, other):
+        return self._key() <= Version(other)._key()
+
+    def __gt__(self, other):
+        return self._key() > Version(other)._key()
+
+    def __ge__(self, other):
+        return self._key() >= Version(other)._key()
+
+    @property
+    def music(self):
+        """Whether the build has music."""
+        return self in MUSIC
+
+
+MUSIC = ("2.6.8", "2.8.2")
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2")))
+SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
+Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
 Check = collections.namedtuple("Check", "tick name value")
 # low: uses of low memory, which are not compared.
 Run = collections.namedtuple("Run", "checks notes trace error seconds low", defaults=((),))
 
 
-def scenario(name=None, iso=False, args=(), options=None, skip=()):
+def scenario(name=None, iso=False, versions=VERSIONS, args=(), options=None, skip=(), music=None):
     """Makes a function a scenario, known as file.name: name is the function's unless given.
 
     iso: whether it needs the game's disc (then it is left out without --iso), or the path of an image, or a
-    function that returns one. args: the module's load arguments. options: those of iopsim.Sim, such as
+    function that returns one. versions: those it is for. music: True or False if it is only for versions
+    with music, or without. args: the module's load arguments. options: those of iopsim.Sim, such as
     cd_seek. skip: kinds of trace records that are not to be compared."""
     def add(function):
         file = function.__module__.removeprefix("sc_")
-        entry = Scenario(f"{file}.{name or function.__name__}", function, iso, tuple(args),
+        builds = tuple(v for v in VERSIONS if v in versions and music in (None, v.music))
+        entry = Scenario(f"{file}.{name or function.__name__}", function, iso, builds, tuple(args),
                          dict(options or {}),
                          tuple(skip))
         if entry.id in SCENARIOS and SCENARIOS[entry.id].function.__code__ is not function.__code__:
@@ -96,12 +127,12 @@ def _payload(words):
 
 
 class Driver:
-    """The module of a scenario, loaded and not started. `sim` is the simulator, `packet` the address in
-    sim.ee that the start is given, and `reply` the words of the last reply of the command
+    """The module of a scenario, loaded and not started. `sim` is the simulator, `packet` the address of the
+    status packet in sim.ee, `version` one of VERSIONS, and `reply` the words of the last reply of the command
     service."""
 
-    def __init__(self, module, iso=None, args=(), options=None, strict=False):
-        self.packet, self.reply = PACKET, []
+    def __init__(self, module, version, iso=None, args=(), options=None, strict=False):
+        self.version, self.packet, self.reply = Version(version), PACKET, []
         self.checks, self.notes = [], []
         self._labels, self._ee = {}, EE_DATA
         options = {"root": tempfile.gettempdir(), **(options or {})}        # for bank()
@@ -115,7 +146,8 @@ class Driver:
     # ---- calls ----
 
     def start(self, *extra):
-        """Command 0, with an address and extra words, and a tick."""
+        """Command 0, with the status packet's address and extra words, and a
+        tick."""
         self.cmd(0, self.packet, *extra)
         self.ticks(1)
 
@@ -141,8 +173,10 @@ class Driver:
         payload = _payload(words)
         return signed(struct.unpack("<I", self.sim.rpc(LOADS, number, payload, 4))[0])
 
-    def bank(self, data, link=True):
-        """Loads the bytes of a bank from a file (command 0x02) and connects the banks (command 8). The bank's handle, or 0."""
+    def bank(self, data, source="ee", link=True):
+        """Loads the bytes of a bank from the main processor's memory ("ee", command 0x57) or the IOP's
+        ("iop", 0x59), and connects the banks (command 8). 2.8.2 has neither and gets them from a file, 0x02. The
+        bank's handle, or 0."""
         handle = self.file_load(2, data)
         if link:
             self.cmd(8)
@@ -232,9 +266,16 @@ class Driver:
             del c[name]
         return c
 
+    def packet_words(self, count=8):
+        """The words of the status packet in the main processor's memory. 2.6.8 has none: see status()."""
+        return self.sim.words(self.packet, count, self.sim.ee)
+
     def status(self):
-        """What the driver last told the main processor of a data read: its state and its error. They are
-        sent as commands that set the software registers 8 and 9 there."""
+        """What the driver last told the main processor of a data read: its state and its error. They are words 0 and 4 of
+        the packet; 2.6.8 sends them as commands that set the software registers 8 and 9 there."""
+        if self.version >= "2.8.2":
+            words = self.packet_words(5)
+            return words[0], words[4]
         registers = {8: 0, 9: 0}
         for r in self.sim.trace("sif_command"):
             if r.command == 0x80000001:
@@ -246,8 +287,8 @@ class Driver:
         self.notes.append(f"tick {self.sim.tick}: {text}")
 
 
-def run_scenario(entry, module, iso, strict=False):
-    d = Driver(module, iso, entry.args, entry.options, strict)
+def run_scenario(entry, module, version, iso, strict=False):
+    d = Driver(module, version, iso, entry.args, entry.options, strict)
     error = None
     try:
         d._load()
