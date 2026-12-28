@@ -203,8 +203,9 @@ def block_bank(seed, version):
     for n in {i for sound in sounds for i in goals_of(sound)}:
         for i in goals_of(sounds[n]):
             sounds[i]["flags"] &= ~2
-    for sound in sounds:
-        sound["grains"] = [without_pan_of_register(x) for x in sound["grains"]]
+    if version < "2.9.3":
+        for sound in sounds:
+            sound["grains"] = [without_pan_of_register(x) for x in sound["grains"]]
     names = [(f"S{i}", i) for i in range(count)] if r.random() < 0.4 else None
     user = [bytes([i] * 16) for i in range(count)] if r.random() < 0.4 else None
     data = mb.block_bank(sounds, some_samples(r), number=20 + seed % POOL, names=names, user=user,
@@ -327,7 +328,7 @@ def music_bank(seed, version):
         for i in range(1, count):
             events = note_events(r, programs, number, r.randint(480, 4800))
             for _ in range(r.randint(1, 4)):
-                ops = script_steps(r, count, 0x12)
+                ops = script_steps(r, count, 0x12 if version < "2.9.3" else 0x03)
                 if r.random() < 0.15:
                     ops += [0x11, r.randrange(1, count)]
                 elif r.random() < 0.15:
@@ -339,7 +340,7 @@ def music_bank(seed, version):
             parts.append(make(events + [(r.randint(60, 480), mb.end())]))
         music = mb.group(parts, ident)
         records = [mb.music_record(5, ident, r.choice([127, 100]), channel(), r.choice([0, 0, 90]))] + records
-    programs = [instrument(r, True) for _ in range(programs)]
+    programs = [instrument(r, version < "2.9.3") for _ in range(programs)]
     data = mb.music_bank(programs, records=records, id=ident, number=number,
                          samples=some_samples(r), music=music)
     return data, dict(kind="music", sounds=len(records), group=not single, music=3 if single else 1,
@@ -518,7 +519,7 @@ class Planner:
             return
         number = self.r.choice(list(self.banks))
         self.banks.pop(number)
-        self.no_pauses = True
+        self.no_pauses = self.version < "2.9.3"
         self.together(("cmd", 0x18), ("ticks", self.all_stopped()), ("cmd", 6, ["r", number]), ("cmd", 8))
 
     def play_words(self):
@@ -538,11 +539,14 @@ class Planner:
         if not self.banks:
             return self.load()
         words, bank, music = self.play_words()
-        if r.random() < 0.05:
-            self.op("cmd", 0x12, *words)
-            return
+        if bank["kind"] == "block" and bank["named"] and self.version >= "2.9.3" and r.random() < 0.3:
+            handle = self.op("named", r.choice([0, 1]) and words[0], bank["name"], f"S{words[1]}", *words[2:])
         else:
-            handle = self.op("cmd", 0x11, *words)
+            if r.random() < 0.05:
+                self.op("cmd", 0x12, *words)
+                return
+            else:
+                handle = self.op("cmd", 0x11, *words)
         if music:
             self.groups.append(handle)
         self.sounds.append(handle)
@@ -626,6 +630,9 @@ class Planner:
             self.pieces.append((self.op("cmd", 0x47, size), size))
         elif kind == 3:
             self.op("iop", r.randint(1, 20000))
+        elif kind == 4 and self.version >= "2.9.3" and any(b.get("user") for b in self.banks.values()):
+            number = r.choice([n for n, b in self.banks.items() if b.get("user")])
+            self.op("record", ["r", number], r.randrange(self.banks[number]["sounds"]))
         else:
             self.op("cmd", r.choice([0x4A, 0x4B]))
 
@@ -684,7 +691,7 @@ class Planner:
                    [69, r.randrange(48)],
                    [32, h, self.volume(), self.pan()], [33, h, r.randint(2560, 12800)],
                    [29, h], [27, h], [28, h],
-                   [70],
+                   [110 if self.version >= "2.9.3" else 70],
                    [16, r.choice(self.channels), r.randint(0, 1024)]]
         if self.banks and r.random() < 0.2:
             number = r.choice([n for n, b in self.banks.items() if b["kind"] == "block"] or [None])
@@ -695,7 +702,7 @@ class Planner:
 
     def close_streams(self):
         """0x36 waits for a data read, which 0x35 of 2.8.2 forgets."""
-        return [("cmd", 0x34), ("ticks", 20)] + [("cmd", 0x36, 1)] * True + [("cmd", 0x35)]
+        return [("cmd", 0x34), ("ticks", 20)] + [("cmd", 0x36, 1)] * (self.version < "2.9.3") + [("cmd", 0x35)]
 
     def set_up(self):
         """Streaming on, or off and on again with other sizes."""
@@ -775,7 +782,7 @@ class Planner:
         if self.ring is None:
             if self.ring_over:
                 return
-            voices = False
+            voices = self.version >= "2.9.3" and r.random() < 0.3
             self.ring = [self.op("ring", 3 if voices else 2, r.randint(0, 1024), r.randint(0, 359),
                                  r.choice([2, 3])), voices, False]
             self.ring_over = voices
@@ -787,13 +794,14 @@ class Planner:
             self.ring[2] = True
         elif kind < 0.4:
             self.op("ring place", ring, voices)
+        elif kind < 0.7 and self.version >= "2.9.3":
+            self.op("cmd", 0x58, r.randint(0, 1024), r.randint(0, 359))
+        elif kind < 0.85:
+            self.op("cmd", 0x3D)
+            self.ring[2] = False
         else:
-            if kind < 0.85:
-                self.op("cmd", 0x3D)
-                self.ring[2] = False
-            else:
-                self.op("cmd", 0x3C)
-                self.ring = None
+            self.op("cmd", 0x3C)
+            self.ring = None
 
     def lock(self):
         if not self.streams:
@@ -808,7 +816,7 @@ class Planner:
         steps = [("cmd", 0x34), ("cmd", 0x18)] + ([("cmd", 0x3C)] if self.ring else [])
         steps += (self.close_streams()[1:] if self.buffers else []) + [("cmd", 0x51, 3, 0), ("ticks", 20)]
         self.together(*steps, ("cmd", 1), ("start",))
-        self.no_pauses = True
+        self.no_pauses = self.version < "2.9.3"
         self.started()
 
 
@@ -824,6 +832,10 @@ class Player:
         """Starts the driver with all callbacks."""
         d = self.d
         d.sim.call("snd989", 100, d.sim.callback(ERROR, args=2))
+        if d.version >= "2.9.3":
+            table = d.sim.alloc(8)
+            d.sim.write(table, [d.sim.callback(BANK, args=0), d.sim.callback(VOLUME, args=2)])
+            d.sim.call("snd989", 107, table)
         d.start()
 
     def __call__(self, d):
@@ -877,7 +889,7 @@ class Player:
         return result if self.answered(number) else None
 
     def answered(self, number):
-        return (number in self.answers and not (number == 6)
+        return (number in self.answers and not (number == 6 and self.d.version < "2.9.3")
                 and not (number == 0x2A and self.d.version < "2.8.2"))
 
     def do_batch(self, commands):
@@ -958,7 +970,8 @@ class Player:
     def do_ring(self, format, volume, pan, channel):
         self.d.ticks(1)
         words = [0x400 if format == 3 else 0x6000, volume, pan, channel, format]
-        words.pop()         # it has no formats
+        if self.d.version < "2.9.3":
+            words.pop()         # it has no formats
         return self.address(self.d.cmd(0x3B, *words))
 
     def do_ring_start(self, ring, voices, channels, rate):

@@ -3,15 +3,18 @@
 import math
 import struct
 
-from harness import scenario
-
+from harness import VERSIONS, scenario
 CHANNEL = 2         # volume channel
 SIZE, SLOT = 0x6000, 0x400
 
 
+SINCE_293 = VERSIONS[2:]        # those before have neither 0x58 nor the format
+
+
 def open_ring(d, size=SIZE, volume=0x400, pan=0, channel=CHANNEL, format=2, spu_size=0):
     words = [size, volume, pan, channel, format]
-    words.pop()
+    if d.version < "2.9.3":
+        words.pop()
     ring = d.cmd(0x3B, *words)
     d.check("opened", ring != 0)
     return ring
@@ -51,6 +54,8 @@ def pcm_play(d):
     """Open, fill, start, stop, close."""
     d.start()
     ring = open_ring(d)
+    if d.version >= "2.9.3":
+        d.check("cleared", not any(d.sim.ram[ring:ring + SIZE]))
     d.check("no sound memory taken", d.cmd(0x4A))
     d.check("no voices taken", (d.cmd(0x42, 0), d.cmd(0x42, 1)))
     d.ticks(2)
@@ -131,8 +136,6 @@ def pcm_other_sizes(d):
         d.cmd(0x3C)
         d.ticks(2)
 
-
-# ---- volume and pan ----
 
 @scenario()
 def channel_volume(d):

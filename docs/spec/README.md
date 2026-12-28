@@ -3,9 +3,24 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-Two builds are described: version 2.8.2, the one of a prototype of *Sly Cooper and the Thievius Raccoonus* of May 19,
-2002, and version 2.6.8, the one of *Jak and Daxter: The Precursor Legacy*. The pages describe 2.8.2; the last section of
-a page says what is different in 2.6.8.
+Three builds are described:
+
+| Name here | Version | Game | Built |
+|---|---|---|---|
+| **2.6.8** | 2.6.8 | *Jak and Daxter: The Precursor Legacy* | not known |
+| **2.8.2** | 2.8.2 | a prototype of *Sly Cooper*, May 19, 2002 | not known |
+| **US** | 2.9.3, prerelease 8 | *Sly Cooper and the Thievius Raccoonus* | August 21, 2002 |
+
+The text is about US. A section "2.8.2" gives the differences from US, and a section "2.6.8" those from 2.8.2.
+What a section does not name is as in the version it starts from. A page that has no section "2.8.2" is still
+about 2.8.2. The scenarios of the tests name the versions 2.6.8, 2.8.2 and 2.9.3.
+
+Music was an option of the build. All three have it.
+
+In the sections "2.6.8" and "2.8.2" everything was run with the original, by a scenario or by hand, unless it
+is marked *(read, not run)*. Where a fault would hang the console, touch memory that is not the driver's, or
+lose memory or another resource for good, the page says what a replacement does instead, and no scenario shows
+the fault. Every other behaviour is to be kept, odd results included.
 
 | Page | Contents |
 |---|---|

@@ -540,7 +540,7 @@ def refused_reads_have_no_answer(d):
 
 # ---- the ring ----
 
-@scenario()
+@scenario(versions=ONLY)
 def ring_volumes(d):
     """The registers after the start, by output mode. In 2.6.8 a side that is turned over is at its loudest instead."""
     d.start()
@@ -568,7 +568,7 @@ def ring_volumes(d):
         d.cmd(0x3C)
 
 
-@scenario()
+@scenario(versions=ONLY)
 def ring_pan_tables(d):
     """It goes by the table in use, 0x53 and export 92. A ring on channel 7 is neither scaled nor squared. There are no
     limits but one for the side."""
@@ -594,7 +594,7 @@ def ring_pan_tables(d):
     sides("own table", 0x01BC, 0x06F0)
 
 
-@scenario()
+@scenario(versions=ONLY)
 def ring_keeps_its_volume(d):
     """A change of its volume channel is heard from the next start on."""
     d.start()
@@ -610,7 +610,7 @@ def ring_keeps_its_volume(d):
     d.cmd(0x3C)
 
 
-@scenario()
+@scenario(versions=ONLY)
 def ring_beside_streams(d):
     """0x3C without a ring does nothing, to streams either."""
     d.start()

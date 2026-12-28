@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """What only version 2.6.8 does: the sections "2.6.8" of 10-module.md and 20-voices.md. What it has in common with 2.8.2 is in
-sc_commands.py; for sounds and streams see the other files."""
+sc_v282.py; for sounds and streams see the other files."""
 import functools
 
 import grains
@@ -8,7 +8,7 @@ import harness
 import sc_streams as streams
 from sc_midi import bank, end, on
 from sc_reverb import mark, what
-from sc_commands import catch_errors, errors, export
+from sc_v282 import catch_errors, errors, export
 
 scenario = functools.partial(harness.scenario, versions=("2.6.8",))
 SET_REGISTER = 0x80000001

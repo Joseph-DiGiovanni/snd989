@@ -170,7 +170,8 @@ def impossible_handles(d):
     for handle in (0x81200001, 0x82040001, 0x84000001, 0x85400001, -1, 0x83000001, 0x86000001, 0x85000001, 0, 5):
         d.cmd(0x15, handle)
     got = [(r.a0, r.a1) for r in d.sim.trace("callback")]
-    d.check("errors", got, [])
+    d.check("errors", got, [] if d.version < "2.9.3" else [(101, 0x81200001), (101, 0x82040001), *[(101, 0x84000001)] * True,
+                                                            (101, 0x85400001), (100, 0)])
 
 
 @scenario()
@@ -185,7 +186,7 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
     d.cmd(0x1B, -1, 0, 0)
     d.check("errors", len(d.sim.trace("callback")), 0)
     d.cmd(0x24, 0x82040001, 1, 1, 0)
-    d.check("a ramp looks", len(d.sim.trace("callback")), int(False))
+    d.check("a ramp looks", len(d.sim.trace("callback")), int(d.version >= "2.9.3"))
 
 
 # ---- starting ----
@@ -518,6 +519,10 @@ def toward_zero(a, b):
     return math.trunc(a / b) if abs(a) < 1 << 50 else 0
 
 
+def block_volume(n, base):
+    return min(127, max(0, (n * 1024 // 127 if n > 0 else 0) * base >> 10))
+
+
 def ramp(present, target, ticks, keep=lambda n: n, scale=32):
     """The value after each tick, by the page, for ever; `keep` is what the driver makes of the value set."""
     distance = target - present
@@ -571,7 +576,7 @@ def block_volume_ramps(d):
             for _ in range(70):
                 d.ticks()
                 seen.append(d.voice(voice)["volume_left"])
-            wanted = ramp(min(127, first * base >> 10), min(127, goal * base >> 10), ticks, lambda n: n)
+            wanted = ramp(min(127, first * base >> 10), min(127, goal * base >> 10), ticks, lambda n: n if d.version < "2.9.3" else block_volume(n, base))
             d.check(f"base {base}, {first} to {goal} in {ticks}", seen, [volumes[next(wanted)] for _ in range(70)])
             d.cmd(0x18)
             d.ticks(2)
@@ -879,7 +884,7 @@ def family_pause_and_stop(d):
     d.check("stopped", d.playing(), [])
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def family_left_behind_by_a_fade(d):
     d.start()
     bank, h = family(d)
@@ -1134,7 +1139,7 @@ def exported_functions(d):
 
 # ---- with the disc ----
 
-SECTORS = {"2.6.8": (123171, 126459, 186638), "2.8.2": (38210, 6863, 37923)}         # effects, music, a voice stream
+SECTORS = {"2.6.8": (123171, 126459, 186638), "2.8.2": (38210, 6863, 37923), "2.9.3": (771966, 774816, 12345)}         # effects, music, a voice stream
 
 
 def stream(d, sector, volume=FULL, cued=0):
@@ -1147,7 +1152,7 @@ def disc_effects(d):
     d.start()
     bank = d.load(3, SECTORS[d.version][0], 0)
     d.cmd(8)
-    for index in range(0, 142):
+    for index in range(0, 142 if d.version < "2.9.3" else 200):
         h = start(d, bank, index, 900, 30)
         d.check(f"sound {index}", [d.handle(h), d.cmd(0x1A, bank, index) if h else 0])
         d.ticks(6)

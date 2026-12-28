@@ -8,8 +8,8 @@ import makebank as mb
 from harness import scenario
 
 # Sectors of a music bank and of a block bank.
-DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210)}
-SEQUENCES_AT = {"2.6.8": 0x863C0, "2.8.2": 0x5AB78}       # where the third part of that music bank begins
+DISC = {"2.6.8": (126459, 123171), "2.8.2": (6863, 38210), "2.9.3": (771764, 771966)}
+SEQUENCES_AT = {"2.6.8": 0x863C0, "2.8.2": 0x5AB78, "2.9.3": 0x5AB78}       # where the third part of that music bank begins
 
 
 def waves(count, seed=0):
@@ -255,6 +255,8 @@ def unload_nothing(d):
         d.sim.write(at, words + [0] * 12)
         d.check(name, d.cmd(6, at))
     d.check("0", d.cmd(6, 0))
+    if d.version >= "2.9.3":         # 2.8.2 looks at the address, which is a fault
+        d.check("-1", d.cmd(6, 0xFFFFFFFF))
     d.check("still there", play(d, good))
     d.ticks(2)
 

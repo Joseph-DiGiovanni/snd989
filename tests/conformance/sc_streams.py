@@ -134,7 +134,7 @@ def begun(d, handle):
     """Command 0x4F: 0 until the stream has been loaded, then 1, and -1 when it is gone. 2.8.2 gives 0 for that, too, and
     0x19 tells the two apart."""
     answer = d.cmd(0x4F, handle)
-    return -1 if answer == 0 and d.cmd(0x19, handle) != handle else answer
+    return -1 if d.version < "2.9.3" and answer == 0 and d.cmd(0x19, handle) != handle else answer
 
 
 def play(d, name, second=None, volume=1024, pan=0, channel=2, behind=0, flags=0, tag=0, offsets=(0, 0), what="handle"):
@@ -417,6 +417,7 @@ def stream_volume_before_load(d):
 
 @stream_scenario()
 def stream_pitch_modifier(d):
+    """Without effect in US."""
     setup(d)
     handle = play(d, "long", flags=CUED)
     d.ticks(50)
@@ -870,7 +871,7 @@ for _name in ("vpk ragged", "vpk ragged 2"):
 def later_channel_is_outside_from_the_key_on(d):
     """The second voice of a VPK, started elsewhere in the same way: 0x35 in the second tick.
     In 2.8.2 the two are apart after one tick, 0x32."""
-    wanted = (1, [0x32])
+    wanted = (1, [0x32]) if d.version < "2.9.3" else (2, [0x35])
     setup(d, 8)
     errors(d)
     for name in ("vpk short", "vpk two", "vpk"):
@@ -910,8 +911,9 @@ def ramp_goes_on_after_a_stop(d):
     """Steps between the stop and the end start from 0: a falling ramp is at its goal at once, a rising one climbs while a
     read holds up the end."""
     setup(d, 4)
+    last = 0x79 if d.version < "2.9.3" else 0x7A
     for command in (0x2F, 0x15, 0x34):
-        for start, goal, wait, steps in ((1024, 93, 4, [0x79]), (1024, 93, 13, []), (400, 1024, 8, [1, 4, 9, 16, 25])):
+        for start, goal, wait, steps in ((1024, 93, 4, [last]), (1024, 93, 13, []), (400, 1024, 8, [1, 4, 9, 16, 25])):
             handle = play(d, "long", "long2")
             d.ticks(59)
             d.cmd(0x1B, handle, start, 0)
@@ -929,7 +931,7 @@ def ramp_goes_on_after_a_stop(d):
 def goal_of_a_ramp_goes_by_the_start(d):
     """Started with 300 and sent to 100, a stream comes to 100 * 37 / 1024 = 3."""
     setup(d)
-    up, down = (689, 72)
+    up, down = (689, 72) if d.version < "2.9.3" else (695, 73)
     for volume, goal, old, new in ((300, 100, 4, 91), (300, 1024, up, 0x2D40), (1024, 100, down, 91)):
         handle = play(d, "long", volume=volume)
         d.ticks(40)
@@ -960,7 +962,7 @@ def kept_volume_is_limited(d):
     setup(d)
     handle = play(d, "long", volume=1300)
     d.ticks(60)
-    full, before = (0x1FBE, 0x3304)
+    full, before = (0x1FBE, 0x3304) if d.version < "2.9.3" else (0x1FFE, 0x336A)
     d.check("before", d.voice(0)["volume_left"], before)
     d.cmd(0x1B, handle, 0x7FFFFFFF, -1)
     d.ticks(2)
@@ -1221,7 +1223,7 @@ def waiting_read_broken_off(d):
         d.cmd(0x34)
         d.cmd(0x35)
 
-    for what in ("drive", "twice", "start", "stop", *[]):
+    for what in ("drive", "twice", "start", "stop", *(["close"] if d.version >= "2.9.3" else [])):
         setup(d, 6)
         first, second = play(d, "long"), play(d, "long2")
         while begun(d, second) != 1:
@@ -1578,7 +1580,7 @@ def ragged_vpk_that_is_all_in_the_chip(d):
     for name, ends in (("vpk ragged 3", True), ("vpk ragged mono", False)):
         handle = play(d, name)
         d.ticks(200)
-        d.check("over", begun(d, handle), -1)
+        d.check("over", begun(d, handle), -1 if ends or d.version < "2.9.3" else 1)
         d.cmd(0x2F, handle)
         finish(d, handle)
 
@@ -1597,7 +1599,7 @@ def seam_with_a_last_piece_of_two_blocks(d):
 @stream_scenario()
 def volume_before_the_header(d):
     """0x1B and 0x22 go by the file whose header was last read into the buffer."""
-    half, full = 0x1FBE, 0x3F80
+    half, full = (0x1FBE, 0x3F80) if d.version < "2.9.3" else (0x1FFE, 0x3FFF)
 
     def written(before):
         return [r.value for r in d.sim.trace()[before:] if r.register in ("VOLL", "VOLR")]
@@ -1713,7 +1715,7 @@ def calls_wait_for_the_lock_while_a_stream_plays(d):
 
 # ---- files of the game's disc ----
 
-RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399)}
+RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631)}
 
 
 @scenario(iso=True)

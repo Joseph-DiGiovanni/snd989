@@ -302,7 +302,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.3")
     p.add_argument("--iso", required=True, help="the game's disc")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")
     p.add_argument("--seconds", type=float, default=8, help="the longest time a sound of a block bank plays")

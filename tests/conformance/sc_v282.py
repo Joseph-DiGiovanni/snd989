@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """What only versions 2.6.8 and 2.8.2 do: the sections "2.6.8" and "2.8.2" of 10-module.md, 20-voices.md, 40-banks.md and 50-midi.md. For
-sounds and streams see sc_volumes.py and sc_files.py."""
+sounds and streams see sc_sounds28.py and sc_streams28.py."""
 import functools
 import re
 

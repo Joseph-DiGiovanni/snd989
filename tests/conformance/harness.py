@@ -67,9 +67,10 @@ class Version(str):
         return self in MUSIC
 
 
-MUSIC = ("2.6.8", "2.8.2")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2")))
+MUSIC = ("2.6.8", "2.8.2", "2.9.3")
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
+SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
 Check = collections.namedtuple("Check", "tick name value")
 # low: uses of low memory, which are not compared.
@@ -135,7 +136,8 @@ class Driver:
         self.version, self.packet, self.reply = Version(version), PACKET, []
         self.checks, self.notes = [], []
         self._labels, self._ee = {}, EE_DATA
-        options = {"root": tempfile.gettempdir(), **(options or {})}        # for bank()
+        if self.version < "2.9.3":
+            options = {"root": tempfile.gettempdir(), **(options or {})}        # for bank()
         self.sim = Sim(iso=iso, **{"strict": strict, **(options or {})})
         self.failures = []
         self._module, self._args = module, args
@@ -164,7 +166,10 @@ class Driver:
         """Commands sent in one call, each a tuple of its number and words; their results."""
         body = struct.pack("<I", len(commands))
         for number, *words in commands:
-            body += struct.pack("<28sI", _payload(words), number)
+            if self.version < "2.9.3":      # 28 bytes of arguments, and the number behind them
+                body += struct.pack("<28sI", _payload(words), number)
+            else:
+                body += struct.pack("<hh", number, 4 * len(words)) + _payload(words)
         self.cmd(0x4D, body, reply=len(commands) + 2)
         return self.reply[1:-1]
 
@@ -177,7 +182,15 @@ class Driver:
         """Loads the bytes of a bank from the main processor's memory ("ee", command 0x57) or the IOP's
         ("iop", 0x59), and connects the banks (command 8). 2.8.2 has neither and gets them from a file, 0x02. The
         bank's handle, or 0."""
-        handle = self.file_load(2, data)
+        if self.version < "2.9.3":
+            handle = self.file_load(2, data)
+        elif source == "ee":
+            handle = self.load(0x57, self.ee_data(data))
+        else:
+            at = self.sim.alloc(len(data))
+            self.sim.write(at, data)
+            handle = self.load(0x59, at)
+            self.sim.free(at)
         if link:
             self.cmd(8)
         return handle

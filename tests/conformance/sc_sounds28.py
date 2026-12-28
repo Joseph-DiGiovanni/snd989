@@ -26,7 +26,7 @@ def begin(d):
 VOLUMES = []
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def volumes_are_absolute(d):
     """A volume below 0 is the volume itself, whatever the record's; one from 0 up goes by the record's."""
     begin(d)
@@ -122,7 +122,7 @@ def a_louder_parent(d):
         d.ticks(3)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def a_start_below_zero_is_silent(d):
     """A start takes a negative volume by the record's, a command as the volume itself."""
     begin(d)
@@ -151,7 +151,7 @@ def fades_of_a_family(d):
     d.check("fade", seen[1:], [[heard(max(0, 80 - t // 2))] * 4 for t in range(2, 163)])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def rises_arrive(d):
     begin(d)
     b = d.bank(bank(sound([tone(), wait()], volume=100)))
@@ -165,7 +165,7 @@ def rises_arrive(d):
     d.check("rise", seen, [heard(min(100, t // 2)) for t in range(1, 205)])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def priorities_do_not_follow_the_volume(d):
     """The flags 2, 4 and 6 of a tone mean nothing: a silent sound takes voices like a loud one."""
     begin(d)
@@ -219,7 +219,7 @@ def narrow_pan_by_the_record(d):
             d.ticks(2)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def an_oscillator_takes_from_the_absolute_volume(d):
     """The oscillator's part is added to the sound's own volume, before the limit of 0 and 127."""
     begin(d)
@@ -231,7 +231,7 @@ def an_oscillator_takes_from_the_absolute_volume(d):
         d.check(f"{volume}", levels(d), [max(0, (60 if volume > 0 else -volume) - 60)])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def pan_flags_together(d):
     """With both pan flags of 0x21 the pan is set at once."""
     d.start()
@@ -250,7 +250,7 @@ def pan_flags_together(d):
     d.check("registers", pairs)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def one_grain_is_at_full_volume(d):
     """Function 87 plays a tone at volume 127, not at the record's."""
     begin(d)
@@ -262,7 +262,7 @@ def one_grain_is_at_full_volume(d):
     d.check("set", levels(d), [40])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2"))
 def fade_without_time_ends_the_ramp(d):
     """0x22 with -4 and 0 ticks ends a running ramp before it stops the sound: its release part keeps its volume. 0x15
     leaves the ramp alone."""

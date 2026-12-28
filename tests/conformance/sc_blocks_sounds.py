@@ -86,7 +86,8 @@ def tone_values_from_registers(d):
     """Volume and pan of -1 to -4: volumes below 0 turn the phase, pans below 0 go round the circle."""
     d.start()
     for values in (100, 64, 1, 127), (-100, -64, -1, -128), (0, 45, -45, 90):
-        values = [max(v, -40) for v in values]
+        if d.version < "2.9.3":     # where the pan may not come below -90 in all
+            values = [max(v, -40) for v in values]
         grains = [set_register(n, v) for n, v in enumerate(values)]
         b = d.bank(bank(sound(grains + [tone(volume=-1 - n, pan=-1 - (n + 1) % 4) for n in range(4)] + [wait()])))
         h = play(d, b, 0, pan=30)
@@ -403,7 +404,7 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def a_parent_can_wait_for_ever(d):
     """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain."""
     d.start()
@@ -425,7 +426,7 @@ def a_parent_can_wait_for_ever(d):
         alive(d, "stopped", h, False)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def a_waiting_parent_and_a_stopped_child(d):
     """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
     it; one that has grains left does not."""
@@ -652,7 +653,7 @@ def release_part_with_jumps(d):
         alive(d, "over", h, False)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def release_part_and_children(d):
     """A stop goes to the children after the release part has run, also to one it started; each runs its own."""
     d.start()
@@ -783,7 +784,7 @@ def first_sounds_with_release_parts(d):
         )
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def a_release_part_starts_a_child(d):
     """In a sound without any before it: the child is stopped in the same go."""
     d.start()
@@ -1065,8 +1066,8 @@ for _seed in range(12):
     random_programs(_seed)
 
 
-# The sectors of the block banks on the discs, and how many sounds they have.
-BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96))}
+# The sectors of the block banks on the discs of Sly Cooper (the prototype and US), and how many sounds they have.
+BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96)), "2.9.3": ((771966, 80), (776611, 169), (782334, 136), (785151, 121), (802213, 102), (805926, 98), (871394, 65))}
 
 
 @scenario(iso=True)
@@ -1095,7 +1096,7 @@ def the_games_own_sounds(d):
 def the_games_children_and_oscillators(d):
     """A long run of the sounds of the disc that start others, with volume, pan and bend moving."""
     d.start()
-    of_count = {42: 12, 142: 35, 105: 91, 96: 59}
+    of_count = {42: 12, 142: 35, 105: 91, 96: 59} if d.version < "2.9.3" else {169: 160, 136: 88, 102: 18, 98: 63, 65: 12}
     for sector, index in [(sector, of_count[n]) for sector, n in BLOCK_BANKS[d.version] if n in of_count]:
         b = d.load(3, sector, 0)
         d.check("loaded", b != 0, True)

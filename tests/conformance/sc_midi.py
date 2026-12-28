@@ -420,7 +420,7 @@ def level_in_mono(d):
     d.cmd(0xB, 1)
     play(d, bank([program(2) + control(0, 7, 90) + on(velocity=77) + end()], volume=113), start=False, volume=700)
     d.ticks(3)
-    factor, full = (256, 0x7F00)
+    factor, full = (256, 0x7F00) if d.version < "2.9.3" else (258, 0x7FFE)
     level = 77 * 90 // 127 * factor * 60 // 127 * 80 // 127 * (700 * 113 >> 10) // 127
     level = level * level // full >> 1
     v = d.voice(d.playing()[0])
@@ -1412,7 +1412,7 @@ def muted_channels(d):
 
 # ---- the games' music ----
 
-DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625)}  # the first sectors of music banks
+DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625), "2.9.3": (771764, 774816, 776369, 779103)}  # the first sectors of music banks
 
 
 def disc_music(d, which):

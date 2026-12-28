@@ -17,7 +17,7 @@ FAST = 0x000F           # ADSR1: attack at once, sustain at full
 KEEP = 0x7FFFFFFF       # a volume that leaves the volume as it is
 
 
-RETAIL = {"2.8.2": 38210}       # sectors of a bank of effects
+RETAIL = {"2.8.2": 38210, "2.9.3": 771966}       # sectors of a bank of effects
 
 
 FACTOR, WHOLE = 258, 0x7FFE         # of a full volume, and what a square is divided by
@@ -26,7 +26,7 @@ FACTOR, WHOLE = 258, 0x7FFE         # of a full volume, and what a square is div
 def rules(version):
     """The numbers of the version whose values are to be computed."""
     global FACTOR, WHOLE
-    FACTOR, WHOLE = (256, 0x7F00)
+    FACTOR, WHOLE = (256, 0x7F00) if version < "2.9.3" else (258, 0x7FFE)
 
 
 def scenario(**options):
@@ -185,7 +185,7 @@ def ranges(d):
     expect(d, "channel 0", [d.cmd(0x44, 0, 126) for _ in range(4)], [2, 3, 4, 6])
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def split(d):
     """Command 0x0D: channel 1 on the first core and the rest on the second, or all everywhere; the second word is
     the way of the first core into the second's reverb."""
@@ -550,7 +550,7 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def exports(d):
     """The library's own calls: a voice's state, the lock, keys, the pan of MIDI."""
     d.start()
@@ -581,7 +581,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -684,7 +684,7 @@ def sweep(d, handle, voice, steps, mode, table, volume_of, before):
     return got, wanted, before
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def pan_circle(d):
     """All angles around the listener, both ways, in all modes and with both tables: the values, and which side is
     inverted behind the listener."""
@@ -719,7 +719,7 @@ def pan_jumps(d):
     d.check("front in mode 2", registers(d, 0)[:2])
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def own_pan_table(d):
     """Export 92: a table of the caller's, used where it lies; command 0x53 goes back to the driver's."""
     d.start()
@@ -811,7 +811,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2",))
+@streams.stream_scenario(versions=("2.8.2", "2.9.3"))
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -950,7 +950,7 @@ def tone_sounds_once(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def tone_sounds_few_voices(d):
     """With fewer voices than tones, later tones take those of earlier ones if their priority allows; the sound
     exists as long as one voice is left."""
@@ -996,7 +996,7 @@ def crowd(d):
     d.check("alive", [d.cmd(0x19, h) != 0 for h in handles])
 
 
-@scenario(versions=("2.8.2",), iso=True)
+@scenario(versions=("2.8.2", "2.9.3"), iso=True)
 def retail_bank(d):
     """Sounds of a bank of the disc, moved around the listener, with a reverb and a crowd."""
     d.start()

@@ -71,6 +71,8 @@ class Meter:
         if self.d.version >= "2.8.2":        # 2.6.8 has none
             self.families()
         samples = [bytes(range(1, 17)) * 0x10000]
+        if self.d.version >= "2.9.3":
+            self.cost("load of 1 MB", 0x57, self.d.ee_data(makebank.block_bank([self.sound(1)], samples)), times=1)
 
     def end(self):
         self.d.cmd(0x18)
@@ -124,7 +126,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.8.2",
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.3",
                    help="which build the reference is")
     a = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="cost-") as tempfile.tempdir:

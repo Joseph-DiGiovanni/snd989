@@ -69,8 +69,8 @@ memory, and extensions), and its threads that call the driver's exported functio
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-For version 2.6.8 of the original, and a driver built from tag `v2.6.8`, it is `--version 2.6.8` and that
-disc's image. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
+For the driver of an earlier tag it is `--version 2.8.2` and so on, and the original and the disc's image of
+that version. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
 'streams.stream_pair*'` those of a pattern, `--all` shows every difference, and `--exact` also compares the
 order of writes within a tick. The simulator needs a C compiler for Linux; it builds itself when it is first
 used.

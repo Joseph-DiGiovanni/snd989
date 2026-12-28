@@ -10,8 +10,8 @@ COMMANDS, LOADS = 0x123456, 0x123457
 ERROR = 100                                     # the number of the callback that stands for the error handler
 SOUND_MEMORY = 0x200000 - 0x5040
 # Sectors of a bank of effects and of a stream on the games' discs
-EFFECTS = {"2.6.8": 123171, "2.8.2": 38210}
-STREAM = {"2.6.8": 186638, "2.8.2": 37923}
+EFFECTS = {"2.6.8": 123171, "2.8.2": 38210, "2.9.3": 771966}
+STREAM = {"2.6.8": 186638, "2.8.2": 37923, "2.9.3": 12345}
 LOOPING = 5                                     # one of its sounds, which goes on until it is stopped
 
 
@@ -40,8 +40,9 @@ def pack(commands, version):
             data = arguments[0]
         else:
             data = b"".join(struct.pack("<I", a & 0xFFFFFFFF) for a in arguments)
-        out += struct.pack("<28sI", data, number)
-        continue
+        if version < "2.9.3":
+            out += struct.pack("<28sI", data, number)
+            continue
         out += struct.pack("<HH", number, len(data)) + data + bytes(-len(data) % 4)
     return out
 
@@ -293,7 +294,7 @@ def which_commands_leave_the_reply_word(d):
     d.start()
     d.cmd(9, 3, 0x155)
     kept = []
-    for number in range(0x53 if d.version < "2.8.2" else 0x54):
+    for number in range(0x53 if d.version < "2.8.2" else 0x54 if d.version < "2.9.3" else 0x5C):
         arguments = HARMLESS.get(number, (0,) * 12)
         if arguments is None:
             continue
@@ -312,6 +313,8 @@ def reply_words_of_commands_that_change_something(d):
             ("a look at a missing file", [(0x0A, 3), (0x38, 0, 0, 0), (0x0A, 3), (0x35,)]),
             ("memory of the IOP", [(0x0A, 3), (0x3A, 0)])):
         d.check(name, batch(d, commands)[1:-1])
+    if d.version >= "2.9.3":
+        d.check("load that finds no bank", d.cmd(0x59, d.sim.alloc(64)))
     address = d.cmd(0x39, 1000)
     d.check("memory of the IOP", (d.handle(address), address & 0xFF))
     d.check("freed", reply(d, 0x3A, address)[1] == address)
@@ -689,7 +692,7 @@ def error_handler(d):
     d.start()
     catch_errors(d)
     texts = len(d.sim.printed())
-    for number, arguments in ((9, (7, 0)), (6, (0,)), *[], (0x19, (-1,)),
+    for number, arguments in ((9, (7, 0)), (6, (0,)), *([(6, (-1,))] if d.version >= "2.9.3" else []), (0x19, (-1,)),
                               (0x13, (-1,)), (0x19, (0x85FF0000,)), (0x36, (0,)), (0x2C, (0,) * 8),
                               (0x38, (0, 1, 0))):
         d.cmd(number, *arguments)

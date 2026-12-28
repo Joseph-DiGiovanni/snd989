@@ -412,7 +412,7 @@ def script_in_music_without_a_group(d):
     d.check("plays", d.cmd(0x19, h) != 0, True)
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def register_16_of_no_music(d):
     d.start()
     catch_errors(d)
@@ -422,7 +422,7 @@ def register_16_of_no_music(d):
     errors(d, "errors", [[0x5C, 16, 0xFFFFFFFF, 0], [0x5C, 0xFFFFFFFF, 7, 0]])
 
 
-@scenario(versions=("2.8.2",))
+@scenario(versions=("2.8.2", "2.9.3"))
 def register_16_of_music(d):
     """The error is all that happens to what can be seen."""
     d.start()
@@ -544,7 +544,7 @@ def no_memory_for_commands(d):
 
 @scenario()
 def no_memory_for_replies(d):
-    d.check("result", second_copy(d, 0x1100), (1, [6]))
+    d.check("result", second_copy(d, 0x1100 if d.version < "2.9.3" else 0x1000), (1, [6]))
 
 
 @scenario()
