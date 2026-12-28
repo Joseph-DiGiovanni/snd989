@@ -7,12 +7,6 @@
 #include "error.h"
 #include "random.h"
 
-/* A volume or pan of a child: from -1 to -4 it stands for a register, whose sign does not count. */
-static s32 child_register(const struct block_sound *b, s32 value)
-{
-    return min_s32(abs_s32(block_register(b, -1 - value)), 127);
-}
-
 /* 0 to count - 1, and 0 for a count of 0. The sign of the count does not matter: there are banks with ranges
  * whose ends have changed places. */
 static s32 random_below(s32 count)
@@ -21,7 +15,15 @@ static s32 random_below(s32 count)
     return count ? number % count : 0;
 }
 
-static bool is_random(s32 value) { return value < -BLOCK_REGISTERS; }
+/* A sign does not count, nor what is above 127. */
+static s32 child_volume(const struct block_sound *b, s32 volume)
+{
+    if (volume == BLOCK_RANDOM)
+        volume = random_next() & 127;
+    else if (volume < 0)
+        volume = block_argument_register(b, volume);
+    return min_s32(abs_s32(volume), FULL_VOLUME);
+}
 
 static void start_child(struct block_sound *b, const struct child_grain *g)
 {
@@ -29,21 +31,19 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
                                 .pan = b->game_pan,
                                 .modifier = b->game_modifier,
                                 .bend = b->game_bend,
-                                .base_volume = g->volume,
-                                .base_pan = g->pan};
+                                .base_volume = -1,
+                                .base_pan = -1};
     struct block_bank *bank = b->bank;
     s32 index = g->index;
     struct block_sound *child;
 
     if (!b->base_volume || grains_are_nested_deep())
         return;
-    if (g->volume < 0)
-        start.base_volume = is_random(g->volume) ? (s32)(random_next() & 127) : child_register(b, g->volume);
-    /* That a random volume makes the pan random too is a slip of the original that the row of random numbers
-     * shows. */
-    if (g->pan < 0)
-        start.base_pan =
-            is_random(g->volume) ? (s32)(random_next() % 360) : child_register(b, g->pan) * 360 / 127;
+    start.base_volume = child_volume(b, g->volume);
+    /* The child gets the pan of this sound. That its own is not heard shows only in the random numbers. */
+    if (g->pan == BLOCK_RANDOM)
+        random_next();
+    memcpy(start.registers, b->registers, sizeof start.registers);
     if (index < 0) {
         bank = NULL;
         if (!bank_find_name(&bank, g->name, &index))
@@ -149,13 +149,7 @@ static s32 random_bend(s32 percent)
 }
 
 /* A bend given on a scale of 127 */
-static s32 bend_of(s32 amount) { return amount < 0 ? -(-amount * 32768 / 127) : amount * 32767 / 127; }
-
-static void set_register(struct block_sound *b, s32 number, s32 value)
-{
-    if ((u32)number < BLOCK_REGISTERS)
-        b->registers[number] = value;
-}
+static s32 bend_of(s32 amount) { return amount < 0 ? amount * 256 : amount * 32767 / 127; }
 
 static bool test_register(s8 number, s32 test, s32 value)
 {
@@ -235,19 +229,19 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
         block_set_bend(b, clamp_s32(b->bend + numbers[0] * 32767 / 127, -0x8000, 0x7FFF));
         return 0;
     case GRAIN_REGISTER_SET:
-        set_register(b, numbers[0], numbers[1]);
+        block_set_register(b, numbers[0], numbers[1]);
         return 0;
     case GRAIN_REGISTER_RANDOM:
-        set_register(b, numbers[0], random_between(numbers[1], numbers[2]));
+        block_set_register(b, numbers[0], random_between(numbers[1], numbers[2]));
         return 0;
     case GRAIN_REGISTER_UP:
-        set_register(b, numbers[0], min_s32(block_register(b, numbers[0]) + 1, 127));
+        block_set_register(b, numbers[0], min_s32(block_register(b, numbers[0]) + 1, 127));
         return 0;
     case GRAIN_REGISTER_DOWN:
-        set_register(b, numbers[0], max_s32(block_register(b, numbers[0]) - 1, -128));
+        block_set_register(b, numbers[0], max_s32(block_register(b, numbers[0]) - 1, -128));
         return 0;
     case GRAIN_REGISTER_ADD:
-        set_register(b, numbers[1], clamp_s32(block_register(b, numbers[1]) + numbers[0], -128, 127));
+        block_set_register(b, numbers[1], clamp_s32(block_register(b, numbers[1]) + numbers[0], -128, 127));
         return 0;
     case GRAIN_REGISTER_TEST:
         if (!test_register(block_register(b, numbers[0]), numbers[1], numbers[2]))
@@ -271,6 +265,9 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
         return 0;
     case GRAIN_SILENCE:
         block_end_voices(b, true);
+        return 0;
+    case GRAIN_REGISTER_COPY:
+        block_set_register(b, numbers[1], block_register(b, numbers[0]));
         return 0;
     case GRAIN_RELEASE_PART:
         b->position = block_record(b)->grain_count - 1;

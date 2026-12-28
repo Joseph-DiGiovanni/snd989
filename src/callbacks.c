@@ -75,5 +75,11 @@ s32 extension_call(s32 number, s32 function, const s32 a[5], bool *found)
     return e->functions[function](a[0], a[1], a[2], a[3], a[4]);
 }
 
+/* A number that the scripts of music test. Without music the game can still keep one here. */
+static s32 level;
+
+void snd_set_level(s32 value) { level = clamp_s32(value, 0, 127); }
+s32 snd_get_level(void) { return level; }
+
 /* 1524 pitch steps are the octave that a game takes for a doubling, reached at 741 miles an hour. */
 s32 snd_speed_modifier(s32 miles_an_hour) { return miles_an_hour * 1524 / 741; }

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Sounds and handles from 2.9.13 on: limits on instances, volumes, ramps, families, stopping (30-sounds.md, "2.9.13")."""
+import struct
 from grains import *  # noqa: F403
 from sc_grains3 import (FROM_13, begin, errors, errors_so_far, mono, scenario, writes)
 
@@ -16,6 +17,10 @@ def start(d, b, index=0, volume=1024, pan=0):
 
 
 HOLD = [tone(), wait()]
+
+
+def branch_to(index, delay=0):
+    return grain(8, delay=delay, data=struct.pack("<iiii", 0, 0, 0, index))
 
 
 @scenario(versions=FROM_13)
@@ -185,3 +190,21 @@ def one_at_a_time_comes_before_the_limit(d):
     d.check("starts", start(d, b) != 0, True)
     d.ticks(4)
     d.check("the old one", states(d, [first]), [0])
+
+
+def counts(d):
+    """Global registers 1 and 3."""
+    return [(d.cmd(0x66, n) & 0xFF ^ 0x80) - 0x80 for n in (1, 3)]
+
+
+@scenario(versions=FROM_13)
+def a_sibling_is_not_stopping_before_its_turn(d):
+    """The first child's release part goes over to the second child's record, of which one may play: refused in all versions."""
+    d.start()
+    b = d.bank(limited(bank(sound([child(1), child(2), wait()]), sound([wait(), release_part(), increment(-1), branch_to(2)]),
+                            sound([increment(-3), wait()], flags=LIMITED)), [0, 0, 1]))
+    h = start(d, b)
+    d.ticks(3)
+    d.cmd(0x15, h)
+    d.check("the first grain of the record ran once", counts(d), [1, 1])
+    d.check("handle", states(d, [h]), [0])

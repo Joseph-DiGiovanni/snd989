@@ -45,7 +45,6 @@ static const u8 argument_bytes[OPERATIONS] = {
  * it. */
 enum script_state { RUNNING, SKIPPING_ONE, SKIPPING_BLOCK };
 
-static s8 music_level;                 /* the number that scripts of all music test, 0 to 127 */
 
 static const u8 *after_end(const u8 *p)
 {
@@ -61,7 +60,7 @@ static void apply_filter(struct sequence *q, const u8 *filter)
 
     if (!filter || filter[0] > GROUP_REGISTERS)
         return;
-    value = filter[0] ? q->group->registers[filter[0] - 1] : music_level;
+    value = filter[0] ? q->group->registers[filter[0] - 1] : snd_get_level();
     for (const u8 *p = filter + 1; *p != SCRIPT_END; p += 3) {
         u16 channel = p[0] < MIDI_CHANNELS ? 1u << p[0] : 0;
         if (value >= (s8)p[1] && value <= (s8)p[2])
@@ -96,9 +95,9 @@ static bool test_holds(const struct group *g, u32 operation, const u8 *p)
     s32 number = p[0] < GROUP_REGISTERS ? g->registers[p[0]] : 0, value = p[0];
 
     switch (operation) {
-    case OP_LEVEL_ABOVE: return music_level > value;
-    case OP_LEVEL_IS: return music_level == value + 1;      /* as the original has it */
-    case OP_LEVEL_BELOW: return music_level < value;
+    case OP_LEVEL_ABOVE: return snd_get_level() > value;
+    case OP_LEVEL_IS: return snd_get_level() == value + 1;      /* as the original has it */
+    case OP_LEVEL_BELOW: return snd_get_level() < value;
     case OP_REGISTER_BELOW: return number < (s8)p[1];
     case OP_REGISTER_ABOVE: return number > (s8)p[1];
     default: return number == (s8)p[1];
@@ -224,10 +223,8 @@ enum event_result script_run(struct sequence *q, const u8 **position)
     return EVENT_DONE;
 }
 
-/* The level and the registers from outside */
+/* The registers from outside */
 
-void snd_set_level(s32 level) { music_level = clamp_s32(level, 0, REGISTER_MAX); }
-s32 snd_get_level(void) { return music_level; }
 
 static struct group *group_of_handle(u32 handle)
 {

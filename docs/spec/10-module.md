@@ -1209,6 +1209,11 @@ pages say of what they do, but:
 
 New are:
 
+| No. | What it does | Arguments | Result | Page |
+|---|---|---|---|---|
+| `66` | get a global register of block sounds | number, 1 to 32 | the register, s8. Only the lowest byte of the reply word is written; a replacement has to do the same | 60 |
+| `67` | set a global register | number, 1 to 32; value, low s8 of the word | none | 60 |
+
 **Exports.** There are 126, 0 to 125, as in PAL but for these:
 
 | Ord. | Now | Page |
@@ -1216,6 +1221,8 @@ New are:
 | 39, 45 | 0 (45 was `28`) | |
 | 44 | nothing (was `29`) | |
 | 81, 82, 83, 85, 86 | nothing (were for [music by hand](#music-by-hand)) | |
+| 124 | `66`: (number); here the whole word is the register, sign-extended, or 0 for a number that is not 1 to 32 | 60 |
+| 125 | `67`: (number, value); does nothing for other numbers | 60 |
 
 **Errors.** `4F`, `51`, `59` and `5C` are not used any more *(read)*, nor do those of music occur: `1C`, `1D`, `4E`,
 `60` to `62`, and `68` for music ([50](50-midi.md)). New:

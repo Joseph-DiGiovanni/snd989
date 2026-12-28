@@ -783,3 +783,7 @@ index beyond the pool (0x65) are as before.
 |---|---|
 | `0x28`; `0x29` | 0; nothing, for any handle |
 | `0x5D` to `0x5F` | block sounds only |
+| `0x66` | (number) a global register of the block sounds, 1 to 32 ([60-blocks.md](60-blocks.md)); only the lowest byte of the result word is written, and a replacement has to do the same |
+| `0x67` | (number, value) sets one |
+
+**Exports.** 124 and 125 are `0x66` and `0x67`. 44 does nothing and 45 gives 0.

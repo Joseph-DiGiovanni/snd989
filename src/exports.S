@@ -4,8 +4,6 @@
 #if !MUSIC
 #define snd_set_music_register          nothing
 #define snd_get_music_register          nothing
-#define snd_set_level                   nothing
-#define snd_get_level                   nothing
 #define snd_music_note_on               nothing
 #define snd_music_note_off              nothing
 #define snd_music_bend                  nothing
@@ -144,6 +142,8 @@ exports:
         .word   snd_set_buffer_range
         .word   snd_set_stream_part
         .word   snd_feed_reverb
+        .word   snd_get_global_register
+        .word   snd_set_global_register         /* 125 */
         .word   0
 
         .set    noreorder

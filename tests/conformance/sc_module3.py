@@ -4,7 +4,7 @@ exports that are new, changed or gone."""
 import harness
 import sc_library as library
 from harness import scenario
-from sc_banks3 import catch_errors, errors
+from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
 SINCE_2913 = ("2.9.13",)
 EE = 0x300000
@@ -79,3 +79,42 @@ def commands_gone(d):
     d.cmd(0x0A, 3)
     d.check("2B", d.cmd(0x2B), 0)
     errors(d, "2B's error", 0x6C)
+
+
+@scenario(versions=SINCE_2913)
+def batch_with_new_commands(d):
+    """They take their places in a batch like the others."""
+    d.start()
+    d.check("results", d.batch((0x67, 3, 40), (0x0A, 0), (0x66, 3), (0x65,), (0x28, 0, 0), (0x66, 3))[1:],
+            [0x400, 40, d.cmd(0x65), 0, 40])
+
+
+# ---- exports ----
+
+@scenario(versions=SINCE_2913, music=False)
+def exports_gone(d):
+    """Functions of music that are still in the table."""
+    d.start()
+    catch_errors(d)
+    gone = {39: 0, 45: 0, 120: 0}
+    d.check("results", {n: export(d, n, 0, 0, 0) for n in gone}, gone)
+    for number in (44, 81, 82, 83, 85, 86):
+        export(d, number, 0, 0, 0)
+    errors(d, "errors", 0x6C)
+    d.check("one more", len(d.sim.exports("snd989")), 126)
+
+
+@scenario(versions=SINCE_2913)
+def exports_that_stay(d):
+    """The global register of 0x26, the speed's pitch, the loader's error, the size of a bank."""
+    d.start()
+    for value, wanted in ((50, 50), (200, 127), (-4, 0)):
+        export(d, 46, value)
+        d.check("register", (export(d, 47), d.cmd(0x26)), (wanted, wanted))
+    d.check("speeds", [export(d, 80, v) for v in (0, 1, 100, -100, 741)], [0, 2, 205, -205, 1524])
+    bank = d.bank(effects(3))
+    d.check("size", export(d, 118, bank), 384)
+    d.check("error", export(d, 103), 0)
+    d.check("started", export(d, 6), 1)
+    d.check("free pieces", [export(d, 108, i, 0) for i in (128, 129, 1000)], [0, 0, 0])
+    d.check("module's version", d.sim.modules[0].version, 0x209)

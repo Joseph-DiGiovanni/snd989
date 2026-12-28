@@ -184,21 +184,58 @@ static s32 get_note(const struct sound *s)
 
 static s32 get_bend(const struct sound *s) { return ((const struct block_sound *)s)->game_bend; }
 
+/* Registers */
+
+/* They belong to the game, and outlast the driver's shutdown. */
+static s8 global_registers[GLOBAL_REGISTERS];
+
+static s8 *global_register(s32 number)
+{
+    return number >= 1 && number <= GLOBAL_REGISTERS ? &global_registers[number - 1] : NULL;
+}
+
+s8 block_register(const struct block_sound *b, s32 number)
+{
+    const s8 *global = global_register(-number);
+
+    if ((u32)number < BLOCK_REGISTERS)
+        return b->registers[number];
+    return global ? *global : 0;
+}
+
+void block_set_register(struct block_sound *b, s32 number, s32 value)
+{
+    s8 *global = global_register(-number);
+
+    if ((u32)number < BLOCK_REGISTERS)
+        b->registers[number] = value;
+    else if (global)
+        *global = value;
+}
+
+s8 block_argument_register(const struct block_sound *b, s32 argument)
+{
+    return block_register(b, argument > BLOCK_RANDOM ? -1 - argument : argument - BLOCK_RANDOM);
+}
+
 /* Voices */
 
-/* Volumes and pans from -1 to -4 stand for a register, lower ones for chance. */
 static s32 tone_volume(const struct block_sound *b, s32 volume)
 {
     if (volume >= 0)
         return volume;
-    return volume >= -BLOCK_REGISTERS ? block_register(b, -1 - volume) : (s32)(random_next() & 127);
+    if (volume == BLOCK_RANDOM)
+        return random_next() & 127;
+    return max_s32(block_argument_register(b, volume), 0);
 }
 
 static s32 tone_pan(const struct block_sound *b, s32 pan)
 {
     if (pan >= 0)
         return pan;
-    return pan >= -BLOCK_REGISTERS ? block_register(b, -1 - pan) * 360 / 127 : (s32)(random_next() % 360);
+    if (pan == BLOCK_RANDOM)
+        return random_next() % 360;
+    return block_argument_register(b, pan) * 360 / 127;
 }
 
 void block_play_tone(struct block_sound *b, const struct tone *tone)
@@ -396,8 +433,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->game_bend = start->bend;
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
-    if (start->registers)
-        memcpy(b->registers, start->registers, sizeof b->registers);
+    memcpy(b->registers, start->registers, sizeof b->registers);
     /* Both are brought into range at the first tone. A ramp from before that can tell. */
     b->sound.volume = min_s32(b->game_volume * b->base_volume >> 10, FULL_VOLUME);
     b->sound.pan = b->game_pan;
@@ -506,11 +542,25 @@ void snd_set_registers(u32 handle, const s8 *values)
         memcpy(registers, values, BLOCK_REGISTERS);
 }
 
+s32 snd_get_global_register(s32 number)
+{
+    const s8 *global = global_register(number);
+    return global ? *global : 0;
+}
+
+void snd_set_global_register(s32 number, s32 value)
+{
+    s8 *global = global_register(number);
+
+    if (global)
+        *global = value;
+}
+
 /* For editors of sounds */
 
 u32 snd_play_grain(s32 handle, s32 index, s32 grain)
 {
-    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0, -1, -1, NULL};
+    static const struct block_start plain = {.volume = SND_VOLUME_FULL, .base_volume = -1, .base_pan = -1};
     struct block_bank *bank = (struct block_bank *)handle;
     const struct block_record *record;
     struct block_sound *b = NULL;

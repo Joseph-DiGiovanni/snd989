@@ -29,6 +29,10 @@ def level(game, base, tone, lfo=0, version="2.9.13"):
     return min(out, 0x7FFE) ** 2 // 0x7FFE >> 1
 
 
+def copy_register(source, target, delay=0):
+    return grain(0x2C, source, target, delay=delay)
+
+
 def errors(d):
     d.sim.call("snd989", 100, d.sim.callback(100))
 
@@ -66,6 +70,11 @@ def mono(d):
 def begin(d, *sounds, index=0, **more):
     b = d.bank(bank(*sounds))
     return b, play(d, b, index, **more)
+
+
+def globals_of(d, *numbers):
+    """Global registers, by command 0x66, whose result is the low 8 bits of the reply alone."""
+    return [(d.cmd(0x66, n) & 0xFF ^ 0x80) - 0x80 for n in numbers]
 
 
 # ---- volume ----
@@ -116,6 +125,88 @@ def noise(clock, delay=0, kind=9, **more):
     return kind, delay, tone(center=clock, **{"flags": NOISE, **more})[2]
 
 
+# ---- registers ----
+
+@scenario(versions=FROM_13)
+def global_registers(d):
+    """1 to 32, set by the game and by grains with numbers below 0; signed bytes; they outlive a sound and stay at 0 or what
+    they are for other numbers."""
+    d.start()
+    d.check("at the start", globals_of(d, *range(0, 34)), [0] * 34)
+    for n, v in (1, 100), (32, -5), (2, 300), (0, 9), (33, 9), (-1, 9):
+        d.cmd(0x67, n, v)
+    d.check("set", globals_of(d, 1, 32, 2, 0, 33, -1), [100, -5, 44, 0, 0, 0])
+    b, h = begin(d, sound([set_register(-3, 60), add_register(-3, 60), copy_register(-3, 0), copy_register(0, -4), increment(-32), decrement(-1),
+                           copy_register(-1, -5), test(-32, 1, -4), set_register(-6, 1), set_register(-7, 1), random_register(-8, 5, 5),
+                           add_register(-3, 60), wait()]))
+    d.check("by grains", globals_of(d, 1, 3, 4, 5, 6, 7, 8, 32), [99, 127, 120, 99, 1, 1, 5, -4])
+    d.check("the sound's own", [d.cmd(0x5D, h, n) for n in range(4)], [120, 0, 0, 0])
+    d.cmd(0x18)
+    d.check("afterwards", globals_of(d, 1, 3), [99, 127])
+    d.check("exports", [d.sim.call("snd989", 124, 1), d.sim.call("snd989", 125, 1, 7), d.sim.call("snd989", 124, 1)][::2], [99, 7])
+
+
+@scenario(versions=FROM_13)
+def global_registers_at_their_ends(d):
+    d.start()
+    d.cmd(0x67, 9, 126)
+    d.cmd(0x67, 10, -127)
+    begin(d, sound([increment(-9), increment(-9), decrement(-10), decrement(-10), add_register(-11, -100), add_register(-11, -100), wait()]))
+    d.check("ends", globals_of(d, 9, 10, 11), [127, -128, -128])
+
+
+@scenario(versions=FROM_13)
+def tones_and_children_from_global_registers(d):
+    """Volumes and pans of -6 and below are global registers from 1 on."""
+    mono(d)
+    d.cmd(0x67, 1, 90)
+    d.cmd(0x67, 32, 50)
+    d.cmd(0x67, 2, -70)
+    b, h = begin(d, sound([tone(volume=-6), tone(volume=-37), tone(volume=-7), child(1, volume=-6), child(1, volume=-7), child(1, volume=-37), wait()]),
+                 sound([tone(), wait()]))
+    d.ticks()
+    d.check("levels", [x for _, x in levels(d)], [level(1024, 127, 90), level(1024, 127, 50), 0, level(1024, 90, 127), level(1024, 70, 127),
+                                                  level(1024, 50, 127)])
+    d.cmd(0x18)
+    d.cmd(0x0B, 0)
+    d.ticks(2)
+    d.cmd(0x67, 1, 32)
+    b, h = begin(d, sound([tone(pan=-6), tone(pan=32 * 360 // 127), wait()]))
+    d.ticks()
+    a, c = d.sim.voices()
+    d.check("pan", (a.volume_left, a.volume_right), (c.volume_left, c.volume_right))
+
+
+@scenario(versions=FROM_13)
+def copying_registers(d):
+    d.start()
+    b, h = begin(d, sound([set_register(2, -9), copy_register(2, 0), copy_register(2, 3), copy_register(1, 2), wait()]))
+    d.check("registers", [d.cmd(0x5D, h, n) for n in range(4)], [-9, 0, 0, -9])
+
+
+@scenario(versions=FROM_13)
+def children_have_their_parents_registers(d):
+    """As they are when the child starts; later changes stay apart."""
+    d.start()
+    b, h = begin(d, sound([set_register(0, 5), set_register(3, 77), child(1), set_register(0, 6), wait()]),
+                 sound([add_register(0, 10), copy_register(0, -1), copy_register(3, -2), wait()]))
+    d.check("child", globals_of(d, 1, 2), [15, 77])
+    d.check("parent", [d.cmd(0x5D, h, n) for n in range(4)], [6, 0, 0, 77])
+
+
+@scenario(versions=FROM_13)
+def pans_of_children(d):
+    """The pan argument has its own test for "random" now, so it draws a number only for -5."""
+    d.start()
+    b = d.bank(bank(*(sound([set_register(0, 9), child(2, volume, pan), random_register(0, 0, 126), wait()]) for volume, pan in ((-1, -5), (-5, -1))),
+                    sound([tone(), wait()])))
+    for i in 0, 1:
+        d.check("one drawn before", d.cmd(0x5D, play(d, b, i), 0), RANDOM[2 * i + 1] % 127)
+    b = d.bank(bank(sound([child(1, -5, -5), child(1, -6, -6), random_register(0, 0, 126), wait()]), sound([wait()])))
+    d.cmd(0x67, 1, 5)
+    d.check("two drawn before", d.cmd(0x5D, play(d, b, 0), 0), RANDOM[6] % 127)
+
+
 @scenario(versions=FROM_13)
 def arguments_are_signed_bytes(d):
     d.start()
@@ -144,6 +235,16 @@ def register_arithmetic(d):
     b, h = begin(d, sound([set_register(0, 126), increment(0), increment(0), set_register(1, -127), decrement(1), decrement(1), set_register(2, 100),
                            add_register(2, 27), add_register(2, 1), add_register(2, -128), add_register(3, -5), decrement(3), wait()]))
     d.check("registers", [d.cmd(0x5D, h, n) for n in range(4)], [127, -128, -1, -6])
+
+
+@scenario(versions=FROM_13)
+def set_bends(d):
+    """Amounts below 0 are times 256 now, and those from 0 up still go by 127."""
+    d.start()
+    for a in 0, 1, 2, 63, 64, 126, 127, -1, -64, -127, -128:
+        b, h = begin(d, sound([set_bend(a), wait()]))
+        d.check(f"{a}", (d.sim.call("snd989", 37, h) & 0xFFFF ^ 0x8000) - 0x8000, a * 32767 // 127 if a >= 0 else a * 256)
+        d.cmd(0x18)
 
 
 @scenario(versions=FROM_13)
@@ -230,6 +331,21 @@ def failing_grains(d):
 
 
 @scenario(versions=FROM_13)
+def release_parts_without_a_tone(d):
+    """The sound ends with the part, at once if none of its voices is left."""
+    d.start()
+    b = d.bank(bank(sound([wait(), release_part(), set_register(-1, 5)]), sound([tone(), wait(), release_part(), add_register(-1, 5)])))
+    for i in 0, 1:
+        h = play(d, b, i)
+        d.ticks(3)
+        d.cmd(0x15, h)
+        alive(d, f"at once {i}", h, False)
+        d.ticks(8)
+        alive(d, f"later {i}", h, False)
+        d.check("ran", globals_of(d, 1), [5 * i + 5])
+
+
+@scenario(versions=FROM_13)
 def running_out_after_a_key_off(d):
     """0x29 as the last grain: the sound ends when the release is over."""
     d.start()
@@ -248,6 +364,19 @@ def an_oscillator_below_the_scale(d):
     d.ticks(260)
     out = [when for when, _, _ in writes(d, 2, "VOLL")]
     d.check("nothing for most of a period", max(b - a for a, b in zip(out, out[1:])) > 120, True)
+
+
+@scenario(versions=FROM_13)
+def a_delay_below_zero_at_the_start(d):
+    """The first grains go on only over delays of exactly 0; in a later turn one below 0 is no delay."""
+    d.start()
+    t = d.sim.tick
+    begin(d, sound([set_register(-1, 1), set_register(-1, 2, delay=-1), wait(2), set_register(-1, 3), set_register(-1, 4, delay=-5), wait()]))
+    d.check("in the start", globals_of(d, 1), [1])
+    d.ticks()
+    d.check("first tick", globals_of(d, 1), [2])
+    d.ticks(2)
+    d.check("a later turn", globals_of(d, 1), [4])
 
 
 @scenario(versions=FROM_13)

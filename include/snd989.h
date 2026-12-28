@@ -112,7 +112,9 @@ enum snd_command {
     CMD_SET_BUFFER_RANGE,
     CMD_SET_STREAM_PART,
     CMD_FEED_REVERB,
-    CMD_DISC_STATUS
+    CMD_DISC_STATUS,
+    CMD_GET_GLOBAL_REGISTER,
+    CMD_SET_GLOBAL_REGISTER
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -362,5 +364,7 @@ s32 snd_function_gone(void);                                                    
 void snd_set_buffer_range(s32 channel, s32 first, s32 last);
 void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan);
 void snd_feed_reverb(s32 on);
+s32 snd_get_global_register(s32 number);
+void snd_set_global_register(s32 number, s32 value);                                                /* 125 */
 
 #endif

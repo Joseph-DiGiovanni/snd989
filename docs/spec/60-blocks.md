@@ -804,4 +804,38 @@ for what only this version does. This section gives the differences from PAL.
 
 | Type | What is new |
 |---|---|
+| `0x05` | volume and pan arguments, and the registers of the child; below |
 | `0x09` to `0x13` | fail with error 0x5F, all values 0, as in PAL |
+| `0x1C` | amount from 0 up: x 32767 / 127 as before. **Below 0: amount x 256** |
+| `0x1E` to `0x22`, `0x28` | the register may also be a global one: below 0 |
+| `0x2C` | new: copies the register @8 to the register @10, both s16; each may be a global one |
+
+A type above 0x2C is not caught *(read, not run)*.
+
+**Global registers.** There are 32 signed bytes for the whole driver, numbered 1 to 32 and 0 after loading. No
+start, stop or shutdown changes them. Grains name global register *n* by the register number -*n*. As a volume
+or pan of a tone or child, -1 to -4 are the sound's own registers and -5 is random as before, and **-6 to -37
+are global registers 1 to 32**; the values below -5 used to be random too. Numbers beyond are not checked
+*(read, not run)*; a replacement reads 0 and writes nothing, as in section 13. The game reads one with command
+`0x66` (number) and sets one with `0x67` (number, value, of which the low 8 bits count); exports 124 and 125
+are the same. For a number outside 1 to 32 the result is 0 and nothing is set. *Defect:* command `0x66` writes
+only the lowest byte of its result word; the other three keep what an earlier command has left there. The game
+has to take the low byte, signed. A replacement has to do the same.
+
+**A tone's volume from a register**, below 0, is now 0. In PAL it was used as it was, and the phase of the tone
+reversed. **Its pan** is brought into 0 to 359 before anything else, so also before the narrow pan.
+
+**`0x05`:**
+
+- A volume argument from a register is made positive, and any volume is at most 127, also one that is given as a
+  number.
+- The pan argument has its own test: -5 draws `rand() mod 360`, -1 to -4 and -6 to -37 are registers. The volume
+  draws before the pan. (The child still gets the parent's game pan, so only the draw matters.)
+- The child begins with its parent's four **registers** as they are at that moment, not with 0.
+
+### What the discs use
+
+| Types | Grains |
+|---|---|
+| `0x1A`; `0x1B`; `0x1C`; `0x1D` | 64; 2,671; 308; 342 |
+| `0x1E`; `0x1F`; `0x20`; `0x21`; `0x22`; `0x28` | 375; 895; 152; 234; 646; 12 |

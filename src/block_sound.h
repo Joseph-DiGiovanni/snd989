@@ -5,7 +5,7 @@
 #include "bank.h"
 #include "oscillator.h"
 
-enum { BLOCK_REGISTERS = 4, BLOCK_SOUNDS = 64 };
+enum { BLOCK_REGISTERS = 4, GLOBAL_REGISTERS = 32, BLOCK_SOUNDS = 64 };
 enum { BLOCK_NOTE = 60 };           /* that of every block sound until the game sets another */
 
 enum grain_type {
@@ -40,7 +40,8 @@ enum grain_type {
     GRAIN_REGISTER_ADD,
     GRAIN_KEY_OFF,
     GRAIN_SILENCE,
-    GRAIN_RELEASE_PART
+    GRAIN_RELEASE_PART,
+    GRAIN_REGISTER_COPY
 };
 
 struct child_grain {
@@ -99,7 +100,7 @@ struct block_start {
     s32 volume, pan;
     s16 modifier, bend;
     s32 base_volume, base_pan;      /* -1 for the record's */
-    const s8 *registers;            /* first values, or NULL */
+    s8 registers[BLOCK_REGISTERS];  /* first values */
 };
 /* NULL when nothing plays after the first grains */
 struct block_sound *block_start(struct block_bank *bank, s32 index, const struct block_start *start);
@@ -116,11 +117,12 @@ void block_refresh_pitch(struct block_sound *b);
 void block_set_bend(struct block_sound *b, s16 bend);
 void block_play_tone(struct block_sound *b, const struct tone *tone);
 void block_end_voices(struct block_sound *b, bool silence);
-/* Registers that do not exist read as 0. */
-static inline s8 block_register(const struct block_sound *b, s32 number)
-{
-    return (u32)number < BLOCK_REGISTERS ? b->registers[number] : 0;
-}
+/* The sound's own registers from 0 on, or the global ones from -1 down. Others read as 0 and keep nothing. */
+s8 block_register(const struct block_sound *b, s32 number);
+void block_set_register(struct block_sound *b, s32 number, s32 value);
+/* That of a volume or pan below 0 in the bank: the sound's own, then BLOCK_RANDOM, then the global ones. */
+enum { BLOCK_RANDOM = -5 };
+s8 block_argument_register(const struct block_sound *b, s32 argument);
 static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
 
 /* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */

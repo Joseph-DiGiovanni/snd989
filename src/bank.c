@@ -371,7 +371,8 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     if (!bank)
         return 0;
     if (is_block_bank(bank)) {
-        const struct block_start start = {volume, pan, modifier, bend, -1, -1, NULL};
+        const struct block_start start = {.volume = volume, .pan = pan, .modifier = modifier, .bend = bend,
+                                          .base_volume = -1, .base_pan = -1};
         return block_play((struct block_bank *)bank, index, &start);
     }
     r = MUSIC ? music_record(bank, index) : NULL;
@@ -538,13 +539,14 @@ u32 snd_play_with(const struct snd_play_params *p)
         .bend = flags & SND_WITH_BEND ? p->bend : 0,
         .base_volume = -1,
         .base_pan = -1,
-        .registers = flags & SND_WITH_REGISTERS ? p->registers : NULL,
     };
     struct bank *bank = NULL;
     s32 index;
     u32 handle = 0;
     enum voice_call call;
 
+    if (flags & SND_WITH_REGISTERS)
+        memcpy(start.registers, p->registers, sizeof start.registers);
     if (flags & SND_WITH_BANK_HANDLE)
         bank = bank_of_handle(p->bank.handle);
     else if (p->bank.name[0])
