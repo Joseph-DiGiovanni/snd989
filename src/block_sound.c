@@ -238,7 +238,7 @@ static s32 tone_pan(const struct block_sound *b, s32 pan)
     return wrap_angle(block_argument_register(b, pan) * 360 / 127);
 }
 
-void block_play_tone(struct block_sound *b, const struct tone *tone)
+void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample)
 {
     struct voice *v;
 
@@ -254,7 +254,7 @@ void block_play_tone(struct block_sound *b, const struct tone *tone)
         v->bend = b->bend;
         v->modifier = b->sound.modifier;
         set_level(b, v);
-        voice_start(v, &b->sound, tone);
+        voice_start(v, &b->sound, tone, sample);
         mask_add(b->voices, v);
     }
     voices_unlock();

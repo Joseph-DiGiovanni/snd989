@@ -28,7 +28,7 @@ struct tone {
     s8 bend_down, bend_up;  /* semitones */
     u16 adsr1, adsr2;
     u16 flags;
-    u32 sample;             /* address in the chip's memory */
+    u32 sample;             /* offset among the bank's samples */
     u32 number;
 };
 enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6 };
@@ -101,8 +101,9 @@ void voice_free(struct voice *v);
 
 /* Copies the tone's part, and sets the levels' to the tone's own. */
 void voice_set_tone(struct voice *v, const struct tone *tone);
-/* Writes all of the voice's registers and queues its key-on. */
-void voice_start(struct voice *v, struct sound *owner, const struct tone *tone);
+/* Writes all of the voice's registers and queues its key-on. The sample is an address in the chip's memory.
+ * */
+void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, u32 sample);
 /* Queues the key-off; the owner then does not have the voice any more. */
 void voice_stop(struct voice *v);
 /* A voice of a stream or the ring goes through its release like any other. */

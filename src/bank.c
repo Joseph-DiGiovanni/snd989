@@ -50,13 +50,11 @@ void block_bank_prepare(struct block_bank *bank)
 {
     RELOCATE(bank->sounds, bank);
     RELOCATE(bank->grains, bank);
+    RELOCATE(bank->grain_data, bank);
     for (s32 i = 0; i < bank->sound_count; i++) {
         RELOCATE(bank->sounds[i].grains, bank->grains);
         bank->sounds[i].flags &= ~BLOCK_STARTED;
     }
-    for (s32 i = 0; i < bank->grain_count; i++)
-        if (bank->grains[i].type == GRAIN_TONE)
-            bank->grains[i].tone.sample += bank->spu_address;
     if (bank->head.flags & BANK_HAS_NAMES) {
         RELOCATE(bank->names, bank);
         name_block_prepare(bank->names);

@@ -45,6 +45,7 @@ enum grain_type {
     GRAIN_REGISTER_COPY
 };
 
+/* What lies in the grain data of the bank */
 struct child_grain {        /* also what a sound goes on as */
     s32 volume, pan;
     u32 unused;
@@ -55,26 +56,26 @@ struct extension_grain {
     s32 extension, function;
     u8 arguments[24];
 };
-struct choice_grain {
-    s16 choices, size;
-    s16 state;              /* the last run, or the next one: written by the driver */
-};
+_Static_assert(sizeof(struct child_grain) == 32 && sizeof(struct extension_grain) == 32 &&
+                   sizeof(struct oscillator_grain) == 16, "as in the file");
 
 struct grain {
-    s32 type;
-    s16 delay;
-    u16 unused;
     union {
-        struct tone tone;
-        struct oscillator_grain oscillator;
-        struct child_grain child;
-        struct extension_grain extension;
-        struct choice_grain choice;
-        s16 numbers[3];
-        u8 room[32];
+        struct {
+            s8 numbers[3];
+            u8 type;
+        };
+        u32 word;           /* for some types the low 24 bits are one number, or a place in the grain data */
     };
+    s16 delay;
+    s16 unused;
 };
-_Static_assert(sizeof(struct grain) == 40, "as in the file");
+_Static_assert(sizeof(struct grain) == 8, "as in the file");
+static inline u32 grain_number(const struct grain *g) { return g->word & 0xFFFFFF; }
+static inline const void *grain_data(const struct block_bank *bank, const struct grain *g)
+{
+    return bank->grain_data + grain_number(g);
+}
 
 struct block_sound {
     struct sound sound; /* volume and pan are the last results, the bases with the game's and the LFOs' */
@@ -119,7 +120,8 @@ void block_refresh_level(struct block_sound *b);
 /* Computes bend and modifier, and writes the pitch of the voices. */
 void block_refresh_pitch(struct block_sound *b);
 void block_set_bend(struct block_sound *b, s16 bend);
-void block_play_tone(struct block_sound *b, const struct tone *tone);
+/* The sample is an address in the chip's memory. */
+void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample);
 void block_end_voices(struct block_sound *b, bool silence);
 /* The sound's own registers from 0 on, or the global ones from -1 down. Others read as 0 and keep nothing. */
 s8 block_register(const struct block_sound *b, s32 number);
@@ -132,7 +134,7 @@ bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_r
 static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
 
 /* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */
-s32 grain_run(struct block_sound *b, const struct grain *g);
+s32 grain_run(struct block_sound *b, struct grain *g);
 /* A grain that starts or stops another sound runs that one's grains, and so on. True where that has to end
  * because of the stack. */
 bool grains_are_nested_deep(void);

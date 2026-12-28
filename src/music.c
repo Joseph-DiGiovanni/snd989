@@ -200,7 +200,7 @@ static void note_on(struct sequence *q, u32 channel, s8 key, s8 velocity)
         v->bend = q->bends[channel];
         v->modifier = q->sound.modifier;
         set_level(q, v);
-        voice_start(v, &q->sound, tone);
+        voice_start(v, &q->sound, tone, tone->sample);
     }
     voices_unlock();
 }

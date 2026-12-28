@@ -430,14 +430,14 @@ void voice_queue_key_off(struct voice *v)
     mask_add(pending_off, v);
 }
 
-void voice_start(struct voice *v, struct sound *owner, const struct tone *tone)
+void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, u32 sample)
 {
     u16 entry = voice_entry(v);
 
     voice_write_volume(v);
     voice_join_dry_mix(v);
     voice_write_pitch(v);
-    sceSdSetAddr(SD_SSA | entry, tone->sample);
+    sceSdSetAddr(SD_SSA | entry, sample);
     sceSdSetParam(SD_ADSR1 | entry, tone->adsr1);
     sceSdSetParam(SD_ADSR2 | entry, tone->adsr2);
     voice_queue_key_on(v, tone->flags & TONE_REVERB);

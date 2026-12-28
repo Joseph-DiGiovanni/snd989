@@ -19,12 +19,14 @@ enum bank_flags {
 
 /* What both kinds of banks begin with */
 struct bank {
-    u32 tag, version;
+    u32 tag, version;                   /* of block banks FIRST_BLOCK_VERSION or later */
     u32 flags;
     u32 id;
     s8 number;
     u8 unused[3];
 };
+
+enum { FIRST_BLOCK_VERSION = 2 };       /* before it grains had 40 bytes */
 
 struct block_record {
     s8 volume;
@@ -63,10 +65,11 @@ struct block_bank {
     u32 sample_size;
     u32 spu_size;
     struct block_bank *next;
+    u8 *grain_data;                     /* what grains have beyond their 8 bytes */
     struct name_block *names;           /* these two only with their flags */
     const u8 (*user_data)[16];
 };
-_Static_assert(sizeof(struct block_bank) == 0x3C, "as in the file");
+_Static_assert(sizeof(struct block_bank) == 0x40, "as in the file");
 
 struct program {
     s8 tone_count;

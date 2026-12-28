@@ -87,15 +87,21 @@ static s32 branch(struct block_sound *b, const struct child_grain *g)
     return index < bank->sound_count && block_branch(b, bank, &bank->sounds[index]) ? 0 : GRAIN_FAILED;
 }
 
-/* Plays one of `choices` runs of `size` grains that follow, and passes over the others. */
-static void choose(struct block_sound *b, const struct choice_grain *g, s32 choice)
+/* What the numbers of a choice are: how many runs of how many grains follow, and the last one played or the
+ * next one, which is kept in the bank. */
+enum { CHOICES, CHOICE_SIZE, CHOICE_STATE };
+
+/* Plays one of the runs and passes over the others. */
+static void choose(struct block_sound *b, const struct grain *g, s32 choice)
 {
-    b->choice_grains = g->size + 1;     /* this grain is counted too */
-    b->choice_skip = (g->choices - choice - 1) * g->size;
-    b->position += choice * g->size;
+    s32 size = g->numbers[CHOICE_SIZE];
+
+    b->choice_grains = size + 1;        /* this grain is counted too */
+    b->choice_skip = (g->numbers[CHOICES] - choice - 1) * size;
+    b->position += choice * size;
 }
 
-static s32 choose_random(struct block_sound *b, struct choice_grain *g)
+static s32 choose_random(struct block_sound *b, struct grain *g)
 {
     s32 choice;
 
@@ -104,23 +110,23 @@ static s32 choose_random(struct block_sound *b, struct choice_grain *g)
                           block_record(b) - b->bank->sounds, b->position + 1, 0);
         return GRAIN_FAILED;
     }
-    choice = random_below(g->choices);
-    if (choice == g->state && ++choice == g->choices)
+    choice = random_below(g->numbers[CHOICES]);
+    if (choice == g->numbers[CHOICE_STATE] && ++choice == g->numbers[CHOICES])
         choice = 0;
-    g->state = choice;
+    g->numbers[CHOICE_STATE] = choice;
     choose(b, g, choice);
     return 0;
 }
 
-static s32 choose_in_turn(struct block_sound *b, struct choice_grain *g)
+static s32 choose_in_turn(struct block_sound *b, struct grain *g)
 {
-    s32 choice = g->state;
+    s32 choice = g->numbers[CHOICE_STATE];
 
     if (b->choice_grains) {
         report_error(ERR_NESTED_TURN_CHOICE);
         return GRAIN_FAILED;
     }
-    g->state = choice + 1 == g->choices ? 0 : choice + 1;
+    g->numbers[CHOICE_STATE] = choice + 1 == g->numbers[CHOICES] ? 0 : choice + 1;
     choose(b, g, choice);
     return 0;
 }
@@ -187,9 +193,11 @@ static s32 call_extension(struct block_sound *b, const struct extension_grain *g
     return found && result < 0 ? GRAIN_FAILED : result;
 }
 
-s32 grain_run(struct block_sound *b, const struct grain *g)
+s32 grain_run(struct block_sound *b, struct grain *g)
 {
-    const s16 *numbers = g->numbers;
+    const s8 *numbers = g->numbers;
+    const void *data = grain_data(b->bank, g);
+    const struct tone *tone = data;
     s32 place;
 
     switch (g->type) {
@@ -201,21 +209,21 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_MARKER:
         return 0;
     case GRAIN_TONE:
-        block_play_tone(b, &g->tone);
+        block_play_tone(b, tone, b->bank->spu_address + tone->sample);
         return 0;
     case GRAIN_OSCILLATOR:
-        oscillator_set_up(b, &g->oscillator);
+        oscillator_set_up(b, data);
         return 0;
     case GRAIN_START_CHILD:
-        start_child(b, &g->child);
+        start_child(b, data);
         return 0;
     case GRAIN_STOP_CHILD:
-        stop_children(b, &g->child);
+        stop_children(b, data);
         return 0;
     case GRAIN_EXTENSION:
-        return call_extension(b, &g->extension);
+        return call_extension(b, data);
     case GRAIN_BRANCH:
-        return branch(b, &g->child);
+        return branch(b, data);
     case GRAIN_LOOP_END:
         place = find_grain(b, GRAIN_LOOP_START, -1);
         if (place < 0)
@@ -231,11 +239,11 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_END:
         return GRAIN_FAILED;
     case GRAIN_CHOOSE_RANDOM:
-        return choose_random(b, (struct choice_grain *)&g->choice);
+        return choose_random(b, g);
     case GRAIN_CHOOSE_IN_TURN:
-        return choose_in_turn(b, (struct choice_grain *)&g->choice);
+        return choose_in_turn(b, g);
     case GRAIN_WAIT_RANDOM:
-        return random_between(0, numbers[0]);
+        return random_below(grain_number(g) + 1);
     case GRAIN_BEND_RANDOM:
         block_set_bend(b, random_bend(numbers[0]));
         return 0;

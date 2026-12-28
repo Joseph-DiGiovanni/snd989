@@ -317,6 +317,10 @@ static struct bank *load_body(const struct source *from, const struct container 
         report_error(ERR_BANK_BODY_NOT_READ);
         return NULL;
     }
+    if (bank->tag == TAG_BLOCK_BANK && bank->version < FIRST_BLOCK_VERSION) {
+        report_error(ERR_OLD_BLOCK_BANK);
+        return NULL;
+    }
     if (has_music) {
         bank->flags |= BANK_HAS_MUSIC;
         *music_of_bank(bank) = NULL;
