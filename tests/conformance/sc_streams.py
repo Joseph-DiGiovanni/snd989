@@ -1538,7 +1538,7 @@ def stream_beside_ring_and_reverb(d):
     finish(d, handle)
 
 
-@stream_scenario()
+@stream_scenario(music=True)
 def stream_beside_a_bank_load(d):
     """The transfer of a large bank holds the only channel when a half is due to be sent."""
     setup(d, 2)
@@ -1779,7 +1779,7 @@ def calls_wait_for_the_lock_while_a_stream_plays(d):
 RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 12631)}
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def retail_streams(d):
     """As the game plays them: one buffer of 8 KiB, cued and let go."""
     setup(d)
@@ -1791,7 +1791,7 @@ def retail_streams(d):
         finish(d, handle)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def retail_stream_and_data(d):
     setup(d)
     handle = play(d, RETAIL[d.version][1], volume=700, pan=45)

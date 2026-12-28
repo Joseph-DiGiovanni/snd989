@@ -1,9 +1,9 @@
 # The module: loading, threads, ticks, memory, remote calls
 
-This page is confirmed by running the original, except statements marked *(read, not run)* and what the
-tables of commands, exports and errors say of functions described on other pages: for that, those pages
-count. The checks are in
-`tests/conformance/sc_module.py` and `sc_library.py`.
+This page is confirmed by running the originals, each section with the build it speaks of, except statements
+marked *(read, not run)* and what the tables of commands, exports and errors say of functions described on other
+pages: for that, those pages count. The checks are in `tests/conformance/sc_module.py`, `sc_library.py` and, for
+2.9.5, `sc_v295.py`.
 
 Words used here: the *main processor* (EE) runs the game and the *IOP* runs this module. A *command* is one
 of the numbered remote calls. A *voice* is one of the sound chip's 48, numbered 0 to 47 (core = voice / 24).
@@ -137,11 +137,11 @@ comes due there runs there, with all that it does, and the function goes on afte
 | Command (exports) | Versions | The parts, each held by itself |
 |---|---|---|
 | `21` | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
-| `11`, `12`, `54`, `55` (24, 105) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
+| `11`, `12`, `54`, `55`, `5C` (24, 105, 114) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
 | the same | all | each tone, those of children as well |
 | `4D`, several commands in one call | all | each command, as it does alone; a tick can run between any two |
 | `06` (11) for a block bank | all | the stop of all its sounds; then the bank is taken out |
-| `06` (11) for a bank of music that plays | 2.9.3 | the stop of each piece. The older versions stop all in one |
+| `06` (11) for a bank of music that plays | 2.9.3 | the stop of each piece. The other versions with music stop all in one |
 | `32` (59), a stream's time left | all | the length of the file; its position. From 2.9.3 on the check of the stream comes before, by itself |
 | `34` (57), stopping all streams | all | each stream is muted and marked; then the wait for their end, without a hold |
 | 51, pausing all streams | all | each stream |
@@ -165,11 +165,11 @@ stands behind the command that does the same.
 |---|---|
 | `00` (4) | does not run before the driver has started |
 | `01` (5) | held to the end |
-| `02` to `05`, `57`, `59` (9, 10, 12, 13, 111, 113), loads; `07`, `08`, `52` (14, 15, 103); 98 | not held |
+| `02` to `05`, `57`, `59` (9, 10, 12, 13, 111, 113), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
 | `0A` to `0F`, `10`, `4E`, `50`, `51`, `53` (17 to 23, 96, 101, 102); 84, 92 | not held |
-| `11`, `12`, `54`, `55` (24, 105) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
+| `11`, `12`, `54`, `55`, `5C` (24, 105, 114) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
 | `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound with its family, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
 | `16`, `17` (67, 68); 30 | held, once for all sounds |
 | `18` (31) | held, once for all sounds; with streams see the table above |
@@ -190,7 +190,7 @@ stands behind the command that does the same.
 | `4C` (93, 94, 95) | not held; what the extension does is its own matter |
 | `4D` | see the table above |
 | `56` (106) | not held |
-| 87, 109 | held; 109 once for all sounds that play the record |
+| `5D`, `5E`, `5F` (115, 116, 117); 87, 109 | held; 109 once for all sounds that play the record |
 | 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110; `2B` | not held |
 
 **Other threads.** The hold keeps off the tick alone: another thread on the IOP is not kept out by it, and can have
@@ -1044,3 +1044,19 @@ and neither are unknown events in music ([50-midi.md](50-midi.md)).
 
 **Costs.** In instructions of the simulator: 267 in a tick without sounds (US 272), 402 with music that waits
 (407), 526 to start music (526), 606 for its `1B` (628).
+
+## 2.9.5
+
+Version 2.9.5, pre-release 3, built two weeks after US and without music. The banner says "NO MIDI VERSION" and
+names the libraries' revision 2.5.4. Library and module have the same version numbers as US, 1.8 and 2.9, and the
+module asks for the same libraries. Threads, stacks (2048 bytes), priorities, arguments, timer, tick, memory, volume
+channels (0 to 6, master 8), start-up and shutdown are those of US; the module has 133,632 bytes in memory, 20,000
+fewer than US. What the scenarios need that check this version alone is in `sc_v295.py`; most other scenarios hold
+for it too.
+
+**Startup** (`0x00`) takes no flags. A second word is ignored, and messages cannot be turned off.
+
+**Commands.** There are 96, up to `0x5F`; there is nothing behind it, and nothing checks the number. A replacement
+must not go on with a number from 0x60 on; it may ignore it. These differ from US:
+
+`2B` still does nothing and gives no result.

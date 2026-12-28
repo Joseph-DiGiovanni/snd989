@@ -1,8 +1,8 @@
 # Banks
 
-This page was confirmed by running the original in the simulator, except where a statement is marked *(read,
-not run)*. The file format was also checked by parsing all 52 banks of the disc; "on the disc" below means
-that check.
+This page was confirmed by running the originals in the simulator, each section with the build it speaks of,
+except where a statement is marked *(read, not run)*. The file format was also checked by parsing all 52 banks
+of the disc of US; "on the disc" below means that check. For the banks of the other game see 2.9.5.
 
 A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
 kinds, told apart by a tag:

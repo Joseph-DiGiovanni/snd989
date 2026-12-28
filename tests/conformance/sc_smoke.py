@@ -48,7 +48,7 @@ def block_sound(d):
         d.check("playing", d.playing(), [])
 
 
-@scenario()
+@scenario(music=True)
 def music(d):
     """A group of two parts: the first starts the second, which plays three notes and repeats."""
     d.start()

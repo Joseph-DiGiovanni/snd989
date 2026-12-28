@@ -404,7 +404,7 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def a_parent_can_wait_for_ever(d):
     """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain."""
     d.start()
@@ -426,7 +426,7 @@ def a_parent_can_wait_for_ever(d):
         alive(d, "stopped", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def a_waiting_parent_and_a_stopped_child(d):
     """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
     it; one that has grains left does not."""
@@ -653,7 +653,7 @@ def release_part_with_jumps(d):
         alive(d, "over", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def release_part_and_children(d):
     """A stop goes to the children after the release part has run, also to one it started; each runs its own."""
     d.start()
@@ -784,7 +784,7 @@ def first_sounds_with_release_parts(d):
         )
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def a_release_part_starts_a_child(d):
     """In a sound without any before it: the child is stopped in the same go."""
     d.start()
@@ -903,7 +903,7 @@ def one_grain(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.9.3",))
+@scenario(versions=("2.9.3", "2.9.5"))
 def a_changed_record(d):
     """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
     d.start()
@@ -1086,7 +1086,7 @@ for _seed in range(12):
 BLOCK_BANKS = {"2.6.8": ((123171, 40), (123974, 49), (124213, 56)), "2.8.2": ((6679, 42), (38210, 142), (109736, 105), (44790, 96)), "2.9.3": ((771966, 80), (776611, 169), (782334, 136), (785151, 121), (802213, 102), (805926, 98), (871394, 65))}
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def the_games_own_sounds(d):
     """Every sound of the first block banks of the disc, one started each 5 ticks, 8 at a time."""
     d.start()
@@ -1108,7 +1108,7 @@ def the_games_own_sounds(d):
         d.ticks(2)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def the_games_children_and_oscillators(d):
     """A long run of the sounds of the disc that start others, with volume, pan and bend moving."""
     d.start()

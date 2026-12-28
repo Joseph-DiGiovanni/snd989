@@ -100,7 +100,7 @@ def busy(d, name, *handles, expected=None):
 
 # ---- handles ----
 
-@scenario()
+@scenario(music=True)
 def handle_layout(d):
     d.start()
     block = d.bank(block_bank([[play()]]))
@@ -123,7 +123,7 @@ def slot_and_serial_are_used_again(d):
     d.check("second slot", start(d, bank) & 0xFFFFFFFF, 0x85010003)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def tone_sound_handles(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [tone()]))
@@ -163,7 +163,7 @@ def stale_handles_change_nothing(d):
     d.check("results", [d.cmd(0x1D, old), d.cmd(0x21, old, 31, 0, 0, 0, 0)], [0, 0])
 
 
-@scenario()
+@scenario(music=True)
 def impossible_handles(d):
     d.start()
     catch_errors(d)
@@ -174,7 +174,7 @@ def impossible_handles(d):
                                                             (101, 0x85400001), (100, 0)])
 
 
-@scenario()
+@scenario(music=True)
 def handles_are_looked_up_only_for_types_with_a_use(d):
     d.start()
     catch_errors(d)
@@ -191,7 +191,7 @@ def handles_are_looked_up_only_for_types_with_a_use(d):
 
 # ---- starting ----
 
-@scenario()
+@scenario(music=True)
 def starts_that_fail(d):
     d.start()
     catch_errors(d)
@@ -288,7 +288,7 @@ def block_sounds_limit_counts_children(d):
     d.check("started", [int(start(d, bank) != 0) for _ in range(17)], [1] * 16 + [0])
 
 
-@scenario()
+@scenario(music=True)
 def sequence_33_gives_minus_one(d):
     d.start()
     bank = d.bank(sequences_bank(127))
@@ -299,7 +299,7 @@ def sequence_33_gives_minus_one(d):
     d.check("the free slot", start(d, bank) & 0xFFFFFFFF, 0x81030003)
 
 
-@scenario()
+@scenario(music=True)
 def four_groups(d):
     d.start()
     banks = [d.bank(group_bank(LONG, id=f"GR{i}")) for i in range(5)]
@@ -356,7 +356,7 @@ def refused_by_voices(d):
     busy(d, "still active without a voice", *held, waiting, expected=[1, 1, 1])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def tone_sounds(d):
     d.start()
     catch_errors(d)
@@ -380,7 +380,7 @@ def tone_sounds(d):
     d.check("errors", [r.a0 for r in d.sim.trace("callback")], [78])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def tone_sound_of_33_tones(d):
     d.start()
     bank = d.bank(tone_bank([(1, 0, 60, 0)], [tone() for _ in range(33)]))
@@ -389,7 +389,7 @@ def tone_sound_of_33_tones(d):
     d.check("voices", len(d.playing()), 32)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def single_tone_sound(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [tone()]))
@@ -442,7 +442,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.3",))
+@scenario(versions=("2.9.3", "2.9.5"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -456,7 +456,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3",))
+@scenario(versions=("2.9.3", "2.9.5"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -668,7 +668,7 @@ def fade_and_stop_that_does_not_stop(d):
     busy(d, "at once", silent, expected=[0])
 
 
-@scenario()
+@scenario(music=True)
 def sequence_volume_ramps(d):
     """Without the loss of block sounds, but with steps rounded down."""
     d.start()
@@ -683,7 +683,7 @@ def sequence_volume_ramps(d):
             d.cmd(0x18)
 
 
-@scenario()
+@scenario(music=True)
 def group_volume_ramps_go_to_silence(d):
     d.start()
     bank = d.bank(group_bank(LONG))
@@ -800,7 +800,7 @@ def ramps_that_replace_ramps(d):
     follow(d, "volume, mode 3", 40)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def mode_3_after_a_fade_to_minus_4(d):
     """The old target counts as -4, the new one as 0: 100 * 80 / 4 = 2000 ticks, so a step every 20 ticks."""
     d.start()
@@ -932,7 +932,7 @@ def family_pause_and_stop(d):
     d.check("stopped", d.playing(), [])
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def family_left_behind_by_a_fade(d):
     d.start()
     bank, h = family(d)
@@ -1064,7 +1064,7 @@ def stop_releases(d):
     d.check("voices", out)
 
 
-@scenario()
+@scenario(music=True)
 def stop_music(d):
     d.start()
     bank = d.bank(group_bank(LONG))
@@ -1080,7 +1080,7 @@ def stop_music(d):
     d.check("voices again", registers(d))
 
 
-@scenario(versions=SINCE_282)
+@scenario(versions=SINCE_282, music=True)
 def stop_everything(d):
     d.start()
     block = d.bank(block_bank([[play(release=0x1FDF)]], [[mb.child(0), play(release=0x1FDF)]]))
@@ -1194,7 +1194,7 @@ def stream(d, sector, volume=FULL, cued=0):
     return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, *[], cued)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_effects(d):
     """Every sound of a bank of the game, one after another, some changed, faded or stopped."""
     d.start()
@@ -1215,7 +1215,7 @@ def disc_effects(d):
             d.check("nothing left", d.cmd(0x19, h), 0)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_music(d):
     d.start()
     bank = d.load(3, SECTORS[d.version][1], 0)
@@ -1239,7 +1239,7 @@ def disc_music(d):
     d.ticks(100)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_stream(d):
     """What is particular to streams in the commands for all sounds."""
     d.start()
@@ -1272,7 +1272,7 @@ def disc_stream(d):
     d.check("ends after", life)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_cued_stream_is_started_by_continue(d):
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)

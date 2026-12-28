@@ -68,7 +68,7 @@ class Version(str):
 
 
 MUSIC = ("2.6.8", "2.8.2", "2.9.3")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3")))
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")

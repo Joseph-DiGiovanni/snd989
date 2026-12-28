@@ -1,8 +1,8 @@
 # Streams from the disc
 
-This page has been checked by running the original in the simulator, except for what is marked *(read, not
-run)*. The checks are kept as scenarios in `tests/conformance/sc_streams.py` and, for version 2.8.2 alone,
-`sc_streams28.py`.
+This page has been checked by running the originals in the simulator, each section with the build it speaks
+of, except for what is marked *(read, not run)*. The checks are kept as scenarios in
+`tests/conformance/sc_streams.py` and, for version 2.8.2 alone, `sc_streams28.py`.
 
 A *stream* is a sound of type 4 ([30-sounds.md](30-sounds.md)). It plays an ADPCM file that is too large for
 the sound chip's memory by reading it from the disc in pieces. While streaming is set up, the driver owns the
@@ -298,8 +298,8 @@ A looping stream never ends by itself, so files queued behind it never play.
 ## Sizes that are not a multiple of 16
 
 The size in a header may be any number, also one that is not a multiple of 16. **Such a file has no end mark,
-and as a rule it plays on until it is stopped.** All of this is the same for every kind of file. A replacement
-has to do the same but for what is said below.
+and as a rule it plays on until it is stopped.** All of this is the same in all versions, unless a version is
+named, and for every kind of file. A replacement has to do the same but for what is said below.
 
 T, the number of pieces, the reads, the length and the times are as above, with one exception. *0x31 and 0x32:*
 of a file that loops they are not checked from the first seam on, and of a VPK, or a VAG without a loop, not
@@ -711,7 +711,8 @@ A game cannot rely on these, and a new driver should not have them.
 - **VPK voices.** The voices for channels from the second on are not checked: if none is free, memory outside
   the voice table is written. And if a VPK plays in its turn behind a VPK (flag 8), the first one's voices from
   the second channel on are never given back: 0x42 goes on showing them, after 0x34 and 0x35 too. The stream
-  buffers of these channels are lost with them, until streaming is set up anew. A new driver must free both.
+  buffers of these channels are lost with them, until streaming is set up anew. This was seen in 2.9.5. A new
+  driver must free both.
 - **Fast reuse.** If a stream is stopped while its *queued* file is being read, the buffer is given back at
   once. A stream started into it before the read is done takes the old data for its own header: it ends with
   cause 0x45, or plays with the other file's rate and length. The same happens to a file queued behind another
@@ -968,3 +969,7 @@ Of "Defects of the original" those of loops cannot occur. The others are the sam
 "Short stereo files" is one of them: with a pair of T <= H the original keys both voices on when the left
 piece is in the chip, before the right one is even read, and the right voice plays what half 0 of its buffer
 held. A replacement keys both on when both pieces are there.
+
+## 2.9.5
+
+The parts of this page that are not named here are as in US.

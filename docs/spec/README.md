@@ -3,24 +3,20 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-Three builds are described:
+Four builds are described:
 
 | Name here | Version | Game | Built |
 |---|---|---|---|
 | **2.6.8** | 2.6.8 | *Jak and Daxter: The Precursor Legacy* | not known |
 | **2.8.2** | 2.8.2 | a prototype of *Sly Cooper*, May 19, 2002 | not known |
 | **US** | 2.9.3, prerelease 8 | *Sly Cooper and the Thievius Raccoonus* | August 21, 2002 |
+| **2.9.5** | 2.9.5, pre-release 3 | *Ratchet & Clank* | September 6, 2002 |
 
-The text is about US. Each page has a section "2.8.2", which gives the differences from US, and a section
-"2.6.8", which gives those from 2.8.2, the section behind it. What a section does not name is as in the
-version it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2 and 2.9.3.
+The text is about US. Each page has a section for every other version. "2.8.2" and "2.9.5" give the
+differences from US. "2.6.8" gives those from 2.8.2, the section behind it. What a section does not name is as
+in the version it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2, 2.9.3 and 2.9.5.
 
-Music was an option of the build. All three have it.
-
-In the sections "2.6.8" and "2.8.2" everything was run with the original, by a scenario or by hand, unless it
-is marked *(read, not run)*. Where a fault would hang the console, touch memory that is not the driver's, or
-lose memory or another resource for good, the page says what a replacement does instead, and no scenario shows
-the fault. Every other behaviour is to be kept, odd results included.
+Music was an option of the build. 2.6.8, 2.8.2 and US have it, 2.9.5 has not.
 
 | Page | Contents |
 |---|---|
@@ -28,10 +24,15 @@ the fault. Every other behaviour is to be kept, odd results included.
 | [20-voices.md](20-voices.md) | hardware voices: choice and theft, volume, pan, pitch, envelopes, reverb |
 | [30-sounds.md](30-sounds.md) | sounds and their handles: play, stop, pause, volume channels, markers |
 | [40-banks.md](40-banks.md) | the bank file and loading it |
-| [50-midi.md](50-midi.md) | music: sequences and instruments |
+| [50-midi.md](50-midi.md) | music: sequences and instruments; only for builds with music |
 | [60-blocks.md](60-blocks.md) | sound effects: the grains of a block sound |
 | [70-streams.md](70-streams.md) | streams from the disc |
 | [80-ring.md](80-ring.md) | the ring of sound data the main processor feeds, for movies |
+
+In the sections "2.6.8", "2.8.2" and "2.9.5" everything was run with the original, by a scenario or by hand, unless it
+is marked *(read, not run)*. Where a fault would hang the console, touch memory that is not the driver's, or
+lose memory or another resource for good, the page says what a replacement does instead, and no scenario shows
+the fault. Every other behaviour is to be kept, odd results included.
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
 integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0

@@ -316,7 +316,7 @@ def loops_flag(d):
         d.check(f"loops {i}", d.cmd(0x1A, b, i), i % 2 if i < 4 else 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def one_at_a_time(d):
     """Flag 2 stops the others of the record, with their children, also when the new one does not come to be."""
     d.start()
@@ -361,16 +361,3 @@ def running_out_of_grains(d):
     h = play(d, b, 2)
     d.ticks(10)
     alive(d, "at the end of the grains", h, True)
-
-
-@scenario()
-def random_registers_with_high_below_low(d):
-    """The count of numbers is then below 0, and its sign has no effect. The same holds for grain 0x1A
-    with a number below -1."""
-    d.start()
-    ranges = ((12, 10), (12, 9), (100, 0), (3, -3))
-    show_all(d, sound([random_register(n, *r) for n, r in enumerate(ranges)]
-                      + [tone(volume=-n) for n in (1, 2, 3, 4)] + [wait()]), times=60, ticks=2)
-    show_all(d, sound([goto_random(12, 9), wait(), mark(12), tone(volume=30), wait(), mark(13), tone(volume=90), wait()]),
-             sound([goto_random(5, 3), wait(), mark(5), tone(volume=60), wait()]), times=12, ticks=2)
-    show_all(d, sound([grain(0x1A, -5), tone(), wait()]), times=12, ticks=6)

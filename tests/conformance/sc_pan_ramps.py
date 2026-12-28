@@ -73,7 +73,7 @@ def of_a_block_sound(d):
     replace(d, begin, False)
 
 
-@scenario()
+@scenario(music=True)
 def of_a_sequence(d):
     d.start()
     b = d.bank(sc_sounds.sequences_bank(127))
@@ -96,7 +96,7 @@ def of_a_stream(d):
     replace(d, begin, True)
 
 
-@scenario()
+@scenario(music=True)
 def of_a_whole_turn(d):
     """From 360 to 0 there is no way to go once the distance has been made to match: a running ramp ends. Only mode 4, whose ticks become 0,
     sets the pan."""

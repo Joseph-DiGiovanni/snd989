@@ -195,8 +195,8 @@ after all the runs, *i* + 1 + `choices` x `size`.
 **Random numbers with *high* below *low*.** The count `high - low + 1` in `0x1F` and `0x25` is then below 0. Its
 sign has no effect: the remainder is that of a division by the count without it, never below 0, and is added to
 *low*. So 12 to 10 always gives 12, 12 to 9 gives 12 or 13, 3 to -3 gives 3 to 7, and 100 to 0 gives 100 to 198,
-of which the register keeps the low 8 bits as s8. `0x1A` with *most* below -1 is the same: -5 gives 0 to 3
-ticks. For a count of 0 see section 13.
+of which the register keeps the low 8 bits as s8. A bank of *Ratchet & Clank* has such a grain. `0x1A` with
+*most* below -1 is the same: -5 gives 0 to 3 ticks. This holds in all versions. For a count of 0 see section 13.
 
 **Bend.** These set the *game bend*, as command `0x1F` does, so they replace what the game set and the game
 replaces what they set. When the sound is first in its chain, all later sounds of the chain get the same
@@ -499,17 +499,17 @@ evaluation takes *x* (whole points) for the value and then moves the position on
 ticks, so the period is 2^27 / step ticks, and step = 559240.5 x Hz.
 
 **Great steps.** The step is not checked, and a step above 2^26 takes more than a period in one evaluation.
-The position is a signed 32-bit number: twice the step is added and the low 32 bits are kept, so a step from
-2^30 to below 2^31 counts as one below 0, and one from 2^31 on like the step less 2^31. If the sum is
-`0x8000000` or more, one period is taken off, once. So the position can stay above the period or below 0,
-and the point *x*, its upper 16 bits with their sign, can be anything from -32768 to 32767. The square wave,
-triangle and saw go on outside 0 to 2047 by the formulas below, each branch as it stands: below its first
-bound the first, from its last bound on the last. For the random shape every *x* below 1024 is in the first
-half, every other in the second. For the **sine** a replacement takes *x* modulo 2048, from 0 to 2047. The
-original keeps its sine in a table and reads other memory there, which has no meaning as a wave and is not
-fixed either: with the module at another address the pitch comes out differently at some of these points. So
-nobody can depend on it, and a replacement can not follow it. At a point from 0 to 2047 the values are the
-same again, as the position is not touched by this.
+This holds in all versions. The position is a signed 32-bit number: twice the step is added and the low 32
+bits are kept, so a step from 2^30 to below 2^31 counts as one below 0, and one from 2^31 on like the step
+less 2^31. If the sum is `0x8000000` or more, one period is taken off, once. So the position can stay above
+the period or below 0, and the point *x*, its upper 16 bits with their sign, can be anything from -32768 to
+32767. The square wave, triangle and saw go on outside 0 to 2047 by the formulas below, each branch as it
+stands: below its first bound the first, from its last bound on the last. For the random shape every *x* below
+1024 is in the first half, every other in the second. For the **sine** a replacement takes *x* modulo 2048,
+from 0 to 2047. The original keeps its sine in a table and reads other memory there, which has no meaning as a
+wave and is not fixed either: with the module at another address the pitch comes out differently at some of
+these points, in every version. So nobody can depend on it, and a replacement can not follow it. At a point
+from 0 to 2047 the values are the same again, as the position is not touched by this.
 
 At setup the position is the starting point, or `rand() & 2047` with flag 2, with fraction 0. The first
 evaluation is done **at setup** (if the oscillator got one of the 10 places); it stores the first value, but
@@ -730,3 +730,10 @@ For a child, too, *r* is its record's volume.
 
 **Exported functions (section 10).** *Play one grain* (87) starts with V = 127, so a tone is heard at full volume
 and not at the record's, until a command sets the volume. *Record changed* (109) does not exist.
+
+## 2.9.5
+
+The version of *Ratchet & Clank*. The differences from US; the scenarios are in `sc_v295.py`, and all those of this
+page's files that name the version. The format is that of US. The 21 banks of the game have 5397 sounds with 10595
+grains of the types 0x01, 0x04, 0x14 to 0x16, 0x18 to 0x26, 0x28 to 0x2B, so unlike in *Sly Cooper* release parts
+are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volume channels 0 and 4.

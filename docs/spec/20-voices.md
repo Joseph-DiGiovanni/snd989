@@ -1,6 +1,6 @@
 # Voices: choice, volume, pan, pitch, reverb
 
-This page is confirmed by running the original in the simulator, except where a statement is
+This page is confirmed by running the originals in the simulator, except where a statement is
 marked *(read, not run)*. What libsd and the chip do with the writes is not part of that.
 
 Other pages say when a voice is wanted and what for. This one says which voice is taken, what is written to

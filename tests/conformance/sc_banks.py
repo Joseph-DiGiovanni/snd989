@@ -238,10 +238,10 @@ def reused_hole(d):
 
 @scenario()
 def no_samples(d):
-    """An empty part 2: refused."""
+    """An empty part 2: refused in US, a bank like others from 2.9.5 on."""
     d.start()
     bank = d.bank(mb.block_bank([mb.sound([mb.grain(0)])], []))
-    d.check("loaded", bank != 0, False)
+    d.check("loaded", bank != 0, d.version >= "2.9.5")
     state(d, "after")
     if bank:
         d.check("unload", d.cmd(6, bank))
@@ -273,7 +273,7 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
-@scenario(versions=("2.9.3",), skip=("callback",))
+@scenario(versions=("2.9.3", "2.9.5"), skip=("callback",))
 def bank_hook(d):
     """Export 107: the game's function hears of every bank that comes and goes; export 110 repeats the block banks."""
     d.start()
@@ -301,7 +301,7 @@ def allocator_that_refuses(d):
     d.check("bank", d.bank(effects()), 0)
     d.check("bank: last error", d.cmd(0x52), 0x102)
     d.check("0x39", d.cmd(0x39, 100), 0)
-    d.check("ring", d.cmd(0x3B, 0x400, *[], 0x400, 0, 2, 2), 0)
+    d.check("ring", d.cmd(0x3B, 0x400, *([0] if d.version >= "2.9.5" else []), 0x400, 0, 2, 2), 0)
     calls = d.sim.trace("callback")
     d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7)] + [(1, 6)] * True)
     d.check("sizes", [r.a0 for r in calls][1:], [100] + [0x400] * True)
@@ -392,7 +392,7 @@ def not_linked(d):
     bank = load(d, song(), link=False)
     d.check("before", play(d, bank), 0)
     d.cmd(8)
-    d.check("after", play(d, bank) != 0, True)
+    d.check("after", play(d, bank) != 0, d.version.music)
     d.ticks(4)
 
 
@@ -483,7 +483,7 @@ def separate_sequences(d):
     d.check("music", [d.handle(a), d.handle(b)], ["#1", "#2"])
     d.check("not linked", [play(d, x) for x in banks], [0, 0])
     d.cmd(8)
-    music, sounds = int(True), [play(d, x) for x in banks]
+    music, sounds = int(d.version.music), [play(d, x) for x in banks]
     d.check("started", [int(h != 0) for h in sounds], [music, music])
     d.ticks(5)
     d.cmd(7, a)
@@ -492,9 +492,9 @@ def separate_sequences(d):
     d.ticks(5)
     a = sequences(d, held("AAAA", 72))
     d.cmd(8)
-    d.check("new music", play(d, banks[0]) != 0, True)
+    d.check("new music", play(d, banks[0]) != 0, d.version.music)
     d.ticks(5)
-    d.check("the other still", d.cmd(0x19, sounds[1]) != 0, True)
+    d.check("the other still", d.cmd(0x19, sounds[1]) != 0, d.version.music)
     d.check("voices", [d.voice(n) for n in d.playing()])
 
 
@@ -507,7 +507,7 @@ def group_parts_by_record(d):
     music = sequences(d, mb.group([mb.sequence(mb.track((0, mb.note_on(0, key)), (0x4000, mb.end()))) for key in (50, 70)]))
     d.cmd(8)
     handles = [play(d, bank, i) for i in range(3)]
-    d.check("started", [int(h != 0) for h in handles], [int(True)] * 2 + [0])
+    d.check("started", [int(h != 0) for h in handles], [int(d.version.music)] * 2 + [0])
     d.ticks(5)
     d.check("voices", [d.voice(n) for n in d.playing()])
     d.cmd(7, music)
@@ -523,7 +523,7 @@ def single_sequence(d):
     music = sequences(d, mb.sequence(mb.track((0, mb.note_on(0, 60)), (0x4000, mb.end())), id="ONE "))
     d.cmd(8)
     h = play(d, bank)
-    d.check("started", h != 0, True)
+    d.check("started", h != 0, d.version.music)
     d.ticks(5)
     d.cmd(7, music)
     d.check("stopped", d.cmd(0x19, h), 0)
@@ -538,7 +538,7 @@ def shutdown_with_separate_sequences(d):
     sequences(d, held("TEST", 62))
     sequences(d, mb.sequence(mb.track((0, mb.end())), id="ONE "))
     d.cmd(8)
-    d.check("started", play(d, bank) != 0, True)
+    d.check("started", play(d, bank) != 0, d.version.music)
     d.ticks(5)
     d.cmd(1)
     d.start()
@@ -581,7 +581,7 @@ def bank_files(d):
     with files(first=song(), second=bytes(301) + effects(2)) as folder:
         music = d.load(2, 0, name(folder, "first"))
         d.cmd(8)
-        d.check("music", (music != 0, play(d, music) != 0), (True, True))
+        d.check("music", (music != 0, play(d, music) != 0), (True, d.version.music))
         block = d.cmd(2, 301, name(folder, "second"))
         d.check("block", block != 0 and play(d, block, 1) != 0, True)
         d.check("steps", file_steps(d))
@@ -619,11 +619,11 @@ def files_that_end_too_soon(d):
         for offset in (music, len(data) - 10, len(data)):
             d.check(f"sequences at {offset}", d.load(4, offset, name(folder, "short")), 0)
             d.check(f"sequences at {offset}: last error", d.cmd(0x52), 0x101)
-    d.check("a good one", play(d, load(d, song())) != 0, True)
+    d.check("a good one", play(d, load(d, song())) != 0, d.version.music)
     d.ticks(4)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def files_of_the_disc(d):
     """cdrom0: names. The disc has no bank as a file."""
     d.start()
@@ -700,13 +700,24 @@ def little_iop_memory_for_music(d):
     data = mb.music_bank([mb.program([mb.tone(0)])], [NOTES + bytes(0x800)], samples=[noise(0x4000)], id="SONG")
     leave(d, 0x1000)
     bank = load(d, data)
-    d.check("group", play(d, bank) != 0, True)
+    d.check("group", play(d, bank) != 0, d.version.music)
     d.ticks(4)
+
+
+@scenario(versions=("2.9.5",))
+def no_samples_from_iop_memory(d):
+    """0x59 with an empty part 2."""
+    d.start()
+    bank = d.bank(mb.block_bank([mb.sound([mb.grain(0x1E, 0, 0, 1), mb.grain(0, 400)])], []), "iop")
+    d.check("loaded", bank != 0, True)
+    state(d, "loaded")
+    d.cmd(6, bank)
+    state(d, "unloaded")
 
 
 # ---- export 106 ----
 
-@scenario(versions=("2.9.3",))
+@scenario(versions=("2.9.3", "2.9.5"))
 def data_of_a_sound(d):
     """By index and by name, in one bank or, without a bank's name, in all; and what is not found."""
     d.start()
@@ -726,7 +737,7 @@ def data_of_a_sound(d):
 
 # ---- the disc ----
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_reads_of_a_music_bank(d):
     """Which sectors are read, in how many reads, for a bank in three parts."""
     d.start()
@@ -741,7 +752,7 @@ def disc_reads_of_a_music_bank(d):
     state(d, "unloaded")
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
     _, block = DISC[d.version]
@@ -751,7 +762,7 @@ def disc_reads_of_a_block_bank(d):
     d.ticks(60)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_byte_offsets(d):
     """A sector less and 2048 bytes more is the same place."""
     d.start()
@@ -765,7 +776,7 @@ def disc_byte_offsets(d):
     d.check("last error", d.cmd(0x52))
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_sequence_file(d):
     """Sequences alone: useless before their bank is there; the sector in the buffer is not read twice."""
     d.start()
@@ -785,7 +796,7 @@ def disc_sequence_file(d):
     d.ticks(100)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_errors(d):
     """A read fails in each part of a load; the load after it is good."""
     d.start()
@@ -799,7 +810,7 @@ def disc_errors(d):
     d.check("good: last error", d.cmd(0x52))
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_reads_with_streaming_on(d):
     """With command 0x2A the reads are cut into halves of its buffer."""
     d.start()
@@ -811,7 +822,7 @@ def disc_reads_with_streaming_on(d):
     d.ticks(10)
 
 
-@scenario(iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"), iso=True)
 def disc_byte_reader(d):
     """Export 98 at every kind of place and size."""
     d.start()

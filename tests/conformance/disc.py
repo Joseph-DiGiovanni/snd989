@@ -9,7 +9,8 @@ The disc is searched for sound banks and for streams, which begin at the start o
 40-banks.md and 70-streams.md). Copies of the same file are played once.
 
 - Every sound of a block bank is started three times, because grains choose at random: as the bank has it, then
-  quieter, to one side and lower; each time until it ends, for at most --seconds, and is then stopped.
+  quieter, to one side and lower; each time until it ends, for at most --seconds, and is then stopped. Sounds that
+  depend on their registers are started again with values that let them be heard, from 2.9.5 on.
 - Every piece of music plays for --music seconds. Meanwhile the level and the registers its scripts test go
   through their values, up to 127 or, if the reference does not survive that, up to 3, or the
   sections 0 to 10 in register 0 at one level, as in Mz. Ruby's fight, or no registers; it is paused and
@@ -38,7 +39,8 @@ import harness
 
 SECTOR = 2048
 Item = collections.namedtuple("Item", "kind sector size count")
-TONE, OSCILLATOR, CHILD, BRANCH, SINE, PERIOD = 1, 4, 5, 8, 1, 1 << 27
+TONE, OSCILLATOR, CHILD, BRANCH, TEST, SINE, PERIOD = 1, 4, 5, 8, 0x22, 1, 1 << 27
+NOISE = 9       # a tone, too
 
 
 def find(path):
@@ -130,6 +132,20 @@ def without_a_table(data, count):
     return great
 
 
+def register_values(data, count):
+    """For each sound of a block bank that depends on its registers the values to start it with: 100 if a tone takes its
+    volume from one, and those that make its tests come out true."""
+    old = struct.unpack_from("<I", data, struct.unpack_from("<I", data, 8)[0] + 4)[0] == 1
+    values = collections.defaultdict(set)
+    for index, kind, grain in grains_of(data, count):
+        if kind in (TONE, NOISE) and -4 <= struct.unpack_from("<b", grain, 1)[0] < 0:
+            values[index].add(100)
+        elif kind == TEST:
+            _, test, value = struct.unpack_from("<3h" if old else "<3b", grain)
+            values[index].add(max(-128, min(127, value + {0: -1, 2: 1}.get(test, 0))))
+    return {index: sorted(v)[:8] for index, v in values.items()}
+
+
 # ---- what is played ----
 
 def setup(d):
@@ -148,7 +164,7 @@ def until_end(d, handle, limit, step=8):
     return False
 
 
-def play_bank(d, item, seconds, times, left_out):
+def play_bank(d, item, seconds, times, left_out, registers):
     setup(d)
     bank = d.load(3, item.sector, 0)
     d.cmd(8)
@@ -167,6 +183,13 @@ def play_bank(d, item, seconds, times, left_out):
                 d.cmd(0x1B, handle, 0x200, 300)
                 d.ticks(4)
                 d.cmd(0x15, handle)
+            d.ticks(20)
+        for value in registers.get(index, ()) if d.version >= "2.9.5" else ():
+            handle = d.cmd(0x5C, bank, 0, 0x400, 0, index, 0, 0, 0, 0, (value & 0xFF) * 0x01010101, 0x47)
+            d.check(f"start {index} with {value}", handle)
+            if handle:
+                until_end(d, handle, round(240 * seconds))
+            d.cmd(0x18)
             d.ticks(20)
         d.cmd(0x18)
         d.ticks(2)
@@ -272,8 +295,8 @@ def job(name, items, a):
         function = lambda d: play_music(d, items[0], a.music, values, times)
     else:
         data = content(a.iso, items[0])
-        left_out = without_a_table(data, items[0].count)
-        function = lambda d: play_bank(d, items[0], a.seconds, times, left_out)
+        left_out, registers = without_a_table(data, items[0].count), register_values(data, items[0].count)
+        function = lambda d: play_bank(d, items[0], a.seconds, times, left_out, registers)
         if left_out:
             note = f", without {', '.join(map(str, sorted(left_out)))}"
     entry = harness.Scenario(name, function, True, (a.version,), (), {"clear_memory": 1}, ())
@@ -302,7 +325,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.3")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.5")
     p.add_argument("--iso", required=True, help="the game's disc")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")
     p.add_argument("--seconds", type=float, default=8, help="the longest time a sound of a block bank plays")

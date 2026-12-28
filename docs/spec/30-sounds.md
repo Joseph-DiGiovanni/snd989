@@ -702,3 +702,7 @@ The passes are those of US, with one more case: 0x1B and 0x21 go to each child a
 head, and make no pass for a member that stays as it is. As in the table above, with 1 / 3 voices: 0x1B with a new
 volume 1426 / 1896, 0x1F 1288 / 1544, 0x21 with new volume, modifier and bend 4014 / 4996, 0x15 1586 / 1748, 0x15
 while paused 1631 / 1879, 0x1F without a voice 1160, with two children 3713, with a stale handle 129.
+
+## 2.9.5
+
+The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that name the version check them.

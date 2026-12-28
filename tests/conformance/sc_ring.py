@@ -15,8 +15,12 @@ SINCE_293 = VERSIONS[2:]        # those before have neither 0x58 nor the format
 
 def open_ring(d, size=SIZE, volume=0x400, pan=0, channel=CHANNEL, format=2, spu_size=0):
     words = [size, volume, pan, channel, format]
+    if d.version == "2.9.5" and format == VOICE:       # which does not take 0 for four times the size
+        spu_size = spu_size or 4 * size
     if d.version < "2.9.3":
         words.pop()
+    if d.version >= "2.9.5":
+        words.insert(1, spu_size)
     ring = d.cmd(0x3B, *words)
     d.check("opened", ring != 0)
     return ring
@@ -377,11 +381,12 @@ def voices_and_stop_all(d):
 def refused(d):
     """Each reason, with nothing kept."""
     d.start()
-    d.check("size 6", d.cmd(0x3B, 6, *[], 0x400, 0, CHANNEL, 2))
-    d.check("no IOP memory", d.cmd(0x3B, 0x400000, *[], 0x400, 0, CHANNEL, 2))
-    d.check("no sound memory", d.cmd(0x3B, 0x40000, *[], 0x400, 0, CHANNEL, VOICE))
+    words = [] if d.version < "2.9.5" else [0x100000] if d.version == "2.9.5" else [0]
+    d.check("size 6", d.cmd(0x3B, 6, *words, 0x400, 0, CHANNEL, 2))
+    d.check("no IOP memory", d.cmd(0x3B, 0x400000, *words, 0x400, 0, CHANNEL, 2))
+    d.check("no sound memory", d.cmd(0x3B, 0x40000, *words, 0x400, 0, CHANNEL, VOICE))
     d.cmd(0x4E, CHANNEL, 5, 5)
-    d.check("one voice", d.cmd(0x3B, SLOT, *[], 0x400, 0, CHANNEL, VOICE))
+    d.check("one voice", d.cmd(0x3B, SLOT, *words, 0x400, 0, CHANNEL, VOICE))
     d.check("voices", (d.cmd(0x42, 0), d.cmd(0x42, 1)))
     d.check("free", d.cmd(0x4A))
     ring = open_ring(d)

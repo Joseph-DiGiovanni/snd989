@@ -26,8 +26,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
 - 50-midi.md: music that has time in it, scripts in groups only, with numbers that exist, and part 0 defines
   each macro first. In 2.8.2 no script stops a part, which cuts others off if the part does not play.
 - 60-blocks.md, section 13: grains with arguments in range, loops and jumps with a delay, and in release
-  parts nothing that jumps, waits or fails; a sound with a release part begins with a delay.
-  Sounds with children use voices of core 0 only (section 5). No bank has both children and release parts, whose
+  parts nothing that jumps, waits or fails; a sound with a release part begins with a delay. In US and 2.9.5,
+  sounds with children use voices of core 0 only (section 5). No bank has both children and release parts, whose
   chains the original cuts. A sound that is a child itself starts none with flag 2: an older one before it in its
   chain would be stopped with it, and no command to the family reaches the new one (section 13).
 - 70-streams.md: no pairs of files shorter than half a buffer ("Short stereo files"), started or queued, no single
@@ -70,7 +70,7 @@ UNCHANGED = 0x7FFFFFFF
 NEAR = 100e-6                       # seconds: so much two threads can come before each other in one driver only
 # The commands and the exported functions with a result
 ANSWERS = {0x06, 0x0A, 0x0C, 0x11, 0x19, 0x1A, 0x1C, 0x1D, 0x21, 0x26, 0x28, 0x2A, 0x2C, 0x30, 0x31, 0x32,
-           0x33, 0x36, 0x37, 0x41, 0x42, 0x43, 0x44, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x4F, 0x52, 0x5B}
+           0x33, 0x36, 0x37, 0x41, 0x42, 0x43, 0x44, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x4F, 0x52, 0x5B, 0x5D, 0x66}
 RESULTS = {17, 19, 25, 26, 34, 35, 37, 39, 45, 47, 69, 70, 78, 79, 80, 84, 124}
 
 
@@ -541,12 +541,14 @@ class Planner:
         words, bank, music = self.play_words()
         if bank["kind"] == "block" and bank["named"] and self.version >= "2.9.3" and r.random() < 0.3:
             handle = self.op("named", r.choice([0, 1]) and words[0], bank["name"], f"S{words[1]}", *words[2:])
+        elif self.version >= "2.9.5" and bank["kind"] == "block" and r.random() < 0.25:
+            handle = self.op("play5c", words[0], words[1], r.randrange(64) << 2 & 0x7C | 3,
+                             words[2], words[3], words[4], words[5], *(r.randint(-128, 127) for _ in range(4)))
+        elif r.random() < 0.05:
+            self.op("cmd", 0x12, *words)
+            return
         else:
-            if r.random() < 0.05:
-                self.op("cmd", 0x12, *words)
-                return
-            else:
-                handle = self.op("cmd", 0x11, *words)
+            handle = self.op("cmd", 0x11, *words)
         if music:
             self.groups.append(handle)
         self.sounds.append(handle)
@@ -600,6 +602,8 @@ class Planner:
         h = r.choice(self.groups[-4:]) if self.groups and r.random() < 0.7 else self.any()
         choices = [[0x26], [0x27, r.randint(-3, 130)], [0x27, r.randint(0, 127)], [0x28, h, r.randrange(16)],
                    [0x29, h, r.randrange(16), r.choice([r.randint(-3, 130), r.randint(0, 5)])]]
+        if self.version >= "2.9.5":
+            choices += [[0x5D, h, r.randrange(4)], [0x5E, h, r.randrange(4), r.randint(0, 127)]]
         self.op("cmd", *r.choice(choices))
 
     def reverb(self):
@@ -739,6 +743,10 @@ class Planner:
         if first.startswith("ragged"):
             flags &= ~4
         source, tag = 0, 0
+        if self.version >= "2.9.5":
+            if not behind and not second and not first.startswith("vpk") and r.random() < 0.15:
+                flags |= 0x20
+            flags |= r.choice([0, 0, 8, 0x10])
         volume, pan = r.choice([1024, r.randint(0, 1024)]), r.choice([0, r.randint(0, 359), 0xFFFF])
         handle = self.op("stream", first, second, behind and behind[0], flags, source, tag, volume, pan,
                          r.choice([2, 2, 3]))
@@ -886,6 +894,8 @@ class Player:
         if (number == 0x1B and words[0] >> 24 & 0x1F == 4 and self.d.cmd(0x4F, words[0]) != 1):
             return None             # the stream is not loaded, or gone
         result = self.d.cmd(number, *words)
+        if number == 0x66:
+            return result & 0xFF        # the rest of the word is what an earlier command has left, perhaps an address
         return result if self.answered(number) else None
 
     def answered(self, number):
@@ -917,6 +927,11 @@ class Player:
     def do_named(self, bank, bank_name, name, volume, pan, pitch, bend):
         names = bank_name.encode().ljust(8, b"\0"), name.encode().ljust(16, b"\0")
         return self.d.cmd(0x54, bank, 0, *names, volume, pan, pitch, bend)
+
+    def do_play5c(self, bank, index, flags, volume, pan, pitch, bend, *registers):
+        words = struct.pack("<iiiih14xhh4bI", harness.signed(bank), 0, volume, pan, index, pitch, bend,
+                            *registers, flags)
+        return self.d.cmd(0x5C, words)
 
     def do_record(self, bank, index):
         at = EE_READ - 0x1000
@@ -970,7 +985,9 @@ class Player:
     def do_ring(self, format, volume, pan, channel):
         self.d.ticks(1)
         words = [0x400 if format == 3 else 0x6000, volume, pan, channel, format]
-        if self.d.version < "2.9.3":
+        if self.d.version >= "2.9.5":
+            words.insert(1, 0x1000 if self.d.version == "2.9.5" else 0)
+        elif self.d.version < "2.9.3":
             words.pop()         # it has no formats
         return self.address(self.d.cmd(0x3B, *words))
 

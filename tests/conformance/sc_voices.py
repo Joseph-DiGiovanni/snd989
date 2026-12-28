@@ -185,7 +185,7 @@ def ranges(d):
     expect(d, "channel 0", [d.cmd(0x44, 0, 126) for _ in range(4)], [2, 3, 4, 6])
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def split(d):
     """Command 0x0D: channel 1 on the first core and the rest on the second, or all everywhere; the second word is
     the way of the first core into the second's reverb."""
@@ -550,7 +550,7 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def exports(d):
     """The library's own calls: a voice's state, the lock, keys, the pan of MIDI."""
     d.start()
@@ -581,7 +581,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -684,7 +684,7 @@ def sweep(d, handle, voice, steps, mode, table, volume_of, before):
     return got, wanted, before
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def pan_circle(d):
     """All angles around the listener, both ways, in all modes and with both tables: the values, and which side is
     inverted behind the listener."""
@@ -719,7 +719,7 @@ def pan_jumps(d):
     d.check("front in mode 2", registers(d, 0)[:2])
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def own_pan_table(d):
     """Export 92: a table of the caller's, used where it lies; command 0x53 goes back to the driver's."""
     d.start()
@@ -743,7 +743,7 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
-@scenario(versions=("2.9.3",), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+@scenario(versions=("2.9.3", "2.9.5"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
 def volume_hook(d):
     """The game's function for volume channels: called with the limited value, before the writes, not for the refused
     channel."""
@@ -829,7 +829,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2", "2.9.3"))
+@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5"))
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -918,7 +918,7 @@ RECORDS = [(1, 60, 0, 127, 0, 0), (1, 61, 20, 90, 2, 30), (2, 60, 0, 100, 0, 0),
            (1, 60, 0, 40, 7, 0)]
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def tone_sounds(d):
     """A plain tone sound starts every tone of its program that covers the note, both ends included."""
     d.start()
@@ -954,7 +954,7 @@ def tone_sounds(d):
             expect(d, "all free", busy(d), 0)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
 def tone_sounds_once(d):
     """Kind 2 stops the sounds of its own record first, kinds 1 and 3 do not."""
     d.start()
