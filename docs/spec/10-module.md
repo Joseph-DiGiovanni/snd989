@@ -12,11 +12,11 @@ are those of ps2sdk's `libsd-common.h`; `[0]` and `[1]` after a name is the core
 hexadecimal.
 
 *(read, not run)* also holds for: what happens when a thread can not be created at load; the figure of 4170
-microseconds; and the exports 62 to 66, 87 and 98.
+microseconds; and the exports 62 to 66, 87, 98, 109 and 111 to 113.
 
 ## The module file
 
-The IRX's module name is `989snd_Library` and its version 2.8 (`0x0208`). It exports the library `snd989`,
+The IRX's module name is `989snd_Library` and its version 2.9 (`0x0209`). It exports the library `snd989`,
 version 1.8 (`0x0108`); the export table is [below](#the-exported-library).
 
 It needs these libraries, and the versions it asks for are:
@@ -24,13 +24,13 @@ It needs these libraries, and the versions it asks for are:
 | Library | Version | What it takes from it |
 |---|---|---|
 | sysmem | 1.1 | AllocSysMemory, FreeSysMemory, QueryMaxFreeMemSize |
-| intrman | 1.2 | CpuDisableIntr, CpuEnableIntr, CpuSuspendIntr, CpuResumeIntr, EnableIntr |
+| intrman | 1.2 | CpuDisableIntr, CpuEnableIntr, CpuSuspendIntr, CpuResumeIntr |
 | ioman | 1.4 | open, close, read, lseek (only for banks loaded by file name) |
-| loadcore | 1.3 | RegisterLibraryEntries, FlushDcache |
-| sifman | 1.1 | sceSifInit, sceSifCheckInit, sceSifSetDma (ordinal 7), sceSifDmaStat |
-| sifcmd | 1.1 | sceSifInitRpc, sceSifRegisterRpc, sceSifSetRpcQueue, sceSifRpcLoop |
+| loadcore | 1.3 | RegisterLibraryEntries |
+| sifman | 1.1 | sceSifInit, sceSifCheckInit, sceSifDmaStat, sceSifSetDmaIntr (ordinal 32) |
+| sifcmd | 1.1 | sceSifInitRpc, sceSifRegisterRpc, sceSifSetRpcQueue, sceSifRpcLoop, sceSifGetOtherData |
 | stdio | 1.3 | printf |
-| sysclib | 1.3 | memmove, memset, strncmp, strtol |
+| sysclib | 1.3 | memcpy, memmove, memset, strncmp, strtol |
 | thbase | 1.1 | threads, sleep and wakeup, DelayThread, USec2SysClock |
 | thsemap | 1.1 | semaphores |
 | timrman | 1.2 | AllocHardTimer, SetTimerHandler, SetupHardTimer, StartHardTimer, StopHardTimer, FreeHardTimer |
@@ -50,13 +50,14 @@ path, is skipped). Each is compared by its beginning only, with case, against th
 | `rpc_priority` | priority *p* of the command thread; the bank load thread gets *p* + 1 | 58 (`0x3A`) |
 | `stream_priority` | priority *s* of the first streaming thread; the others get *s* + 1 to *s* + 3 | 60 (`0x3C`) |
 | `do_rpc` | whether the module serves remote calls: a value of exactly 1 is yes, any other no | 1 |
+| `limit_2meg` | leave a console with more memory looking like one with 2 MB ([below](#the-drivers-memory-on-the-iop)); takes no value, so `limit_2meg=0` sets it too | not set |
 
 The value is found by skipping characters after the name up to the first `-` or decimal digit, then reading
 a decimal number with strtol. So `tick_priority=9`, `tick_priority 9` and `tick_priority9` are the same, the
 `=` is not required, and an argument without a number gives 0. Values are not checked. An argument that
 begins with none of the names reports error `0x07` with the string's address and is ignored.
 
-The game passes no arguments.
+The retail game passes no arguments.
 
 ## Loading
 
@@ -64,22 +65,24 @@ In order, at load:
 
 1. The arguments are read.
 2. The library `snd989` is registered. Failure is ignored.
-3. A banner is printed: a frame of `=` characters, the product name and copyright, the version (2.8.2), the
-   SDK version (2.4.3), and the priorities chosen: the tick's, the command thread's, the bank load thread's
-   and the four streaming threads'. Nothing depends on its text.
+3. A banner is printed: a frame of `=` characters, the product name and copyright, the version (2.9.3),
+   build date and time, a prerelease number, the SDK version (2.4.3), and the priorities chosen: the tick's,
+   the command thread's, the bank load thread's and the four streaming threads'. Nothing depends on its
+   text.
 4. sceSifInit if sceSifCheckInit says it is needed, then sceSifInitRpc(0).
 5. With `do_rpc` off, loading ends here with result 0: another module then drives the library.
-6. The buffer for incoming commands (4112 bytes) is allocated, then the reply buffer (160 bytes), both from
-   the low end of memory. If either fails, error `0x05` or `0x06` is reported and the module's result is 1.
+6. The buffer for incoming commands (4096 bytes) is allocated and filled with `0xAB`, then the reply buffer
+   (1056 bytes), both from the low end of memory. If either fails, error `0x05` or `0x06` is reported and
+   the module's result is 1.
 7. The command thread and then the bank load thread are created and started. If one can not be created the
    result is 1.
 
 The result is 0 (stay resident) otherwise. No sound chip access, no timer and no tick happens at load: that
 is command `0x00`'s work.
 
-*Defects:* interrupts stay disabled in the thread that loads the module, also if all goes well *(read, not
-run)*, and after a failed allocation of step 6 the library stays registered although the module asks to be
-unloaded. A replacement gives back what it has taken and enables interrupts.
+*Defect:* after a failed allocation of step 6 interrupts are left disabled in the thread that
+loads the module, and the library stays registered although the module asks to be unloaded. A
+replacement gives back what it has taken and enables interrupts.
 
 ## Threads
 
@@ -219,9 +222,10 @@ When the thread wakes and nothing holds it, it does this, in order:
    5. **reverb**: the end of a change of reverb type (10 ticks after it) and reverb depth fades, core 0
       before core 1 ([voices](20-voices.md));
    6. **oscillators**: the LFOs of [block sounds](60-blocks.md), only when the tick counter is even.
-
-A disc read is not watched: it takes as long as the drive needs. A replacement may do the same, or break a read
-off after some seconds.
+4. **Disc watchdog.** While a disc read of the driver's is under way (a stream's, or data for command `0x38`
+   or a bank), a counter goes up by one a run (not per tick owed). It starts at 0 with each read. When it
+   exceeds 2400, about 10 seconds, a message that names the kind of read is printed, sceCdBreak is called
+   and the count starts again at 0. Reads are watched only while streaming is set up (command `0x2A`).
 
 So a voice that a command starts sounds from the next tick on, never at once, and a key-off and a key-on
 queued in the same tick are written in that order in the same run. If a command holds the tick over an
@@ -235,10 +239,9 @@ command that waits keeps later commands waiting. The two services do not wait fo
 
 ### Commands: service 0x123456
 
-The function number of the call is the command, `0x00` to `0x53`. The bytes sent are its argument words,
+The function number of the call is the command, `0x00` to `0x5B`. The bytes sent are its argument words,
 32-bit little-endian, as in the [table](#the-commands); the call's size is not looked at. At most 4096 bytes
-may be sent. Neither the size nor the function number is checked: a number above `0x53` calls whatever lies
-behind the table and crashes the driver. A replacement does nothing for it, and the result is left alone.
+may be sent. Neither the size nor the function number is checked: a number above `0x5B` is undefined.
 
 The reply is an array of words that the caller takes as much of as it wants:
 
@@ -254,15 +257,19 @@ cleared.
 
 ### Many commands in one call: command 0x4D
 
-The argument is a count *n*, one word, and then *n* records of 32 bytes each:
+The argument is a count and then that many commands packed one after another:
 
-| Offset | Type | Field |
-|---|---|---|
-| 0 | 28 bytes | the command's arguments, from its first word on; the rest is not looked at |
-| 28 | s32 | the command |
+| Type | Field |
+|---|---|
+| s32 | number of commands *n* |
+| | then for each: |
+| s16 | the command |
+| s16 | *b*, the bytes of its arguments, without this head |
+| *b* bytes | its arguments |
+| 0 to 3 bytes | padding: the next head begins *b* rounded up to a multiple of 4 after the arguments' beginning |
 
-A command with more than seven words, or a file name of more than 23 characters, does not fit. They are run in
-order, in the command thread. The reply is sent when all have run:
+They are run in order, in the command thread, and each command's arguments are read as if it had been sent
+alone, whatever *b* says. The reply is sent when all have run:
 
 | Word | Value |
 |---|---|
@@ -270,16 +277,17 @@ order, in the command thread. The reply is sent when all have run:
 | 1 to *n* | the result of each command; unchanged for those without a result |
 | *n* + 1 | `0xFFFFFFFF` |
 
-With *n* of 0 or less, words 0 and 1 are `0xFFFFFFFF`. A call of 4096 bytes holds 127 commands, but the reply
-buffer only 38 results. *Defect:* the results of longer batches are written behind the buffer, into other memory.
-A replacement has room for 127. A `0x4D` in a batch with a count of 0 does nothing and takes no place among the
-results; what a replacement does with another count there is free.
+With *n* of 0 or less, words 0 and 1 are `0xFFFFFFFF`. A whole call is limited to 4096 bytes, and the reply
+buffer has room for 262 results (1056 bytes with the marks); games send at most 256 commands. Nothing is
+checked. A `0x4D` inside a `0x4D` works, and its results take their places in the outer reply as if its
+commands had been written out there.
 
 ### Bank loads: service 0x123457
 
 The same arguments as the commands of the same numbers, but served by the bank load thread, so that the game
 can go on sending commands while a bank loads. At most 256 bytes may be sent. The reply is one word, the
-result, without marks. The functions are `0x02` to `0x05`; any other number does nothing and replies 0.
+result, without marks. The functions are `0x02`, `0x03`, `0x04`, `0x05`, `0x57` and `0x59`; any other number
+does nothing and replies 0.
 
 ### The commands
 
@@ -296,7 +304,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `03` | load a bank from disc sectors **W** | sector; byte offset from it | bank, or 0 | 40 |
 | `04` | load music sequences from a file **W** | byte offset; file name from word 1 | sequence, or 0 | 40 |
 | `05` | load music sequences from disc sectors **W** | sector; byte offset | sequence, or 0 | 40 |
-| `06` | unload a bank | bank | none | 40 |
+| `06` | unload a bank | bank | 0 | 40 |
 | `07` | unload music sequences | sequence | none | 40 |
 | `08` | connect loaded banks to each other | | none | 40 |
 | `09` | set a volume channel | channel; volume | none | [20](20-voices.md) |
@@ -349,10 +357,10 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `38` | read disc sectors to the main processor | sector; count; address there | none | 70 |
 | `39` | allocate IOP memory | bytes | address, or 0 | [this](#the-drivers-memory-on-the-iop) |
 | `3A` | free IOP memory | address | none | this |
-| `3B` | open the ring **W** | bytes; volume; pan; volume channel | address, or 0 | [80](80-ring.md) |
+| `3B` | open the ring **W** | bytes; volume; pan; volume channel; format | address, or 0 | [80](80-ring.md) |
 | `3C` | close the ring | | none | 80 |
 | `3D` | stop the ring's sound | | none | 80 |
-| `3E` | start the ring's sound | three words | none | 80 |
+| `3E` | start the ring's sound | five words | none | 80 |
 | `3F` | stop the ring's sound and keep the place | | the place | 80 |
 | `40` | the ring's play position | | IOP address or status bits | 80 |
 | `41` | the tick counter | | ticks since load; goes on over a shutdown | this |
@@ -369,11 +377,19 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `4C` | call an [extension](#extensions) | extension's number; function number; five arguments | the function's result, or 0 | this |
 | `4D` | run many commands | see [above](#many-commands-in-one-call-command-0x4d) | | this |
 | `4E` | the voices a volume channel may use | channel; first; last (limited to 0 and 47) | none | 20 |
-| `4F` | has a stream begun | handle | 1 yes, 0 not yet, or no such stream | 70 |
+| `4F` | has a stream begun | handle | 1 yes, 0 not yet, -1 no such stream | 70 |
 | `50` | set reverb type, depth, delay and feedback **W** | mask of cores; type; depth (both sides); delay; feedback | none | 20 |
 | `51` | set memory aside for reverb | mask of cores; largest type | none | 20 |
 | `52` | the last load's error | | 0, `0x100` and up: 40 | 40 |
 | `53` | choose the pan table | 1 linear, any other constant power | none | 20 |
+| `54` | play a sound by name | see [below](#packed-arguments) | handle, or 0 | 30 |
+| `55` | the same without a result | as `54` | none | 30 |
+| `56` | send a sound's data record **W** | see below | 1 if found, else 0 | 30 |
+| `57` | load a bank from the main processor's memory **W** | address there | bank, or 0 | 40 |
+| `58` | set the ring's volume and pan | volume; pan | none | 80 |
+| `59` | load a bank from IOP memory **W** | address | bank, or 0 | 40 |
+| `5A` | send the ring's data to the sound chip **W** | bytes; place | none | 80 |
+| `5B` | the play position in the sound chip | | bytes from the ring's start there | 80 |
 
 A bank or sequence is identified by its IOP address. Commands `01`, `0E`, `3B` and `50` can also wait for
 one of the [transfer channels](#transfers-to-the-sound-chip) in a loop without sleeping.
@@ -391,7 +407,34 @@ given here (the exported function takes them):
 | 3 | low u16: byte offset of the second; high u16: pan |
 | 4 | volume channel |
 | 5 | handle of the stream to queue it on, or 0 |
-| 6 | flags: 1 cued, 2 reverb |
+| 6 | flags: 1 cued, 2 reverb, 4 loop |
+
+Commands `54` and `55`, twelve words:
+
+| Word | Field |
+|---|---|
+| 0 | bank, or 0 to use the name |
+| 1 | not used |
+| 2, 3 | bank's name, 8 characters; both words 0: no name, look in all banks |
+| 4 to 7 | sound's name, 16 characters |
+| 8 | volume |
+| 9 | pan |
+| 10 | pitch modifier, s16 |
+| 11 | pitch bend, s16 |
+
+Command `56`, nine words. If the sound is found, the 16 bytes of data that the bank keeps for it
+([banks](40-banks.md)) are written to the main processor's memory, and the reply is sent only after they
+have arrived there:
+
+| Word | Field |
+|---|---|
+| 0 | bank, or 0 to use the name |
+| 1 | index of the sound, or -1 to look for the name |
+| 2, 3 | bank's name |
+| 4 to 7 | sound's name |
+| 8 | address for the 16 bytes, a multiple of 16 |
+
+If the transfer can not be queued, error `0x63` is reported and the result is 0 *(read, not run)*.
 
 ## Startup: command 0x00
 
@@ -401,9 +444,7 @@ happens (the exported function returns -1). Otherwise, in this order:
 1. The sound chip's memory is made all free ([below](#sound-chip-memory)); the memory functions are set back
    to the driver's own; the lists of banks are emptied; all voices are free, no channel is limited to some
    voices, the cores are not divided; no sound plays.
-2. sceSdInit(0). Then EnableIntr is called for the interrupts `0x24`, `0x28` (the two transfer channels of the
-   sound chip) and 9 (the sound chip), in this order. libsd has them enabled already, as far as is known, so
-   nothing follows from it; a replacement may call it or not.
+2. sceSdInit(0).
 3. The tick timer and thread start.
 4. The output mode is stereo (0).
 5. These writes, in this order:
@@ -422,7 +463,7 @@ happens (the exported function returns -1). Otherwise, in this order:
    `0x3FFF`; the others write nothing, for no voice plays.
 
 The voices' dry switches (VMIXL, VMIXR) are left as sceSdInit makes them. Kept from before a shutdown: the
-error handler, the extensions, the pan table, the global register and the tick counter.
+error handler, the callbacks, the extensions, the pan table, the global register and the tick counter.
 
 The result of the exported function is 0. The command has no result.
 
@@ -438,34 +479,26 @@ In this order:
 2. All banks are unloaded, music banks first, then block banks, then the remaining sequences; their sounds
    stop ([banks](40-banks.md)).
 3. The voice lock's semaphore is deleted.
-4. [Streaming](70-streams.md) is ended as by command `0x35`.
-5. KOFF[0] and KOFF[1] are written with `0xFFFFFF`.
-6. The tick thread is ended, and the timer is stopped and given back. The driver waits for the timer's end in a
-   loop without sleeping, which takes a tick at most.
-7. VMIXL[0], VMIXR[0], VMIXL[1], VMIXR[1] are written with 0, in this order.
-8. The master volume is set to 0: MVOLL[1], MVOLR[1].
-9. It waits until both transfer channels are free.
-
-Nothing is written for the reverb, and the ring is not closed.
+4. The reverb depth of both cores is set to 0, then their reverb type to 0.
+5. The [ring](80-ring.md) is closed, then [streaming](70-streams.md) is ended as by command `0x35`.
+6. KOFF[0] and KOFF[1] are written with `0xFFFFFF`.
+7. The tick thread is ended, and the timer is stopped and given back. The driver looks for the timer's end
+   every 33 ms, so this takes at least that long.
+8. VMIXL[0], VMIXR[0], VMIXL[1], VMIXR[1] are written with 0, in this order.
+9. The master volume is set to 0: MVOLL[1], MVOLR[1].
+10. It waits until both transfer channels are free.
 
 The driver can then be started again. The remote services, the threads that serve them and the exported
 library stay.
 
 *Defects:* a shutdown when the driver has not started, or a second one, is not refused and waits forever in
-step 6, for no timer runs. Since the tick is held from step 1 on, streams that still play can not end, and
-step 4 gives up on them only after 3 rounds of 480 ticks, about 6 seconds. A reverb type set less than 10 ticks
-before the shutdown keeps its transfer channel, because only the tick gives it back, and step 9 then waits
-forever; so does a bank whose samples are still being sent, and an open ring, which keeps its channel. A game
-should send `0x34`, wait, and then `0x01`. A replacement ends the streams at once, closes the ring, gives
+step 7, for no timer runs. Since the tick is held from step 1 on, streams that still play can not end, and
+step 5 gives up on them only after 5 rounds of 480 ticks, about 10 seconds, with one sceCdBreak before the
+last round. A reverb type set less than 10 ticks before the shutdown keeps its transfer channel, because
+only the tick gives it back, and step 10 then waits forever; so does a bank whose samples are still being
+sent. A game should send `0x34`, wait, and then `0x01`. A replacement ends the streams at once, gives
 reverb's channel back itself, waits for a transfer only until it is over, and returns at once if it has not
 started.
-
-- *Defect:* a data read (`38`) that is under way when streaming is ended with step 4 is lost, and after the next
-  startup no disc read is ever begun again ([70-streams.md](70-streams.md)). A replacement waits for the read.
-- *Defect:* the driver goes on counting the reverb types as set, and their memory as its own, though the next
-  startup makes the chip's memory all free. The same type is then not set anew, so that the effect stays off,
-  and another type or type 0 frees memory that is free already, which spoils the list. A replacement forgets
-  types and memory at the shutdown, without writing anything.
 
 ## The driver's memory on the IOP
 
@@ -496,10 +529,14 @@ For kinds other than 8 the size must be had whole. For kind 8 *up to* `bytes` ar
 many:
 
 1. *f* is the largest free piece (QueryMaxFreeMemSize).
-2. *f* is rounded down to a multiple of 16.
-3. The size is the smaller of `bytes` and *f*; if it is 0 nothing is allocated and the result is 0.
+2. With `limit_2meg`, and only if *f* > `0x200000`: *f* = max(*f* − `0x600000`, 0), and if that is 0, *f* =
+   `0x2800` (10 KB). Three or four lines are printed about it. So on a console with 8 MB a load behaves as
+   on one with 2 MB.
+3. *f* is rounded down to a multiple of 16.
+4. The size is the smaller of `bytes` and *f*; if it is 0 nothing is allocated and the result is 0.
 
-Command `0x39` calls alloc with kind 7 and reports no error on failure.
+What `limit_2meg` does with more than 2 MB free is read, not run; with less it does nothing. It changes
+nothing else. Command `0x39` calls alloc with kind 7 and reports no error on failure.
 
 ## Sound chip memory
 
@@ -529,11 +566,15 @@ multiple of 64; addresses given to `0x48` and `0x49` are used as they are.
   *e*. If none serves, error `0x58` (rounded size) is reported, but only if the
   free memory in all would have been enough.
 
+The list has 129 places, and export 108 shows which piece is where. A piece that gets smaller stays in its
+place; if both ends of it stay free, the lower keeps the place and the upper gets the lowest empty one. A freed
+part goes, with the pieces it is joined to, into the lowest place that is empty or was that of one of these pieces.
+
 The list holds at most 129 free pieces. A freed part that would be one more reports `0x21` and is lost.
 Interrupts are disabled during the commands' and the exports' work on the list.
 
 Who takes memory: banks at load, for their samples; streams at `0x2A`, the buffer size times their number;
-and reverb. In all these a failure is reported again with the error of that part.
+the ring in its format 3; and reverb. In all these a failure is reported again with the error of that part.
 
 ## Transfers to the sound chip
 
@@ -552,9 +593,12 @@ Exports 88 and 89 take (0, 1, or -1 if none is free) and give up a channel for o
 
 ## Data to the main processor
 
-Everything goes by sceSifSetDma, one transfer at a time per thread: it is queued with interrupts suspended,
-and the thread waits in a loop that asks sceSifDmaStat, without sleeping, until it is over. Sizes are multiples
-of 16 and addresses on the main processor must be too.
+Everything goes by sceSifSetDmaIntr, one transfer at a time per thread: it is queued with interrupts
+suspended, and the thread sleeps on a semaphore, signaled when a transfer ends, until sceSifDmaStat says it
+is over. Sizes are multiples of 16 and addresses on the main processor must be too.
+
+*Suspected defect (read, not run):* one semaphore serves all threads, so that a thread can take the signal
+meant for another, which then sleeps until the next transfer of anyone ends.
 
 ### The status packet
 
@@ -593,6 +637,18 @@ record that must stay in memory:
 - Command `0x4C`: calls function *k* (from 0) with the five words and returns its result. Unknown extension:
   0 and error `0x03` (number, number). *k* ≥ count: 0 and error `0x04` (number, 0). A negative *k* is not
   caught.
+
+## Callbacks
+
+Export 107 takes the address of a table of two functions (0 removes it). A function pointer in it may be 0.
+
+| Entry | Called | Arguments |
+|---|---|---|
+| 0 | after a bank has been loaded, and before it is unloaded (not for sequences alone) | bank; 1 loaded, 0 unloading |
+| 1 | when a volume channel is set, before the sound chip is written | channel; the volume, limited to 0 to 1024 |
+
+Startup's setting of the channels calls entry 1 too. Export 110 calls entry 0 with 1 for every block bank
+loaded at the time.
 
 ## The exported library
 
@@ -702,6 +758,20 @@ as there unless shown; a function without a result returns nothing useful.
 | 102 | `51` | 20 |
 | 103 | `52` | 40 |
 | 104 | print each free piece of sound chip memory: address in both bases and size | this |
+| 105 | `54`: (bank, bank's name or 0, sound's name, volume, pan, s16 modifier, s16 bend) | 30 |
+| 106 | `56`: (bank, bank's name or 0, index or -1, sound's name, void *record); 1 or 0, copies 16 bytes | 30 |
+| 107 | set the [callbacks](#callbacks): (table, or 0) | this |
+| 108 | the free pieces of sound chip memory: (int from, int *address); see below | this |
+| 109 | apply changes made to a loaded block sound's record to the sounds playing it: (record) | 60 |
+| 110 | call the bank callback for every loaded block bank: () | this |
+| 111 | `57` | 40 |
+| 112 | `58` | 80 |
+| 113 | `59` | 40 |
+
+Export 108 looks through the 129 places of the free list from place `from` (0 to 128) on, stores the first
+free piece's address and returns its size; if there is none it returns 0 and stores nothing. The place found
+is not told, so that it serves only to find the first; the order of the places is that of filling, lowest
+empty place first.
 
 ### Music by hand
 
@@ -750,7 +820,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `11` | bank's body could not be read | | 40 |
 | `12` | samples could not be sent to the sound chip | | 40 |
 | `13` | the sequences in a bank could not be loaded | | 40 |
-| `14` | unload: bank is 0 | | 40 |
+| `14` | unload: bank is 0 or -1 | | 40 |
 | `15` | unload: no such music bank | | 40 |
 | `16` | unload: no such block bank | | 40 |
 | `17` | no memory for sequences | bytes | 40 |
@@ -775,20 +845,16 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `2E` | no memory for command `38`'s buffer | | 70 |
 | `2F` | stream played before streaming is set up | | 70 |
 | `30` | no free stream record | | 70 |
-| `31` | a stream's voice address can not be read twice the same | | 70 |
-| `32` | the voices of a stream are too far apart | | 70 |
-| `33` | a voice of a pair is too far behind what has been read | | 70 |
-| `34` | a stream's voice stays outside its buffer | | 70 |
-| `35` | a stream's voice left its buffer after playing | | 70 |
-| `36` | a stream's voice changes halves too fast | | 70 |
-| `37` | a stream's voice went back within its half | | 70 |
+| `34` | a stream's voice stays outside its buffer | handle | 70 |
+| `35` | a stream's voice left its buffer after playing | handle | 70 |
+| `36` | a stream's voice changes halves too fast | handle | 70 |
 | `38` | disc queue: wait failed | kernel's code | 70 |
 | `39` | command `38` before streaming is set up | | 70 |
 | `3A` | command `38` without a buffer for it | | 70 |
 | `3B` | command `38` while a data read is under way | | 70 |
 | `3C` | wait for a data read that another thread already waits for | | 70 |
 | `3D` | a data read could not be started | sceCdGetError or -1, sector, count, address | 70 |
-| `3E` | a stream's read could not be started | the same four, but only the first is right | 70 |
+| `3E` | a stream's read could not be started | the same four | 70 |
 | `3F` | disc done: wait failed | kernel's code | 70 |
 | `40` | a stream's read failed | sceCdGetError or -1, sector, count, address | 70 |
 | `41` | a data read failed | the same four | 70 |
@@ -821,19 +887,29 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `5D` | sound chip memory freed with size 0 | address | this |
 | `5E` | command `38` for no sectors | | 70 |
 | `5F` | unknown grain | | 60 |
+| `60` | unknown meta event in music | its type | 50 |
+| `61` | unknown system-exclusive event in music | | 50 |
+| `62` | unknown event in music | high half of the status byte | 50 |
+| `63` | a sound's data record (command `56`) could not be queued for the main processor | | this |
+| `64` | handle is -1 | | 30 |
+| `65` | handle's place is outside its table | handle | 30 |
+| `66` | more than one sector for the one-sector buffer | count | 70 |
+| `67` | ring: no sound chip memory | bytes | 80 |
+| `68` | ring: no voices | | 80 |
 
-Codes `00` and `18` are not used.
+Codes `00`, `18`, `31` to `33` and `37` are not used.
 
 ## 2.6.8
 
 The driver of *Jak and Daxter: The Precursor Legacy*, the oldest version known. It has music and streams. This
-section gives the differences from 2.8.2, which the rest of this page describes: what is not named here is as
-said there. `sc_v268.py` checks what this version alone does, `sc_v282.py` what it has in common with 2.8.2.
+section gives the differences from 2.8.2, the section behind it: what is not named here is as said there, and
+what is not named there as in US. `sc_v268.py` checks what this version alone does, `sc_v282.py` what it has in
+common with 2.8.2.
 
 **The module.** Module version 2.6 (`0x0206`); the library `snd989` still has version 1.8. The banner names the
 version, 2.6.8, and the libraries' revision, 2.3.0. In memory it takes 143,232 bytes. It takes two functions
-that 2.8.2 does not: sceSdProcBatch from `libsd` (ordinal 15) and sceSifSendCmd from `sifcmd` (ordinal 12). It
-asks for the same libraries as 2.8.2.
+that no later version does: sceSdProcBatch from `libsd` (ordinal 15) and sceSifSendCmd from `sifcmd` (ordinal
+12). It asks for the same libraries as 2.8.2.
 
 **Registers written in one go.** Where several registers of a voice are written one after another, at a key-on,
 a pause, a change of volume, or for the ring, sceSdProcBatch is called once for all of them. The registers,
@@ -883,3 +959,88 @@ address; both are 0.
 
 **Costs.** In instructions of the simulator: 264 in a tick without sounds (2.8.2: 267), 1102 to start an effect
 of one tone (1204), 186 for its `1B` (198).
+
+## 2.8.2
+
+The differences from US, which is 2.9.3. The version of a prototype of *Sly Cooper*, of May 19, 2002; it has
+music. `sc_v282.py` checks what this version alone does, and nearly all scenarios of `sc_module.py` and
+`sc_library.py` hold for it too.
+
+**The module.** Module version 2.8 (`0x0208`); the library `snd989` has version 1.8. The banner names the
+version, 2.8.2, and the libraries' revision, 2.4.3, but no date and no prerelease number. In memory it takes
+145,952 bytes. It takes EnableIntr from `intrman`, FlushDcache from `loadcore` and sceSifSetDma (ordinal 7) from
+`sifman`; it does not take sceSifSetDmaIntr, sceSifGetOtherData, memcpy and sceSdVoiceTransStatus.
+
+**Arguments.** There is no `limit_2meg`: it is reported as unknown, error `0x07`. The size for memory kind 8 has
+no such limit.
+
+**Loading.** The buffer for commands has 4112 bytes and is not filled, that for replies has 160 bytes.
+Interrupts stay disabled in the thread that loads the module, also if all goes well *(read, not run)*. A
+replacement enables them.
+
+**Startup.** After sceSdInit EnableIntr is called for the interrupts `0x24`, `0x28` (the two transfer channels
+of the sound chip) and 9 (the sound chip), in this order. libsd has them enabled already, as far as is known, so
+nothing follows from it; a replacement may call it or not.
+
+**Commands.** There are 84, up to `0x53`. A higher number calls whatever lies behind the table and crashes the
+driver; a replacement does nothing for it, and the result is left alone. So there are no `54` to `5B`: no sounds
+by name, no loads from memory (`57`, `59`), and nothing for the ring's voices. These differ:
+
+| No. | What is different | Page |
+|---|---|---|
+| `06` | no result: the reply word is left alone | [40](40-banks.md) |
+| `10` | both sides at once goes to the wrong core | [20](20-voices.md) |
+| `15`, `18`, `19`, `1B`, `21`, `22` | see there | [30](30-sounds.md) |
+| `2A` to `38`, `4F` | see there | [70](70-streams.md) |
+| `3B` to `40` | see there; `3B` has four words, `3E` three | [80](80-ring.md) |
+| `4D` | another form, below | this |
+
+**Many commands in one call.** After the count come *n* records of 32 bytes each:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | 28 bytes | the command's arguments, from its first word on; the rest is not looked at |
+| 28 | s32 | the command |
+
+A command with more than seven words, or a file name of more than 23 characters, does not fit. The marks and
+results are as in US, and each result has its own place: a command without a result leaves the word that an
+earlier call left there. A call of 4096 bytes holds 127 commands, but the reply buffer only 38 results.
+*Defect:* the results of longer batches are written behind the buffer, into other memory. A replacement has room
+for 127. A `0x4D` in a batch with a count of 0 does nothing and takes no place among the results; what a
+replacement does with another count there is free.
+
+**Bank loads.** The service knows `0x02` to `0x05`; any other number does nothing and gives 0.
+
+**The disc watchdog** does not exist: a read takes as long as the drive needs. A replacement may do the same, or
+break the read off as US does.
+
+**Shutdown** has fewer steps. Steps 4 and the first half of 5 are missing: nothing is written for the reverb,
+and the ring is not closed. In step 7 the driver waits for the timer's end in a loop without sleeping, which
+takes a tick at most.
+
+- *Defect:* with an open ring step 10 waits for ever, for the ring keeps its transfer channel. A replacement
+  closes the ring there as US does, and returns.
+- *Defect:* a data read (`38`) that is under way when streaming is ended with step 5 is lost, and after the next
+  startup no disc read is ever begun again ([70-streams.md](70-streams.md)). A replacement waits for the read,
+  as US does.
+- *Defect:* the driver goes on counting the reverb types as set, and their memory as its own, though the next
+  startup makes the chip's memory all free. The same type is then not set anew, so that the effect stays off,
+  and another type or type 0 frees memory that is free already, which spoils the list. A replacement forgets
+  types and memory at the shutdown, without writing anything.
+- The other defects named under "Shutdown" are here too, the second shutdown that never returns among them. For
+  streams whose reads never end step 5 takes 3 rounds of 480 ticks, without sceCdBreak
+  ([70-streams.md](70-streams.md)).
+
+**Data to the main processor.** Each transfer is waited for in a loop that asks sceSifDmaStat, without sleeping.
+So the defect with one semaphore for all threads cannot occur.
+
+**Callbacks** and export 107 do not exist: nobody is told of banks and of volumes.
+
+**Exports.** There are 105, 0 to 104, and all are as in US but for what the pages say of the commands behind
+them. 105 to 113 do not exist.
+
+**Errors.** `60` to `68` do not exist. So impossible handles are not reported ([30-sounds.md](30-sounds.md)),
+and neither are unknown events in music ([50-midi.md](50-midi.md)).
+
+**Costs.** In instructions of the simulator: 267 in a tick without sounds (US 272), 402 with music that waits
+(407), 526 to start music (526), 606 for its `1B` (628).

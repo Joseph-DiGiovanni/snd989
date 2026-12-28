@@ -21,9 +21,9 @@ POINTERS = {
 }
 # Functions of the game, of which nothing is known
 OUTSIDE = {"callbacks", "error", "memory"}
-# What calls itself does so through these, and they have limits: MOST_NESTED_GRAINS; and only the first of a family,
-# not one of its followers, passes a volume on
-LIMITS = {"block_sound:run_grain": 8, "block_sound:set_volume_pan": 2}
+# What calls itself does so through these, and they have limits: MOST_NESTED_GRAINS; MOST_NESTED_BATCHES and the
+# outer batch; and only the first of a family, not one of its followers, passes a volume on
+LIMITS = {"block_sound:run_grain": 8, "commands:run_batch": 5, "block_sound:set_volume_pan": 2}
 # A thread's functions down to the first that this can not follow, and the size of its stack
 THREADS = [("tick", ["tick_thread"], 4096), ("commands", ["command_thread", "serve", "serve_command"], 4096),
            ("bank loads", ["load_thread", "serve", "serve_load"], 4096), ("transfers", ["transfer_thread"], 2048),

@@ -180,7 +180,7 @@ s32 snd_start_ticks(void);
 void snd_stop_ticks(void);
 s32 snd_load_bank_file(const char *file, s32 offset);
 s32 snd_load_bank_disc(u32 sector, s32 offset);
-void snd_unload_bank(s32 bank);
+s32 snd_unload_bank(s32 bank);
 s32 snd_load_music_file(const char *file, s32 offset);
 s32 snd_load_music_disc(u32 sector, s32 offset);
 void snd_unload_music(s32 music);

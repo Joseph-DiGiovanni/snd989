@@ -15,10 +15,7 @@
 #include "transfer.h"
 #include "voice.h"
 
-/* The arguments have room for 127 commands in one call, and so has the reply for their results, which are
- * between two marks. */
-enum { ARGUMENT_BYTES = 4096, MOST_IN_A_BATCH = 127, REPLY_WORDS = MOST_IN_A_BATCH + 2 };
-enum { LOAD_ARGUMENT_WORDS = 64 };
+enum { ARGUMENT_BYTES = 4096, REPLY_WORDS = 264, LOAD_ARGUMENT_WORDS = 64 };
 
 static u32 *command_arguments;
 static u32 *reply;
@@ -64,7 +61,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
         break;
     case CMD_STOP: snd_stop(); break;
 
-    case CMD_UNLOAD_BANK: snd_unload_bank(a[0]); break;
+    case CMD_UNLOAD_BANK: *result = snd_unload_bank(a[0]); break;
     case CMD_UNLOAD_MUSIC: snd_unload_music(a[0]); break;
     case CMD_LINK_BANKS: snd_link_banks(); break;
     case CMD_LOAD_ERROR: *result = snd_load_error(); break;
@@ -153,16 +150,26 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     }
 }
 
-/* Many commands in one call: a count, and then records of eight words, seven for the arguments and the last
- * for the number of the command. A batch in a batch does nothing. */
-static u32 *run_batch(const u32 *a, u32 *result)
-{
-    enum { RECORD_WORDS = 8, NUMBER = 7 };
-    s32 count = min_s32(*a++, MOST_IN_A_BATCH);
+/* Many commands in one call: a count, and then each with a head of two halves, its number and the bytes of
+ * its arguments. A batch in a batch puts its results into the same row. What is nested deeper than that, or
+ * has no place in the reply, does not run. */
+enum { MOST_NESTED_BATCHES = 4 };
 
-    for (; count > 0; count--, a += RECORD_WORDS)
-        if (a[NUMBER] != CMD_BATCH)
-            run_command(a[NUMBER], a, result++);
+static u32 *run_batch(const u32 *a, u32 *result, int nested)
+{
+    s32 count = *a++;
+
+    if (nested > MOST_NESTED_BATCHES)
+        return result;
+    while (count-- > 0 && result < &reply[REPLY_WORDS - 1]) {
+        u32 command = a[0] & 0xFFFF, bytes = high_half(a[0]);
+        const u32 *arguments = a + 1;
+        if (command == CMD_BATCH)
+            result = run_batch(arguments, result, nested + 1);
+        else
+            run_command(command, arguments, result++);
+        a = arguments + (bytes + 3) / 4;
+    }
     return result;
 }
 
@@ -173,7 +180,7 @@ static void *serve_command(int command, void *arguments, int size)
     (void)size;
     reply[0] = SND_REPLY_MARK;
     if (command == CMD_BATCH)
-        end = run_batch(arguments, &reply[1]);
+        end = run_batch(arguments, &reply[1], 0);
     else
         run_command(command, arguments, &reply[1]);
     *end = SND_REPLY_MARK;

@@ -331,6 +331,30 @@ def batch_results_in_order(d):
     d.check("the word after the end mark", batch(d, [(0x0A, 1)], extra=2))
 
 
+@scenario(versions=("2.9.3",))
+def batch_pads_arguments_to_words(d):
+    d.start()
+    d.check("results", batch(d, [
+        (9, struct.pack("<IB", 2, 77)), (0x0A, b"\x02"),            # 5 bytes and 1
+        (9, struct.pack("<IH", 3, 88)), (0x0A, b"\x03\x00"),        # 6 and 2
+        (9, struct.pack("<IHB", 4, 99, 0)), (0x0A, b"\x04\x00\x00"), (0x0A, 2)]))
+
+
+@scenario(versions=("2.9.3",))
+def batch_in_a_batch(d):
+    d.start()
+    inner = pack([(0x0A, 1), (9, 1, 300), (0x0A, 1)], d.version)
+    d.check("results", batch(d, [(0x4B,), (0x4D, inner), (0x0A, 2)], extra=2))
+
+
+@scenario(versions=("2.9.3",))
+def batch_of_256(d):
+    d.start()
+    commands = [(9, i // 2 % 7, i) if i % 2 == 0 else (0x0A, i // 2 % 7) for i in range(256)]
+    d.check("results", batch(d, commands)[1::2])
+    d.check("marks", (lambda r: (r[0], r[-1]))(batch(d, commands)))
+
+
 @scenario()
 def batch_runs_within_a_tick(d):
     d.start()
