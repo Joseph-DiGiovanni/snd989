@@ -772,4 +772,14 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
 Differences from PAL. The scenarios are in `sc_sounds.py`, `sc_sounds3.py` and `sc_grains3.py`, and in
 `sc_sounds13.py` for what only this version does.
 
+**Types.** Only streams (4) and block sounds (5) are left. Records of music banks do not play: every start
+gives 0 without an error ([50-midi.md](50-midi.md)). Handles of the types 0 to 3 and from 6 on are stale
+without an error for every command, whatever index they have. Handle -1 (error 0x64) and types 4 and 5 with an
+index beyond the pool (0x65) are as before.
+
 **Commands.** These answer differently; all others on this page have the same words and results.
+
+| No. | Now |
+|---|---|
+| `0x28`; `0x29` | 0; nothing, for any handle |
+| `0x5D` to `0x5F` | block sounds only |

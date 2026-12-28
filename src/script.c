@@ -4,7 +4,6 @@
  * at what the game tells them. */
 #include "music.h"
 
-#include "block_sound.h"
 #include "error.h"
 #include "tick.h"
 
@@ -256,49 +255,10 @@ void snd_set_music_register(u32 handle, s32 number, s32 value)
     tick_release();
 }
 
-/* The registers of music and block sounds, for commands that do not care which it is */
-
-static s8 *registers_of(u32 handle, s32 *count)
+void music_set_registers(u32 handle, const s8 *values)
 {
-    const u32 type = handle >> HANDLE_TYPE_SHIFT & HANDLE_TYPE_MASK;
-    struct sound *s = type == SOUND_GROUP || type == SOUND_BLOCK ? sound_find(handle) : NULL;
+    struct group *g = group_of_handle(handle);
 
-    if (s && s->type == SOUND_GROUP) {
-        *count = GROUP_REGISTERS;
-        return group_of(s)->registers;
-    }
-    if (s && s->type == SOUND_BLOCK) {
-        *count = BLOCK_REGISTERS;
-        return block_of(s)->registers;
-    }
-    *count = 0;
-    return NULL;
-}
-
-s32 snd_get_register(u32 handle, s32 number)
-{
-    s32 count;
-    const s8 *registers = registers_of(handle, &count);
-
-    return (u32)number < (u32)count ? registers[number] : 0;
-}
-
-void snd_set_register(u32 handle, s32 number, s32 value)
-{
-    s32 count;
-    s8 *registers = registers_of(handle, &count);
-
-    if (count == GROUP_REGISTERS)
-        snd_set_music_register(handle, number, (s8)value);
-    else if ((u32)number < (u32)count)
-        registers[number] = value;
-}
-
-void snd_set_registers(u32 handle, const s8 *values)
-{
-    s32 count;
-    s8 *registers = registers_of(handle, &count);
-
-    for (s32 i = 0; i < count; i++)
-        registers[i] = values[i];
+    if (g)
+        memcpy(g->registers, values, sizeof g->registers);
 }

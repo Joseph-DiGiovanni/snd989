@@ -528,3 +528,26 @@ The player, the script operations (0x01 with its fault included) and the arithme
   sequence ends.
 - Command 0x29 with a register above 15 reports error 0x5C and then does nothing.
 - Commands 0x5D to 0x5F also read and write a group's registers; see [60-blocks.md](60-blocks.md).
+
+## 2.9.13
+
+The build of this version that is known has no player for music and none for tone sounds; the banner says so. It has
+block sounds and streams only. The scenarios are in `sc_midi3.py`.
+
+| Asked for | Answer |
+|---|---|
+| a music bank without sequences, by any load | loads as before, with its samples in the sound chip's memory ([40-banks.md](40-banks.md)) |
+| a music bank with sequences, or a sequence file (`0x04`, `0x05`) | loads as in PAL |
+| commands `0x07` and `0x08` | unload, and connect records with their sequences, as before |
+| starting a record of a music bank, by `0x11`, `0x12`, `0x5C` or export 105 | 0, for every kind, without an error, whether its music is loaded or not |
+| `0x1A` and `0x1C` for such a record | as before: whether it loops, and its note |
+| a handle of type 0, 1, 2 or 3 | stale, without an error ([30-sounds.md](30-sounds.md)) |
+| `0x26`, `0x27`, exports 46 and 47 (the level) | as before; it is kept and given back, but nothing uses it. It is not one of the global registers of block sounds ([60-blocks.md](60-blocks.md)) |
+| `0x28`, export 45 (a group's register) | 0 for any handle and number, without an error |
+| `0x29`, export 44 | nothing, without an error |
+| `0x5D` to `0x5F` | block sounds only |
+| exports 81, 82, 83, 85 and 86 (music by hand) | nothing |
+| export 84 (a MIDI pan in degrees) | as before |
+
+The errors 0x1C, 0x1D, 0x4E, 0x59, 0x5C, 0x60 to 0x62 and 0x68 for music do not occur any more. A replacement
+may leave out everything else on this page.

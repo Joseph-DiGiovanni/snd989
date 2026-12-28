@@ -1189,9 +1189,22 @@ comes back with them off.
 **Commands.** There are 104, up to `0x67`. As in PAL are arguments and results of `00` to `64`, with what the
 pages say of what they do, but:
 
+| No. | In 2.9.13 | Page |
+|---|---|---|
+| `28` | **removed**: 0, without an error | |
+| `29` | **removed**: nothing, no result | |
+| `11`, `12`, `5C` | for block sounds only: a record of a music bank gives 0 | 30, 50 |
+| `5D` to `5F` | for block sounds only | 60 |
+
 New are:
 
 **Exports.** There are 126, 0 to 125, as in PAL but for these:
+
+| Ord. | Now | Page |
+|---|---|---|
+| 39, 45 | 0 (45 was `28`) | |
+| 44 | nothing (was `29`) | |
+| 81, 82, 83, 85, 86 | nothing (were for [music by hand](#music-by-hand)) | |
 
 **Errors.** `4F`, `51`, `59` and `5C` are not used any more *(read)*, nor do those of music occur: `1C`, `1D`, `4E`,
 `60` to `62`, and `68` for music ([50](50-midi.md)). New:

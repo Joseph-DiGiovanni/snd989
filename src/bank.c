@@ -14,8 +14,6 @@
 #include "tick.h"
 #include "transfer.h"
 
-enum { PROGRAM_TONES = 32 };            /* as many as a note looks at */
-
 static struct block_bank *first_block_bank;
 static struct music_bank *first_music_bank;
 static struct music_block *first_music;
@@ -353,27 +351,6 @@ void snd_announce_banks(void)
         callback_bank((s32)b, true);
 }
 
-/* Programs */
-
-const struct program *bank_program(const struct music_bank *bank, s32 number)
-{
-    if (number < 0 || number >= bank->program_count) {
-        report_error(ERR_NO_PROGRAM);
-        return NULL;
-    }
-    return &bank->programs[number];
-}
-
-const struct tone *program_next_tone(const struct program *program, s32 note, const struct tone *after)
-{
-    const struct tone *end = program->tones + min_s32(program->tone_count, PROGRAM_TONES);
-
-    for (const struct tone *t = after ? after + 1 : program->tones; t < end; t++)
-        if (note >= t->low_note && note <= t->high_note)
-            return t;
-    return NULL;
-}
-
 /* Sounds of a bank */
 
 /* A record of a music bank, NULL for one that has nothing to play. */
@@ -397,7 +374,7 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
         const struct block_start start = {volume, pan, modifier, bend, -1, -1, NULL};
         return block_play((struct block_bank *)bank, index, &start);
     }
-    r = music_record(bank, index);
+    r = MUSIC ? music_record(bank, index) : NULL;
     if (!r)
         return 0;
     switch (r->kind) {

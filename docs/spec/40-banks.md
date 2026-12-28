@@ -600,3 +600,6 @@ the sequence file's header) are in PAL too.
 
 Differences from PAL. The scenarios are those of `sc_banks.py` that name the version,
 `banks3.waits_for_a_channel` and `banks3.tones_do_not_play`, and two in `sc_sounds13.py`.
+
+**Music banks and sequences** load by all commands, are linked by command 0x08 and unload as in PAL, with the group
+blocks that PAL takes. None of their records can be started ([50-midi.md](50-midi.md)).

@@ -71,6 +71,9 @@ bool part_plays(const struct sequence_block *part);
 /* Runs a script from its first operation on; *position is left after its end. */
 enum event_result script_run(struct sequence *q, const u8 **position);
 
+/* All of a group's registers; those of the game's own numbers are in snd989.h. */
+void music_set_registers(u32 handle, const s8 *values);
+
 /* Functions of the library that do one thing to a part of a group that plays. They get the address of the
  * part's `handle` in the bank. */
 void snd_music_note_on(void *part);
