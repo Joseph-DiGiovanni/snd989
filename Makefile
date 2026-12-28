@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # make                  the driver: build/989snd.irx
-# make MUSIC=1          the driver with music, for games that have it: build/music/989snd.irx
+# make MUSIC=0          the driver without music: build/nomusic/989snd.irx
 # make size             what it takes of the IOP's memory
 # make stack            what its threads need of their stacks at most
 # See docs/BUILDING.md.
@@ -11,9 +11,9 @@ LD      := ld.lld
 SIZE    := llvm-size
 PYTHON  := python3
 
-# 1 for a driver that plays sequences
-MUSIC ?= 0
-BUILD := $(if $(filter 1,$(MUSIC)),build/music,build)
+# 0 for a driver that does not play sequences
+MUSIC ?= 1
+BUILD := $(if $(filter 0,$(MUSIC)),build/nomusic,build)
 
 # iopfixup makes an IRX of a linked object; it is part of https://github.com/Joseph-DiGiovanni/iop-tools
 IOP_TOOLS ?= ../openps2sdk/iop-tools
@@ -69,7 +69,7 @@ stack: $(BUILD)/989snd.irx
 	$(PYTHON) src/stack.py $(BUILD)
 
 clean:
-	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/music
+	rm -rf build/*.o build/*.s build/*.d build/989snd.* build/tables build/nomusic
 
 .DELETE_ON_ERROR:
 .PHONY: all size stack clean

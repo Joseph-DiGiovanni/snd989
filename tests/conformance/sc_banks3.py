@@ -8,7 +8,7 @@ import tempfile
 import harness
 import makebank as mb
 from harness import scenario
-from sc_banks import effects, patched, play, state
+from sc_banks import effects, patched, play, sound_memory, state
 
 FROM_13 = ("2.9.13",)
 
@@ -143,6 +143,29 @@ def tones_do_not_play(d):
     d.check("first bank", d.cmd(0x11, -1, 0, 0x400, 0, 0, 0), 0)
     d.cmd(6, bank)
     d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+
+
+# ---- from the disc, and what goes wrong ----
+
+@scenario(versions=("3.0.0",), iso=disc, skip=("callback",))
+def loads_from_sectors(d):
+    """Commands 0x03 and 0x05, export 10 with a place, and the hook after a load and by export 110."""
+    d.start()
+    catch_errors(d)
+    d.sim.write(at := d.sim.alloc(8), [d.sim.callback(2, args=2), 0])
+    export(d, 107, at)
+    first = d.load(3, 20, 0)
+    second = export(d, 10, 18, 4096, 0x100000, 0)
+    d.check("loaded", (first != 0, second != 0), (True, True))
+    sound_memory(d, effects(4)[-512:], at=0x100000)
+    export(d, 110)
+    calls = [(r.a0 == first & 0xFFFFFFFF, r.a0 == second & 0xFFFFFFFF, r.a1) for r in d.sim.trace("callback") if r.id == 2]
+    d.check("hook", calls, [(True, False, 1), (False, True, 1)] * 2)
+    d.seen = len(d.sim.trace("callback"))
+    music = d.cmd(3, 40, 0)
+    d.check("reads", [(r.sector, r.count) for r in d.sim.trace("cd_read")])
+    d.cmd(6, music)
+    d.cmd(1)
 
 
 @scenario(versions=("2.9.13", "3.0.0"))

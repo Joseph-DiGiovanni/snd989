@@ -1,7 +1,7 @@
 # Building
 
     make
-    make MUSIC=1            # the driver with music
+    make MUSIC=0            # the driver without music
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
@@ -9,9 +9,8 @@
 The result is `build/989snd.irx`. A game wants the file under the name the
 original has on its disc, `989SND.IRX`.
 
-Version 2.9.13 was built without music for *Going Commando*, and so is this driver: it loads, connects and
-unloads music banks and sequences, but plays nothing of them. With `MUSIC=1` it has what version 2.9.8 can do with
-them, and the result is `build/music/989snd.irx`. `make size` and `make stack` take `MUSIC=1` too. The option leaves
+With `MUSIC=0` the driver has no music: it loads, connects and unloads music banks and sequences, but plays nothing of
+them, and the result is `build/nomusic/989snd.irx`. `make size` and `make stack` take `MUSIC=0` too. The option leaves
 out whole files, `src/music.c` and `src/script.c`. What the others do for music they ask for with
 `if (MUSIC)`, a constant.
 
@@ -56,15 +55,15 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2760 | 1336 | a sound has ended; then grains, see below |
+| tick | 4096 | 3080 | 1016 | a script of music stops a sound; then grains, see below |
 | commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 408 | 1128 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 344 | 1704 | the start of a read |
+| disc reads | 2048 | 344 | 1704 | the start of a read from a ring in memory |
 | disc results | 2048 | 616 | 1432 | the header of a file whose voices are taken from others |
 
-With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3080 bytes. The rest is the same.
+With `MUSIC=0` the tick takes 2760 bytes. The rest is much the same.
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 296

@@ -8,7 +8,7 @@ import harness
 import makebank as mb
 from sc_banks import files, name
 from sc_banks3 import catch_errors, disc, errors, export
-from sc_midi import end, on
+from sc_midi import SLOW, bank, end, on, play, tone
 
 scenario = functools.partial(harness.scenario, versions=())
 WITH_3_0 = ("3.0.0",)
@@ -24,6 +24,22 @@ def squared(x):
 def level(velocity, channel, tones, instrument, sound):
     a = 258 * squared(velocity * channel // 127) * squared(tones) // 127
     return min(a * squared(instrument) // 127 * squared(sound) // 127, 0x7FFE)
+
+
+@scenario(versions=WITH_3_0)
+def ramps_by_speed(d):
+    """Mode 4 of 0x22: the time is that for 127."""
+    d.start()
+    for first, goal in ((1024, 0), (1024, 512), (300, 1024)):
+        play(d, bank([on() + end()], kind=4), start=False, volume=first)
+        d.ticks(3)
+        d.cmd(0x22, d.h, goal, 240, 4)
+        seen = [d.voice(d.playing()[0])["volume_left"]]
+        for _ in range(250):
+            d.ticks(1)
+            seen.append(d.voice(d.playing()[0])["volume_left"])
+        moved = [i for i in range(250) if seen[i + 1] != seen[i]]
+        d.check(f"{first} to {goal}", (seen[-1], moved[-1] if moved else 0))
 
 
 # ---- loading ----
@@ -58,3 +74,19 @@ def sequence_files_by_export(d):
     d.sim.free(at)
     d.check("memory", free - d.sim.call("sysmem", 8), 0)
     d.check("hook", [r for r in d.sim.trace("callback") if r.id == 2], [])
+
+
+@scenario(versions=WITH_3_0)
+def shutdown(d):
+    """With a group that plays, and sequences of their own."""
+    d.start()
+    play(d, bank([on() + end()], programs=[mb.program([tone(adsr2=SLOW)])]), start=False)
+    d.ticks(4)
+    since = d.sim.time + 1e-6
+    d.cmd(1)
+    d.check("writes", [(r.register, r.where, r.value) for r in d.sim.trace("set_param", "set_switch") if r.time >= since])
+    d.start()
+    d.at = 0
+    play(d, bank([on() + end()]), start=False)
+    d.ticks(3)
+    d.check("again", (len(d.playing()), d.cmd(0x4A) < FREE), (1, True))
