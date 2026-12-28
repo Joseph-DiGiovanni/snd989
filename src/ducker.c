@@ -19,17 +19,12 @@ static struct {
 } duckers[DUCKERS];
 static s32 factors[SOUND_CHANNELS];
 
-static void reset_factors(void)
-{
-    for (int i = 0; i < SOUND_CHANNELS; i++)
-        factors[i] = FULL;
-}
-
 void duckers_reset(void)
 {
     for (int i = 0; i < DUCKERS; i++)
         duckers[i].trigger = NO_TRIGGER;
-    reset_factors();
+    for (int i = 0; i < SOUND_CHANNELS; i++)
+        factors[i] = FULL;
 }
 
 s32 ducker_scale(s32 volume, s32 channel) { return volume * factors[channel] / FULL; }
@@ -58,37 +53,49 @@ void snd_set_ducker(s32 number, const struct snd_ducker *d)
     tick_release();
 }
 
-/* The factors of all the channels that have changed get the level of each ducker that moves, whether it is
- * for them or for one before it. The original does so, and a game can hear it. */
-void duckers_tick(void)
+/* A channel gets the lowest level of the duckers that are for it, whether they move or not. */
+static s32 factor_of(int channel)
 {
-    u32 active = 0, changed = 0;
+    s32 factor = FULL;
 
     for (int i = 0; i < DUCKERS; i++)
-        if (duckers[i].trigger != NO_TRIGGER)
-            active = 1;
-    if (!active)
+        if (duckers[i].trigger != NO_TRIGGER && duckers[i].channels >> channel & 1)
+            factor = min_s32(factor, duckers[i].level);
+    return factor;
+}
+
+/* While no ducker is on, or all that are on rest at the full level, the channels stay as they are, even if one that
+ * turned them down is gone. The original does so, and a game can hear it. */
+void duckers_tick(void)
+{
+    u32 active;
+    bool any = false, at_work = false;
+
+    for (int i = 0; i < DUCKERS; i++)
+        any |= duckers[i].trigger != NO_TRIGGER;
+    if (!any)
         return;
     active = voices_active_channels();
     for (int i = 0; i < DUCKERS; i++) {
-        s32 level = duckers[i].level;
+        bool triggered;
 
         if (duckers[i].trigger == NO_TRIGGER)
             continue;
-        if (active >> duckers[i].trigger & 1)
-            level = max_s32(level - duckers[i].step_down, duckers[i].goal);
+        triggered = active >> duckers[i].trigger & 1;
+        at_work |= duckers[i].channels && (triggered || duckers[i].level != FULL);
+        if (triggered)
+            duckers[i].level = max_s32(duckers[i].level - duckers[i].step_down, duckers[i].goal);
         else
-            level = min_s32(level + duckers[i].step_up, FULL);
-        if (level != duckers[i].level) {
-            if (!changed)
-                reset_factors();
-            changed |= duckers[i].channels;
-            duckers[i].level = level;
-        }
-        for (int channel = 0; channel < SOUND_CHANNELS; channel++)
-            if (changed >> channel & 1)
-                factors[channel] = min_s32(factors[channel], level);
+            duckers[i].level = min_s32(duckers[i].level + duckers[i].step_up, FULL);
     }
-    if (changed)
-        voices_write_channel_volumes(changed);
+    if (!at_work)
+        return;
+    for (int channel = 0; channel < SOUND_CHANNELS; channel++) {
+        s32 factor = factor_of(channel);
+
+        if (factor == factors[channel])
+            continue;
+        factors[channel] = factor;
+        voices_write_channel_volumes(1u << channel);
+    }
 }

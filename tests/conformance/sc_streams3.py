@@ -793,6 +793,47 @@ def voices_of_a_stopped_stream_are_kept(d):
         d.ticks(400)
 
 
+@new_scenario(versions=("2.9.8", "2.9.13"))
+def voices_let_go_go_by_the_place_of_their_stream(d):
+    """Whether 0x09 writes to a voice that dies away, and whether it triggers a ducker: by the pause of the stream that had it, or
+    of the one that has its place in the table by now. Here always."""
+    for ended in ("plays", "cued", "paused"):
+        cued = ended != "plays"
+        for new in (None, 0, CUED):
+            setup(d, 4)
+            for channel, voice in ((5, 0), (1, 0), (2, 10), (4, 20)):
+                d.cmd(0x4E, channel, voice, voice)
+            b = d.bank(bank(sound([tone(adsr2=0x9FD0, priority=50), wait()], channel=5), sound([tone(), wait()], channel=4)))
+            d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+            d.ticks(5)
+            old = play(d, "two", channel=1, flags=CUED if ended == "cued" else 0)
+            d.ticks(2)                                      # it has the voice, and is stopped before its key-on
+            if ended == "paused":
+                d.cmd(0x2D, old)
+            d.cmd(0x2F, old)
+            d.ticks(25)
+            if new is not None:
+                handle = play(d, "long", channel=2, flags=new)
+                d.check("the place", handle >> 16 & 0xFF, old >> 16 & 0xFF)
+                d.ticks(3)
+            name = f"{ended} {new}"
+            d.check(f"{name}: dies away", d.cmd(0x42, 0) & 1, 1)
+            start = mark(d)
+            d.cmd(0x09, 1, 700)
+            d.check(f"{name}: written", bool(writes(d, start, "VOLL")), True)
+            d.cmd(0x09, 1, 1024)
+            d.cmd(0x11, b, 1, 1024, 0, 0, 0)
+            d.ticks(4)
+            d.cmd(0x60, 0, 1, 1 << 4, 0, 0, 0, 0)           # channel 1 turns channel 4 down to 0
+            d.ticks(8)
+            d.check(f"{name}: triggers", d.voice(20)["volume_left"] == 0, True)
+            d.cmd(0x60, 0, -1, 0, 0, 0, 0, 0)
+            d.cmd(0x18)
+            d.ticks(400)
+            d.cmd(0x35)
+            d.cmd(0x0D, 0, 0)
+
+
 @new_scenario()
 def closing_waits_for_data_first(d):
     """The streams go on until the data read is done."""

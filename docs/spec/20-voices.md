@@ -796,3 +796,23 @@ only this version does is in `sc_sounds13.py`.
   the versions before and after it write every time.
 - **Channel 15**, "no channel", has the volume 0 for command 0x0A, not 1024. Nothing uses it: a voice of this
   channel is as loud as before, and 0x09 refuses the channel. This, too, is so in 2.9.13 alone.
+
+### Ducking
+
+Command 0x60, the steps of the levels and the way in which a factor enters the volume are as in PAL. Of the
+faults named there only the last one is left, in part. In every fourth tick, if at least one ducker is on:
+
+1. A channel counts as triggered when a voice of it in state 1 or 4 belongs to a sound or stream that is not paused. A
+   cued stream that has not been let go is paused. Voices that are releasing count until they are free. Those that a
+   stream has let go always count, as in PAL.
+2. Each ducker that is on makes its step as in PAL.
+3. If none of the duckers was triggered or had a level below 0x10000 before its step, nothing else happens. One whose
+   mask is 0 does not count for this.
+4. Otherwise each channel's factor is the lowest present level of the duckers that are on and have the channel in their
+   mask, 0x10000 if there is none. Duckers that rest count like those that move.
+5. The voices of the channels whose factor has changed are written, also those of paused sounds, and nothing else. A
+   voice of volume 0 is written too: the factor decides, not the volume.
+
+Because of 3, and because nothing happens when no ducker is on, the channels of a ducker that is switched off or
+set anew stay low until a ducker that is on, the one set anew included, is triggered or comes back. A
+replacement has to do the same.

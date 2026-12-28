@@ -631,7 +631,7 @@ u32 voices_active_channels(void)
     u32 channels = 0;
 
     for (const struct voice *v = voices; v < voices + VOICES; v++)
-        if (has_sound(v))
+        if (has_sound(v) && !(v->owner && v->owner->paused))
             channels |= 1u << v->channel;
     return channels;
 }

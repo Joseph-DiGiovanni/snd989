@@ -2,9 +2,12 @@
 """Voices of version 2.9.13 where they differ from 2.9.8.
 
 As in sc_voices.py, values that docs/spec/20-voices.md gives by a rule are compared with that rule."""
+import random
+
+import sc_streams3 as streams
 import sc_voices as old
 from harness import scenario
-from sc_voices import effect_bank, expect, mark, plain, play, trunc, writes
+from sc_voices import effect_bank, expect, mark, plain, play, registers, trunc, writes
 FROM_13 = ("2.9.13",)
 FULL = 0x10000
 CURVE = old.NEW_CURVE
@@ -37,7 +40,7 @@ def pair(a, pan=0, channel_volume=0x400, factor=FULL, **options):
     return tuple(register(x, channel_volume, factor) for x in pan_pair(a, pan, **options))
 
 
-@scenario(versions=FROM_13)
+@scenario(versions=("2.9.13",))
 def ducked_voices_are_written_once(d):
     """Two duckers that move in the same run: each voice gets its volumes once, in every fourth tick."""
     d.start()
@@ -52,21 +55,149 @@ def ducked_voices_are_written_once(d):
     expect(d, "writes", [n for _, n, _ in writes(d, m)], ["VOLL[0]", "VOLR[0]"] * 2)
 
 
-@scenario(versions=FROM_13)
+def next_run(d):
+    """Goes on to the end of the next tick in which the duckers run."""
+    d.ticks(4 - d.cmd(0x41) % 4)
+
+
+@scenario(versions=("2.9.13",))
+def duckers_at_random(d):
+    """Which voices are written in each run and with what: each channel's lowest level, if its factor has changed,
+    and only if a ducker that is on was triggered or on its way back."""
+    d.start()
+    bank = d.bank(effect_bank(*(plain(c) for c in range(7))))
+    for seed in range(6):
+        r = random.Random(seed)
+        duckers, factors, volumes, sounds = [None] * 4, [FULL] * 7, [0x400] * 7, []
+        got, wanted = [], []
+        next_run(d)
+        for _ in range(60):
+            kind = r.random()
+            if kind < 0.25 and len(sounds) < 20:
+                channel = r.randrange(7)
+                sounds.append((play(d, bank, channel), channel))
+            elif kind < 0.32 and sounds:
+                d.cmd(0x15, sounds.pop(r.randrange(len(sounds)))[0])
+            elif kind < 0.38:
+                channel = r.randrange(7)
+                volumes[channel] = r.choice([0, 300, 0x400])
+                d.cmd(0x09, channel, volumes[channel])
+            elif kind < 0.45:
+                number = r.randrange(4)
+                duckers[number] = None
+                d.cmd(0x60, number, -1, 0, 0, 0, 0, 0)
+            elif kind < 0.58:
+                number, trigger, mask = r.randrange(4), r.randrange(7), r.randrange(1 << 15)
+                target = r.choice([0x2000, 0x8000, 0xFFFF, FULL])
+                times = [r.choice([0, 0x4000, 0x10000]) for _ in range(2)]
+                duckers[number] = [trigger, mask, target, *(max(1, (FULL - target) // max(1, t * 30 >> 16)) for t in times), FULL]
+                d.cmd(0x60, number, trigger, mask, target, *times, 0)
+            d.ticks(3)
+            start, active = mark(d), False
+            d.ticks(1)
+            for ducker in filter(None, duckers):
+                trigger, _, target, down, up, now = ducker
+                if any(c == trigger for _, c in sounds):
+                    active, ducker[5] = True, max(target, now - down)
+                elif now != FULL:
+                    active, ducker[5] = True, min(FULL, now + up)
+            after = factors
+            if active:
+                after = [min([x[5] for x in duckers if x and x[1] >> c & 1], default=FULL) for c in range(7)]
+            value = lambda c: old.register(23168, volumes[c] * after[c] >> 16)
+            wanted.append(sorted(value(c) for _, c in sounds if after[c] != factors[c]))
+            got.append(sorted(v for _, name, v in writes(d, start) if name.startswith("VOLL")))
+            factors = after
+        expect(d, f"written, {seed}", got, wanted)
+        for number in range(4):         # and all back to where it was
+            d.cmd(0x60, number, -1, 0, 0, 0, 0, 0)
+        d.cmd(0x18)
+        d.cmd(0x60, 0, 0, 0x7FFF, FULL, 0, 0, 0)          # triggered at the full level
+        play(d, bank)
+        d.ticks(8)
+        d.cmd(0x18)
+        d.ticks(12)
+        d.cmd(0x60, 0, -1, 0, 0, 0, 0, 0)
+        for channel in range(7):
+            d.cmd(0x09, channel, 0x400)
+
+
+@scenario(versions=("2.9.13",))
+def ducker_that_is_switched_off(d):
+    """Its channels stay low, for new sounds too, until a ducker that is on moves."""
+    d.start()
+    bank = d.bank(effect_bank(plain(1), plain(2), plain(3)))
+    low, full = old.register(23168, 0x100), old.register(23168)
+    volumes = lambda: [d.voice(v)["volume_left"] for v in d.playing()]
+    play(d, bank)
+    play(d, bank, 1)
+    d.cmd(0x60, 0, 2, 0b10, 0x4000, 0, 0, 0)
+    d.ticks(8)
+    expect(d, "lowered", volumes(), [low, full])
+    start = mark(d)
+    d.cmd(0x60, 0, 2, 0b10, 0x4000, 0, 0, 0)
+    d.ticks(12)
+    expect(d, "set anew", (volumes(), writes(d, start)), ([low, full], []))
+    d.cmd(0x60, 0, -1, 0, 0, 0, 0, 0)
+    d.ticks(12)
+    play(d, bank)
+    d.ticks(8)
+    expect(d, "switched off", volumes(), [low, full, low])
+    d.cmd(0x60, 1, 3, 0b1000, 0x4000, 0, 0, 0)
+    d.ticks(8)
+    expect(d, "another that rests", volumes(), [low, full, low])
+    d.cmd(0x60, 1, 3, 0, 0x4000, 0, 0, 0)
+    play(d, bank, 2)
+    d.ticks(8)
+    expect(d, "one with an empty mask", volumes(), [low, full, low, full])
+    d.cmd(0x60, 1, 3, 0b1000, 0x4000, 0, 0, 0)
+    d.ticks(8)
+    expect(d, "another is triggered", volumes(), [full, full, full, low])
+
+
+@scenario(versions=("2.9.13",), iso=streams.disc)
+def pauses_and_duckers(d):
+    """What is paused triggers nothing, but voices of a paused sound are written."""
+    streams.setup(d, 2)
+    bank = d.bank(effect_bank(plain(1), plain(2)))
+    low, full = old.register(23168, 0x100), old.register(23168)
+    lowered = play(d, bank)
+    d.cmd(0x60, 0, 2, 0b10, 0x4000, 0, 0, 0)
+    for name, start, go_on in (("sound", lambda: play(d, bank, 1), 0x14), ("stream", lambda: streams.play(d, "long"), 0x2E)):
+        trigger = start()
+        d.ticks(40)
+        expect(d, f"{name} plays", registers(d, 0)[0], low)
+        d.cmd(0x13, trigger)
+        d.ticks(8)
+        expect(d, "paused", registers(d, 0)[0], full)
+        d.cmd(0x13, lowered)
+        d.cmd(go_on, trigger)
+        d.ticks(8)
+        expect(d, "goes on, the other paused", registers(d, 0)[0], low)
+        d.cmd(0x14, lowered)
+        d.cmd(0x15, trigger)
+        d.ticks(40)
+        expect(d, "stopped", registers(d, 0)[0], full)
+    streams.play(d, "long", flags=1)
+    d.ticks(40)
+    expect(d, "cued", registers(d, 0)[0], full)
+
+
+@scenario(versions=("2.9.13",))
 def split(d):
-    """Command 0x0D as before; reserving the voices leaves them silent."""
+    """Command 0x0D as before; reserving the voices leaves them silent. Without reverb the mixer stays as it is."""
     d.start()
     m = mark(d)
     d.cmd(0x0D, 1, 1)
-    expect(d, "on", [w[1:] for w in writes(d, m)], [("MMIX[1]", 0xF0F)])
+    expect(d, "on", [w[1:] for w in writes(d, m)], [("MMIX[1]", 0xF0F)] * True)
     expect(d, "split", [d.cmd(0x44, c, 126) for c in (0, 1, 2, 15, 1)], [24, 0, 25, 26, 1])
     m = mark(d)
     d.cmd(0x0D, 0, 0)
-    expect(d, "off", [w[1:] for w in writes(d, m)], [("MMIX[1]", 0xF0C)])
+    expect(d, "off", [w[1:] for w in writes(d, m)], [("MMIX[1]", 0xF0C)] * True)
     expect(d, "whole", [d.cmd(0x44, c, 126) for c in (1, 0)], [2, 3])
 
 
-@scenario(versions=FROM_13)
+@scenario(versions=("2.9.13",))
 def priority_of_a_byte(d):
     """With a game volume below 0 the priority that falls with it goes round below -128, and one below 0 neither steals nor
     is stolen."""
@@ -91,7 +222,7 @@ def priority_of_a_byte(d):
     expect(d, "of two", (d.sim.call("snd989", 72, 0, 60), d.cmd(0x19, other)), (1, 0))
 
 
-@scenario(versions=FROM_13)
+@scenario(versions=("2.9.13",))
 def lock_of_another_thread(d):
     """Export 71 fails while another thread has the lock. Anyone can release it."""
     d.start()
@@ -145,7 +276,7 @@ def reverb_writes(d, since=0):
     return out
 
 
-@scenario(versions=FROM_13)
+@scenario(versions=("2.9.13",))
 def reverb_type_of_a_fresh_driver(d):
     """No type at all, -1, is what a core has after the start: it is passed on and changes nothing."""
     d.start()
