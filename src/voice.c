@@ -251,12 +251,9 @@ void voices_reset(void)
         lock_semaphore = CreateSema(&lock);
         change_semaphore = sema_make(1);
     }
-    /* What the last sound has left in a voice stays, also after a restart. A stream there can show it. */
-    for (struct voice *v = voices; v < voices + VOICES; v++) {
-        v->state = VOICE_FREE;
-        v->last_key = KEY_NONE;
-        v->priority = 0;
-    }
+    /* A stream that starts on a voice shows what the last sound left there, also after a restart. */
+    for (struct voice *v = voices; v < voices + VOICES; v++)
+        *v = (struct voice){.pair = v->pair};
     first_playing = last_playing = NULL;
     for (int core = 0; core < CORES; core++)
         pending_on[core] = pending_off[core] = reverb_marks[core] = 0;
@@ -326,13 +323,12 @@ static void enter_playing(struct voice *v)
     last_playing = v;
 }
 
-/* The voice still names its last sound. While a stream has it, or the game, a pause of that sound mutes it,
- * too, as in the original. */
 void voice_free(struct voice *v)
 {
     if (v->state == VOICE_PLAYING)
         list_remove(v);
     v->state = VOICE_FREE;
+    v->owner = NULL;                /* the memory of streams goes away with them */
 }
 
 static bool voice_is_free(const struct voice *v) { return v->state == VOICE_FREE; }
@@ -340,7 +336,7 @@ static bool voice_is_free(const struct voice *v) { return v->state == VOICE_FREE
 /* Tells the owner that the voice is not its any more. */
 static void leave_owner(struct voice *v)
 {
-    if (v->state == VOICE_PLAYING && v->owner)
+    if (v->owner)
         sound_voice_lost(v->owner, v);
 }
 
@@ -377,6 +373,7 @@ struct voice *voice_allocate(s32 channel, s32 priority)
         leave_owner(v);
         voice_free(v);
     }
+    v->owner = NULL;
     v->state = VOICE_ALLOCATED;
     v->start_tick = tick_count;
     v->priority = priority;
@@ -516,6 +513,7 @@ void voice_stop(struct voice *v)
 
 void voice_let_go(struct voice *v)
 {
+    v->owner = NULL;
     v->priority = 0;
     enter_playing(v);
     voice_stop(v);

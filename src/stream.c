@@ -68,6 +68,7 @@ static bool add_voice(struct stream *s)
     v = voice_allocate(s->sound.channel, PRIORITY_KEPT);
     if (v) {
         v->state = VOICE_STREAM;
+        v->owner = &s->sound;
         s->voices[s->voice_count++] = voice_number(v);
     }
     voices_unlock();

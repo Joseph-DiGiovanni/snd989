@@ -431,7 +431,7 @@ static void stop_sequence(struct sound *s, bool silence)
         voices_silence(mask);
     } else {
         for (struct voice *v = voices; v < voices + VOICES; v++)
-            if (v->state == VOICE_PLAYING && v->owner == s && !v->in_release)
+            if (v->owner == s && !v->in_release)
                 voice_stop(v);
     }
     voices_unlock();

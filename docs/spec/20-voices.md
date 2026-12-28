@@ -70,7 +70,7 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 |---|---|
 | 0 | free |
 | 1 | playing: keyed on for a tone, or releasing after its key off |
-| 2 | allocated. A tone's voice is in this state only until it is started, under the same lock |
+| 2 | allocated. A tone's voice is in this state only until it is started, under the same lock; the ring's voices stay in it |
 | 3 | reserved from outside with command 0x44 |
 | 4 | held by a stream |
 
@@ -109,7 +109,7 @@ Input: a channel and a priority. A channel above 7 counts as 7.
    no voice and the result is -1.
 
 A voice of equal priority is therefore stolen. Priorities 126 and 127 cannot be stolen by anything. Streams
-ask with 127.
+and the ring ask with 127.
 
 With a range whose first voice is above its last (0x4E allows it), step 1 finds nothing and the first voice
 alone is the candidate, even when it is free.
@@ -136,7 +136,8 @@ was *read, not run*.) A voice that has been reserved a second time cannot be tol
 game has to forget a voice that it lost.
 
 Only command 0x18 (stop everything, [30-sounds.md](30-sounds.md)) touches reserved voices: it silences all 48,
-as described below, so it writes volume 0 and a key off for them and frees those whose priority is not 127.
+as described below, so it writes volume 0 and a key off for them and frees those whose priority is not 127. It
+does the same to the ring's voices, which have priority 127 and so stay allocated.
 
 Exports 90 and 91 put a voice (core 0 or 1, bit 0 to 23) into the pending key-on and key-off masks of the next
 tick. Export 90 leaves the voice's reverb mark as it was. Export 91 also withdraws a pending key on.
@@ -285,7 +286,7 @@ A tone with priority 127 is never freed by its end or by silencing: its sound en
 state 1 for good, silent, and cannot be stolen. Bank tones must not use 127. A replacement should free such a
 voice like any other.
 
-Streams and reserved voices are not checked this way. A stream takes one voice for each of its files
+Streams, the ring and reserved voices are not checked this way. A stream takes one voice for each of its files
 when it is started; a file of several channels takes the voices for its other channels only when its header
 has been read, one after another in the order of the channels, each by the choice above. When a stream ends or
 has been stopped, all its voices enter state 1 with priority 0, in the order of its channels, and their key
@@ -312,29 +313,20 @@ Consequences to keep:
   present sample at that level.
 - A releasing voice still names the entry of the sound it belonged to. If a new sound has got that entry,
   pausing the new one also stops the old voice.
-- A voice goes on naming its last sound when a stream takes it (`0x2C`) or `0x44` reserves it. So while that sound
-  still plays, for instance an effect that waits in its grains, or a new sound that has got its entry, pausing it
-  (`0x13`, `0x16`) writes 0 to `VOLL`, `VOLR` and `PITCH` of such a voice, and continuing it (`0x14`, `0x17`)
-  writes all three from what the voice remembers. The stream falls silent, or goes on louder or at another pitch:
-  the volumes are the stream's own present ones, and the pitch is that of the note, the tone, the bend and the pitch
-  modifier the voice had in the sound. A reserved voice gets the volumes and the pitch it had in the sound. A free
-  voice is not written. Neither is one that another sound has taken, which it names then, nor that of a stream after
-  its key-off. *Defect:* the original looks the tone up in the bank's memory once more. If the bank has been unloaded
-  since, any pitch can come out. A replacement writes the pitch the voice had.
 
 ## Volume
 
 ### From volumes to the pair
 
-Volumes multiply on a scale of 0 to 127 and give an amplitude A of 0 to 32512 (127 * 256):
+Volumes multiply on a scale of 0 to 127 and give an amplitude A of 0 to 32766 (127 * 258):
 
 ```
-tone sound   A = trunc(trunc(256 * sound * tone / 127) * program / 127)
-effect       A = trunc(256 * tone * sound / 127)
-music        A = trunc(trunc(trunc(256 * n * tone / 127) * program / 127) * sound / 127),
+tone sound   A = trunc(trunc(258 * sound * tone / 127) * program / 127)
+effect       A = trunc(258 * tone * sound / 127)
+music        A = trunc(trunc(trunc(258 * n * tone / 127) * program / 127) * sound / 127),
              n = trunc(velocity * MIDI channel volume / 127)
-stream       A = trunc(trunc(256 * sound * channel / 127) * part / 127)
-ring         A = 256 * v,   v = trunc(volume * 127 / 1024) (arithmetic shift by 10)
+stream       A = trunc(trunc(258 * sound * channel / 127) * part / 127)
+ring         A = 258 * v,   v = trunc(volume * 127 / 1024) (arithmetic shift by 10)
 ```
 
 *sound* is the sound's present volume, 0 to 127, whose making from the 1024ths of a command is on the sound's
@@ -353,11 +345,7 @@ stream       pan = sound + channel
 ring         pan = its own
 ```
 
-The sum is brought into 0 to 359 by adding or subtracting 360, and `i = (pan + 90) mod 360`. (*Defect:* one that
-is negative only for music and streams. Down to -90 this makes no difference. Below, the original reads outside its
-table, and any loudness can come out: for a tone sound whose pan is below 0, for an effect whose tone takes its pan
-from a register below 0 ([60-blocks.md](60-blocks.md)), and for a ring opened with such a pan. A replacement brings
-every sum into the range.) With the pan
+The sum is brought into 0 to 359 by adding or subtracting 360, and `i = (pan + 90) mod 360`. With the pan
 table P (180 entries of a left and a right value, below):
 
 ```
@@ -404,8 +392,8 @@ start from (0, 0) and make their pair at once.
 For each side, with *c* the volume (0 to 1024) of the voice's channel, when the channel is 0 to 6:
 
 ```
-x = trunc(value * c / 1024)
-r = sign(x) * trunc(x * x / 32512)
+x = trunc(min(value, 32766) * c / 1024)
+r = sign(x) * trunc(x * x / 32766)
 register = (r & 0xFFFF) >> 1
 ```
 
@@ -413,8 +401,8 @@ A sound on channel 7 or above is not scaled and not squared: r = value.
 
 The register value is a 15-bit two's complement number, floor(r / 2). Bit 15 stays 0, which is the chip's
 fixed volume mode. The square is what makes 1024ths and 127ths sound even; note that it applies to the product
-of all volumes and the pan. The ring writes 2 * r, because its registers have 16 bits
-([80-ring.md](80-ring.md)).
+of all volumes and the pan. The ring in its block mode writes r whole, not halved, because its registers have
+16 bits ([80-ring.md](80-ring.md)).
 
 The channel is the one in the sound's record in the bank for tone sounds, music and effects, and the one in
 the start command for streams.
@@ -423,13 +411,13 @@ Examples, mode 0, the voice newly started, *c* = 1024 unless given:
 
 | Volumes | pan | table | A | pair | `VOLL`, `VOLR` |
 |---|---|---|---|---|---|
-| 127, 127, 127 | 0 | constant power | 32512 | 22988, 22988 | 0x1FBE, 0x1FBE |
-| 127, 127, 127 | 90 | constant power | 32512 | 0, 32512 | 0, 0x3F80 |
-| 127, 127, 127 | 45 | constant power | 32512 | 12440, 30035 | 0x094B, 0x3631 |
-| 127, 127, 127 | 180 | constant power | 32512 | -22988, 22988 | 0x6041, 0x1FBE |
-| 127, 127, 127 | 225 | constant power | 32512 | 30035, -12440 | 0x3631, 0x76B4 |
-| 100, 110, 127; c = 512 | 320 | constant power | 22173 | 20095, 9369 | 0x0610, 0x0151 |
-| 100, 110, 127; c = 512 | 320 | linear | 22173 | 22173, 12316 | 0x0762, 0x0247 |
+| 127, 127, 127 | 0 | constant power | 32766 | 23168, 23168 | 0x1FFE, 0x1FFE |
+| 127, 127, 127 | 90 | constant power | 32766 | 0, 32766 | 0, 0x3FFF |
+| 127, 127, 127 | 45 | constant power | 32766 | 12538, 30270 | 0x095E, 0x369E |
+| 127, 127, 127 | 180 | constant power | 32766 | -23168, 23168 | 0x6001, 0x1FFE |
+| 127, 127, 127 | 225 | constant power | 32766 | 30270, -12538 | 0x369E, 0x76A1 |
+| 100, 110, 127; c = 512 | 320 | constant power | 22346 | 20252, 9442 | 0x061C, 0x0154 |
+| 100, 110, 127; c = 512 | 320 | linear | 22346 | 22346, 12412 | 0x0770, 0x024B |
 
 ### Pan tables
 
@@ -451,7 +439,7 @@ right(i) = 182 * i for i < 90, 16383 for i >= 90
 ```
 
 Command 0x53 chooses between them. Export 92 takes the address of a table of the caller's: 180 pairs of s16,
-left first, on the same scale; it is used in place, not copied. The ring uses the table that is in use, too. A
+left first, on the same scale; it is used in place, not copied. The ring always uses the linear table. A
 change of table or of mode writes nothing: it is used the next time a pair is computed, that is at a new tone
 or at the next volume or pan command of a sound. (For an effect only if that command changes its volume or its
 angle: [30-sounds.md](30-sounds.md).)
@@ -462,12 +450,14 @@ Export 84 turns a MIDI pan *p* (0 to 127) into an angle, as music does: for p < 
 ### Channel volumes and the master
 
 Command 0x09 brings the volume into 0 to 1024. Channel 7 is refused with error 0x53 and nothing changes. For
-any other channel the volume is stored, and then:
+any other channel the volume is stored, then the game's volume hook, if one is registered
+([10-module.md](10-module.md)), is called with the channel and the value brought into range, and then:
 
 - channel 8: `MVOLL` and `MVOLR` of **core 1** (0x0981, 0x0A81) = `trunc(volume * 16383 / 1024)`. This one is
   linear. Core 0 runs through core 1, so this is the volume of everything.
 - others: for channels 0 to 6, `VOLL` and `VOLR` are computed again from the remembered pair and written,
-  voices in rising order, for every voice of that channel in state 1 or 4. The ring's volume is not changed.
+  voices in rising order, for every voice of that channel in state 1 or 4. Then the ring's volume is written
+  again if it plays on this channel.
 
 Channels 9 to 15 keep a volume that nothing uses. There is no check of other channels, neither here nor in
 command 0x0A, which returns the stored value *(read, not run)*; a replacement should ignore them and answer 0.
@@ -598,12 +588,7 @@ Faults:
   0 and with its memory already freed. A replacement should only give the channel back at that time and leave
   the effect off.
 
-When the module is loaded the type is *none* and both depths of both cores are 0. Startup switches the effect of core
-0 off. A shutdown leaves the reverb as it is; see [10-module.md](10-module.md) for the fault that follows from it. The
-depths and the changes that are under way are kept, too. After the next startup a change goes on from where it was, a
-`0x10` starts from the old depth, and a type that is set is switched on with it. A core that has type 0, or never had
-a type, stays so: `0x0E` with 0 leaves a change going for the first and ends it for the second. A core whose type a
-replacement forgets counts as one that never had a type.
+At start-up the type is *none*, both depths of both cores are 0 and the effect of core 0 is switched off.
 
 ### Depth
 
@@ -617,9 +602,7 @@ does, when it is reached).
 
 ### Depth over time
 
-Command 0x10: cores, target depth, time in ticks, sides (1 left, 3 both, anything else right). With 3 the number of
-the core, 0 or 1, is taken for the mask of cores: a mask of 1 then does nothing, and a mask of 2 or 3 fades both
-sides of core 0 and none of core 1. A replacement has to do the same. For each side:
+Command 0x10: cores, target depth, time in ticks, sides (1 left, 3 both, anything else right). For each side:
 
 1. A running change of this side is dropped.
 2. Time 0: the side gets the target at once, as with 0x0F; the other side is written again with its own value.
@@ -657,13 +640,13 @@ streams have it from the stream's own flag.
 
 ## 2.6.8
 
-The differences from 2.8.2, which the rest of this page describes. The volumes, their constants, the choice of
-voices, the ring's pan table, the kept depths of the reverb and `0x10` for both sides are as said there.
+The differences from 2.8.2, the section behind this one. The volumes, their constants, the choice of voices, the
+ring's pan table, the kept depths of the reverb and `0x10` for both sides are as said there.
 
-**What is set in a pause is written at once.** 2.8.2 keeps changes of a paused sound back until it goes on.
-2.6.8 does not look whether the sound is paused: `0x1B`, `0x1E`, `0x1F`, `0x20`, `0x21`, ramps, oscillators and
-bends of a sequence write `VOLL` and `VOLR`, or `PITCH`, of its voices as if it played. The pause had set them
-to 0, so a volume alone is not heard, but volume and pitch together bring the sound back while it counts as
+**What is set in a pause is written at once.** Later versions keep changes of a paused sound back until it goes
+on. 2.6.8 does not look whether the sound is paused: `0x1B`, `0x1E`, `0x1F`, `0x20`, `0x21`, ramps, oscillators
+and bends of a sequence write `VOLL` and `VOLR`, or `PITCH`, of its voices as if it played. The pause had set
+them to 0, so a volume alone is not heard, but volume and pitch together bring the sound back while it counts as
 paused. Continuing it then writes all three, as always. What a change of a channel's volume writes is as in
 2.8.2.
 
@@ -680,3 +663,57 @@ tone sounds, effects and the ring holds for all sounds: down to -90 it makes no 
 original reads outside its table, and a replacement brings the sum into 0 to 359.
 
 **Pan tables.** There is no `0x53`. Export 92 is there.
+
+## 2.8.2
+
+The differences from US. Voices, their choice, theft, ranges, the lock and the pan tables are the same.
+
+**Volume.** The numbers are a little smaller. The amplitude is made with 256 in place of 258, in every formula
+under "From volumes to the pair", so that a full sound has A = 32512. On the way to the register
+
+```
+x = trunc(value * c / 1024)
+r = sign(x) * trunc(x * x / 32512)
+register = (r & 0xFFFF) >> 1
+```
+
+there is no limit to 32766, and the square is divided by 32512 (0x7F00). A full sound in front has the pair
+22988, 22988 and the registers 0x1FBE; one at 90 degrees has 0, 0x3F80. The ring's block mode goes by the same
+numbers.
+
+**The ring** takes the pan table that is in use, as voices do, and not always the linear one: 0x53 and export 92
+change it for the ring, too ([80-ring.md](80-ring.md)).
+
+**Pan below 0.** A pan sum that is negative is not brought into the range by adding 360, but for music and
+streams. Down to -90 this makes no difference. Below, the original reads outside its table, and any loudness can
+come out. A replacement brings the sum into 0 to 359, as in US. It comes from a tone sound whose pan is below 0,
+from an effect whose tone takes its pan from a register below 0 ([60-blocks.md](60-blocks.md)), and from a ring
+opened with such a pan.
+
+**Pause.** A voice goes on naming its last sound when it is freed, and also when a stream takes it (`0x2C`) or
+`0x44` reserves it. So while that sound still plays, for instance an effect that waits in its grains, pausing it
+(`0x13`, `0x16`) writes 0 to `VOLL`, `VOLR` and `PITCH` of such a voice, and continuing it (`0x14`, `0x17`)
+writes all three from what the voice remembers. The stream falls silent, or goes on louder or at another pitch.
+
+- After a stream has taken the voice, the volumes are the stream's own present ones. The pitch is not: it is
+  that of the note, the tone, the bend and the pitch modifier the voice had in the sound.
+- *Defect:* the original looks the tone up in the bank's memory once more. If the bank has been unloaded since,
+  any pitch can come out, and a stream then plays at that speed. A replacement writes the pitch the voice had.
+  This can happen although the old sound has ended, for a voice names the place of its sound, and a new sound
+  that gets this place is then the one that it names.
+- A reserved voice gets the volumes and the pitch it had in the sound.
+- A free voice is not written. Neither is one that another sound has taken, which it names then, nor that of a
+  stream after its key-off.
+
+**Channel volumes.** The volume hook does not exist ([10-module.md](10-module.md)).
+
+**Fading the reverb's depth.** Command 0x10 with sides 3 (both) goes to the wrong core: the number of the core,
+0 or 1, is then taken for the mask of cores. So a mask of 1 does nothing, and a mask of 2 or 3 fades both sides
+of core 0 and none of core 1. With one side, 1 or any other number but 3, it works. A replacement has to do the
+same.
+
+**Shutdown** leaves the reverb as it is; see [10-module.md](10-module.md) for the fault that follows from it.
+The depths and the slides that are under way are kept, too. After the next startup a slide goes on from where it
+was, a `0x10` starts from the old depth, and a type that is set is switched on with it. In US the depths are 0
+then. A core that has type 0, or never had a type, stays so: `0x0E` with 0 leaves a slide going for the first
+and ends it for the second. A core whose type a replacement forgets counts as one that never had a type.
