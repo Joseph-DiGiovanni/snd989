@@ -412,6 +412,32 @@ def script_in_music_without_a_group(d):
     d.check("plays", d.cmd(0x19, h) != 0, True)
 
 
+@scenario(versions=("2.8.2",))
+def register_16_of_no_music(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(0x29, 0, 15, 5)
+    d.cmd(0x29, 0, 16, 0x1FFFF)
+    d.cmd(0x29, 0, -1, 7)
+    errors(d, "errors", [[0x5C, 16, 0xFFFFFFFF, 0], [0x5C, 0xFFFFFFFF, 7, 0]])
+
+
+@scenario(versions=("2.8.2",))
+def register_16_of_music(d):
+    """The error is all that happens to what can be seen."""
+    d.start()
+    catch_errors(d)
+    part_of(d, [events(0, 0x90, 60, 100, *LATER, 0xFF, 0x2F, 0)])
+    d.ticks(2)
+    for number in 0, 15, 16:
+        d.cmd(0x29, d.h, number, 33)
+    d.check("registers", [d.cmd(0x28, d.h, n) for n in range(16)], [33] + [0] * 14 + [33])
+    errors(d, "errors", [[0x5C, 16, 33, 0]])
+    d.ticks(3)
+    d.cmd(0x15, d.h)
+    d.ticks(3)
+
+
 # ---- other ----
 
 @scenario()

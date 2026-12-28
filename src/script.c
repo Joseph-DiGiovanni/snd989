@@ -249,7 +249,9 @@ void snd_set_music_register(u32 handle, s32 number, s32 value)
 
     tick_hold();
     g = group_of_handle(handle);
-    if (g && (u32)number < GROUP_REGISTERS)
+    if ((u32)number >= GROUP_REGISTERS)
+        report_error_with(ERR_MUSIC_REGISTER, number, (s16)value, 0, 0);
+    else if (g)
         g->registers[number] = clamp_s32((s16)value, 0, REGISTER_MAX);
     tick_release();
 }

@@ -390,8 +390,7 @@ s32 snd_reserve_voice(s32 channel, s32 priority)
 
     tick_hold();
     v = voice_allocate(channel, priority);
-    /* The first voice keeps the state of one that is just being started, which other modules can see. */
-    if (v && v != voices)
+    if (v)
         v->state = VOICE_RESERVED;
     tick_release();
     return v ? voice_number(v) : -1;
@@ -400,7 +399,7 @@ s32 snd_reserve_voice(s32 channel, s32 priority)
 void snd_free_voice(s32 number)
 {
     /* It may have been stolen or silenced, and be another's now. */
-    if (snd_voice_state(number) != (number ? VOICE_RESERVED : VOICE_ALLOCATED))
+    if (snd_voice_state(number) != VOICE_RESERVED)
         return;
     tick_hold();
     voice_free(&voices[number]);

@@ -79,15 +79,15 @@ u32 snd_spu_alloc(u32 size)
     int state;
 
     size = round_size(size);
+    if (!size)
+        return 0;
     state = interrupts_off();
     for (struct piece *p = pieces; p < pieces + PIECES; p++)
-        if (p->size && p->size >= size && better(p, best))
+        if (p->size >= size && better(p, best))
             best = p;
     if (best) {
         address = best->address;
-        /* No bytes at all have a place, too, but do not take it. */
-        if (size)
-            cut(best, address, size);
+        cut(best, address, size);
     }
     interrupts_back(state);
     if (!address)
@@ -125,8 +125,10 @@ void snd_spu_free(u32 address, u32 size)
     int state;
 
     size = round_size(size);
-    if (!size)
+    if (!size) {
+        report_error_with(ERR_SPU_FREE_NOTHING, address, 0, 0, 0);
         return;
+    }
     state = interrupts_off();
     for (struct piece *p = pieces; p < pieces + PIECES; p++) {
         if (!p->size)
@@ -198,7 +200,7 @@ u32 spu_alloc_reverb(u32 size)
     }
     interrupts_back(state);
     if (!address && snd_spu_total_free() >= size)
-        report_error(ERR_REVERB_PLACE);
+        report_error_with(ERR_REVERB_PLACE, size, 0, 0, 0);
     return address;
 }
 

@@ -19,9 +19,8 @@ static struct {
 
 /* Volume */
 
-/* The block input's volumes have all 16 bits, where those of voices have 15. The sign is lost, as in the
- * original: a side that is turned round is as loud as can be, and not turned round. */
-static s32 block_volume(s32 side) { return min_s32(2 * (u16)volume_scale(side, ring.channel), 0x7FFF); }
+/* The block input's volumes have all 16 bits, where those of voices have 15. */
+static s32 block_volume(s32 side) { return min_s32(2 * volume_scale(side, ring.channel), 0x7FFF); }
 
 static void write_volume(void)
 {
@@ -37,7 +36,7 @@ static void write_volume(void)
 u32 ring_open(u32 size, s32 volume, s32 pan, s32 channel)
 {
     if (size % 4) {
-        report_error(ERR_NO_RING_MEMORY);
+        report_error(ERR_RING_SIZE);
         return 0;
     }
     if (ring.open)

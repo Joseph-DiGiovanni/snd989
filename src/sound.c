@@ -292,7 +292,12 @@ u32 snd_play(s32 bank, s32 index, s32 volume, s32 pan, s32 modifier, s32 bend)
     return handle;
 }
 
-u32 snd_is_playing(u32 handle) { return sound_find(handle) ? handle : 0; }
+u32 snd_is_playing(u32 handle)
+{
+    if (handle == 0 || handle == SND_NO_HANDLE)
+        return handle;
+    return sound_find(handle) ? handle : 0;
+}
 
 void snd_pause(u32 handle)
 {

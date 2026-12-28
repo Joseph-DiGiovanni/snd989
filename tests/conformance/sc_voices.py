@@ -550,6 +550,35 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
+@scenario(versions=("2.8.2",))
+def exports(d):
+    """The library's own calls: a voice's state, the lock, keys, the pan of MIDI."""
+    d.start()
+    bank = d.bank(effect_bank(plain(flags=1)))
+    call = lambda n, *a: d.sim.call("snd989", n, *a)
+    expect(d, "reserve", call(72, 0, 126), 0)
+    h = play(d, bank)
+    expect(d, "states", [call(69, v) for v in range(3)], [3, 1, 0])
+    m = mark(d)
+    call(90, 0, 5, 0)
+    call(90, 1, 6, 1)
+    call(91, 0, 7)
+    call(90, 0, 8, 0)
+    call(91, 0, 8)
+    d.ticks(1)
+    w = [v for _, _, v in writes(d, m)]
+    expect(d, "keys", w, [0x180, 0, 2, 2] + [0] * 2 + [0x22, 0x40])
+    expect(d, "lock", (call(71, 0), call(71, 0)), (1, 0))
+    call(74)
+    expect(d, "lock again", call(71, 1), 1)
+    call(74)
+    expect(d, "pan", [call(84, p) for p in range(128)],
+           [p * 90 // 64 + 270 if p < 64 else (p - 64) * 90 // 63 for p in range(128)])
+    call(73, 0)
+    expect(d, "free", call(69, 0), 0)
+    d.cmd(0x15, h)
+
+
 # ---- pause ----
 
 @scenario(versions=("2.8.2",))
