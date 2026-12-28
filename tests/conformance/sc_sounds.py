@@ -5,7 +5,7 @@ import math
 import struct
 
 import makebank as mb
-from harness import scenario
+from harness import SINCE_282, scenario
 
 KEEP = 0x7FFFFFFF
 STOP = -4               # the volume of a ramp that ends the sound
@@ -278,6 +278,13 @@ def block_sounds_limit(d):
     d.start()
     bank = d.bank(block_bank([WAIT]))
     d.check("started", [int(start(d, bank) != 0) for _ in range(66)], [1] * 64 + [0, 0])
+
+
+@scenario(versions=SINCE_282)
+def block_sounds_limit_counts_children(d):
+    d.start()
+    bank = d.bank(block_bank([[mb.child(1), mb.child(1), mb.child(1), *WAIT]], [WAIT]))
+    d.check("started", [int(start(d, bank) != 0) for _ in range(17)], [1] * 16 + [0])
 
 
 @scenario()
@@ -846,6 +853,55 @@ def family(d):
     return bank, h
 
 
+@scenario(versions=SINCE_282)
+def family_volume_pan_pitch(d):
+    d.start()
+    _, h = family(d)
+    d.check("start", registers(d))
+    for volume, pan in ((512, 10), (512, 10), (-127, -1), (KEEP, 200), (300, -2), (0, 0), (FULL, 0)):
+        d.cmd(0x1B, h, volume, pan)
+        d.check(f"{volume}, {pan}", registers(d))
+    for command, value in ((0x20, 128), (0x1F, 9000), (0x1E, 8000)):
+        d.cmd(command, h, value)
+        d.check(f"{command:#x} {value}", registers(d))
+
+
+@scenario(versions=SINCE_282)
+def family_pause_and_stop(d):
+    d.start()
+    _, h = family(d)
+    d.cmd(0x13, h)
+    d.check("paused", [r[1:] for r in registers(d)], [(0, 0, 0)] * 4)
+    d.cmd(0x14, h)
+    d.check("continued", registers(d))
+    d.cmd(0x15, h)
+    d.ticks(2)
+    d.check("stopped", d.playing(), [])
+
+
+@scenario(versions=("2.8.2",))
+def family_left_behind_by_a_fade(d):
+    d.start()
+    bank, h = family(d)
+    d.cmd(0x22, h, STOP, 60, 2)
+    follow(d, "fade", 100)
+    busy(d, "head", h, expected=[0])
+    d.check("the others are silent and go on", [r[1:3] for r in registers(d)], [(0, 0)] * 3)
+    d.check("they hold their slots", start(d, bank, 2) & 0xFFFF0000, 0x85000000)
+    d.cmd(0x18)
+    d.ticks(2)
+    d.check("until all is stopped", d.playing(), [])
+
+
+@scenario(versions=SINCE_282)
+def family_faded_at_once(d):
+    d.start()
+    _, h = family(d)
+    d.cmd(0x22, h, STOP, 0, 2)
+    d.ticks(2)
+    d.check("voices", d.playing(), [])
+
+
 # ---- pause ----
 
 @scenario()
@@ -908,6 +964,21 @@ def pause_by_channel(d):
     busy(d, "all play", *sounds, late, expected=[1] * 5)
 
 
+@scenario(versions=SINCE_282)
+def pause_by_channel_takes_followers_along(d):
+    d.start()
+    _, h = family(d)
+    pitches = lambda: [int(v.pitch != 0) for v in d.sim.voices()]
+    d.cmd(0x16, 1 << 1)
+    d.check("the head's channel", pitches(), [0, 0, 0, 0])
+    d.cmd(0x17, 1 << 3)
+    d.check("a member's channel", pitches())
+    d.cmd(0x17, 1 << 2)
+    d.check("two members' channel", pitches())
+    d.cmd(0x14, h)
+    d.check("the head", pitches(), [1, 1, 1, 1])
+
+
 @scenario()
 def channel_volume_while_paused(d):
     d.start()
@@ -956,6 +1027,22 @@ def stop_music(d):
     d.check("voices again", registers(d))
 
 
+@scenario(versions=SINCE_282)
+def stop_everything(d):
+    d.start()
+    block = d.bank(block_bank([[play(release=0x1FDF)]], [[mb.child(0), play(release=0x1FDF)]]))
+    sounds = [start(d, block), start(d, block, 1), start(d, d.bank(sequences_bank(127))), start(d, d.bank(group_bank(LONG, id="GRP2")))]
+    d.ticks(5)
+    d.check("voices before", len(d.playing()), 5)
+    d.cmd(0x13, sounds[0])
+    d.cmd(0x18)
+    busy(d, "handles", *sounds, expected=[0, 0, 0, 0])
+    d.ticks(2)
+    d.check("silent, though the release is slow", [r[1:3] for r in registers(d)], [(0, 0)] * 3)
+    d.cmd(0x18)
+    d.check("can start again", int(start(d, block) != 0), 1)
+
+
 @scenario()
 def one_shot_music(d):
     d.start()
@@ -992,6 +1079,22 @@ def unload_stops_and_silences(d):
     d.check("voices", registers(d))
     d.ticks(2)
     d.check("after", registers(d))
+
+
+# ---- the tick ----
+
+@scenario(versions=SINCE_282)
+def order_in_a_tick(d):
+    """Voices keyed on in one tick are taken in the order in which the sounds joined."""
+    d.start()
+    bank = d.bank(block_bank([[pause(), later(5, pan=90)]], [[pause(), later(5, pan=270), mb.child(0), play()]],
+                             [[mb.child(0), pause(), later(5, pan=180)]]))
+    d.batch(*[(0x12, bank, i, FULL, -1, 0, 0) for i in (1, 2, 0, 0)])
+    out = []
+    for _ in range(12):
+        d.ticks()
+        out.append(registers(d))
+    d.check("voices", out)
 
 
 @scenario()

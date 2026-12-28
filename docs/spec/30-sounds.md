@@ -17,7 +17,7 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | 2 | group music: sequences switched by registers | 0x11, record kind 5 | 4 | [50-midi.md](50-midi.md) |
 | 3 | sequence of a group, without a handle | type 2 | in the music data | [50-midi.md](50-midi.md) |
 | 4 | stream from the disc | 0x2C | set by 0x2A | [70-streams.md](70-streams.md) |
-| 5 | block sound | 0x11, block bank | 64 | [60-blocks.md](60-blocks.md) |
+| 5 | block sound | 0x11, block bank | 64 with children | [60-blocks.md](60-blocks.md) |
 
 The ring for movies ([80-ring.md](80-ring.md)) is not a sound: it has no handle, and no command on this page
 reaches it.
@@ -90,10 +90,11 @@ The result is 0 when nothing starts:
   music's instruments are missing. For a group, error 89 is reported if the record has no music;
 - the group music plays already (each group can play only once at a time), or 4 groups play;
 - 64 block sounds play;
-- a block sound ran all its grains at once and has no voice ([60-blocks.md](60-blocks.md)).
+- a block sound ran all its grains at once and has neither a voice nor a child
+  ([60-blocks.md](60-blocks.md)).
 
-**When 32 sequences play, a further one returns -1 (0xFFFFFFFF), not 0.** The -1 is not a handle; 0x19 answers
-it with 0, as if the sound had ended.
+**When 32 sequences play, a further one returns -1 (0xFFFFFFFF), not 0.** The -1 is not a handle, and 0x19
+answers it with -1, so a game that waits for this sound to end waits forever.
 
 The pool of tone sounds cannot run out: each tone sound holds at least one of the 48 voices, and it gets its
 slot only after its first voice, whose old owner has lost it by then.
@@ -132,27 +133,27 @@ stolen or been keyed off: its handle is stale from the key-off on, though the re
 
 | Command | Tone 0 | Sequence 1 | Group 2 | Stream 4 | Block 5 |
 |---|---|---|---|---|---|
-| 0x13 pause, 0x14 continue | yes | yes | with its sequences | as 0x2D, 0x2E | yes |
-| 0x15 stop | yes | yes | with its sequences | as 0x2F | yes |
+| 0x13 pause, 0x14 continue | yes | yes | with its sequences | as 0x2D, 0x2E | with later family |
+| 0x15 stop | yes | yes | with its sequences | as 0x2F | with later family |
 | 0x19 is playing | yes | yes | yes | yes | yes |
-| 0x1B volume and pan | yes | yes | with its sequences | yes | yes |
-| 0x1D get note, 0x1E set note | yes | - | - | - | yes |
-| 0x1F pitch bend | yes | - | - | - | yes |
-| 0x20 pitch modifier | yes | yes | with its sequences | - | yes |
+| 0x1B volume and pan | yes | yes | with its sequences | yes | with family |
+| 0x1D get note, 0x1E set note | yes | - | - | - | yes, this sound only |
+| 0x1F pitch bend | yes | - | - | - | with family |
+| 0x20 pitch modifier | yes | yes | with its sequences | - | with family |
 | 0x26-0x29 registers | - | - | 0x28, 0x29 | - | - |
 
 The registers are on [50-midi.md](50-midi.md): 0x26 and 0x27 read and set one global value and take no
 handle; 0x28 and 0x29 read and set the 16 registers of a group. Nothing outside can reach the
 registers of a block sound.
 
-Changes to volume, pan and pitch are written to the voices' registers inside the command, not in the next tick,
-also if the sound is paused ([20-voices.md](20-voices.md), "Pause").
+Changes to volume, pan and pitch are written to the voices' registers inside the command, not in the next
+tick. For a paused sound they are only kept, and are written when it goes on.
 
 ## Asking about a sound
 
-**0x19, is it playing** (handle). The result is the handle itself if the sound plays, and 0 if not, also for -1.
-Paused sounds count as playing. A sequence plays until its last event, not until its last note has died away; a
-stream until its voices and buffers are given back.
+**0x19, is it playing** (handle). The result is 0 for handle 0, -1 for handle -1, the handle itself if the
+sound plays, and 0 if not. Paused sounds count as playing. A sequence plays until its last event, not until
+its last note has died away; a stream until its voices and buffers are given back.
 
 **0x1A, does it loop** (bank handle, index). For a block bank, the result is flag 1 of the sound's record, 1
 or 0; the index is not checked. For other banks it is 1 if the record is of kind 3 or 5, or of kind 4 with a
@@ -191,7 +192,7 @@ after this ([20-voices.md](20-voices.md)).
 Block sounds keep their *own volume* V, on the scale of 0 to 127, without the part of the LFOs:
 
 - at the start V = min(127, floor(volume * base / 1024)), with 1024 for the volume 0x7FFFFFFF, where base is the
-  record's volume;
+  record's volume (for a child, the volume its parent gave it);
 - 0x1B with a volume from 0 on: V = floor(volume * base / 1024);
 - 0x1B with a negative volume: V = -volume, whatever the base, as for the other types;
 - 0x7FFFFFFF keeps V;
@@ -199,6 +200,11 @@ Block sounds keep their *own volume* V, on the scale of 0 to 127, without the pa
   a volume of -32768 gives silence;
 - sound volume = V + volume offset of the LFOs, limited to 0..127;
 - pan = pan given + pan offset of the LFOs, brought to 0..359.
+
+If the sound is the head of a family (see below), each other member is first given the same volume and pan words
+as they came in the command, before the head, and also if nothing changes for the head. With a volume from 0 on,
+each works out V with its own base; with a negative one all get the same V, and a pan of -1 gives each its own
+pan. For the bases of children see [60-blocks.md](60-blocks.md).
 
 ### 0x1E, 0x1F, 0x20: pitch
 
@@ -211,11 +217,8 @@ Block sounds keep their *own volume* V, on the scale of 0 to 127, without the pa
 - **0x20** (handle, 16 bits signed): sets the pitch modifier, in 1/128 of a semitone, added to the note. For
   a block sound the LFOs' modifier is added.
 
-[20-voices.md](20-voices.md) makes the voice's pitch from note, modifier and bend.
-
-**A pitch modifier given at the start of a block sound is lost** as soon as its bend, modifier or note is set,
-by a command, a ramp, a grain or an oscillator: it counts as 0 from then on. Until then it is heard. The bend of
-the start stays. 0x20 sets a modifier that stays. A replacement has to do the same.
+[20-voices.md](20-voices.md) makes the voice's pitch from note, modifier and bend. For the head of a family
+of block sounds, 0x1F and 0x20 give the same value to every other member.
 
 ### 0x21: several at once
 
@@ -299,22 +302,26 @@ there. Values from 0 on are the ones to use otherwise.
 - **Group music**: base is 0, because the driver does not set it for this type.
   Every ramp of a group's volume therefore goes to silence, whatever volume is asked for.
 - **Block sounds**: each step sets the volume n as 0x1B with the volume -n does, and that gives n, so the next step
-  starts from n (with the LFO offset, limited to 0..127).
+  starts from n (with the LFO offset, limited to 0..127). As each member of a family gets n itself, the first step
+  brings all of them to the same loudness, a quiet child up to that of the head.
 
-**The end of a fade to -4.** The step that arrives at 0 sets the volume to 0, ends the ramp, and the sound is
-stopped in the same tick: its voices are released, as with 0x15.
+**The end of a fade to -4.** The step that arrives at 0 sets the volume to 0, ends the ramp, and the sound
+is stopped in the same tick: its voices are released, as with 0x15, but *its followers are not stopped*. For
+a block sound with children, the children were set to volume 0 with it; they go on silently, hold their
+slots and voices, and nothing outside has their handle.
 
-For group music, *the sequences are not stopped*: those that play go on at volume 0, though the group counts as
-ended. They still run their events, and their scripts then work on wrong memory, because there is no group any
-more *(the scripts: read, not run)*. Starting the group again gives a new handle, but no music: a sequence that
-still plays is left alone, silent, and if it is the one that the music goes to, the group ends at once. Only
-0x18 clears this: the sequences play on from memory that is free when the music is unloaded, also by export 30.
-**A new driver should stop the group's sequences together with the group here**, as 0x15 does; then a new start
-plays. The other ways to end a group work: 0x15, and -4 with ticks 0.
+For group music, the sequences that play go on in the same way at volume 0, though the group counts as
+ended. They still run their events, and their scripts then work on wrong memory, because there is no group
+any more *(the scripts: read, not run)*. Starting the group again gives a new handle, but no music: a
+sequence that still plays is left alone, silent, and if it is the one that the music goes to, the group ends
+at once. Only 0x18 clears this: the sequences play on from memory that is free
+when the music is unloaded, also by export 30. **A new driver should stop the group's sequences
+together with the group here**, as 0x15 does; then a new start plays. The other ways to end a group work:
+0x15, and -4 with ticks 0.
 
-With ticks 0, -4 stops the sound at once, a group with its sequences, as 0x15 does, but ends a volume ramp that
-is under way before that. If the stop leaves the sound playing with its release part, the volume stays where it
-is, while a ramp goes on after 0x15.
+With ticks 0, -4 stops the sound at once, followers included, as 0x15 does, but ends a volume ramp that is under way
+before that. If the stop leaves the sound playing with its release part, the volume stays where it is, while a ramp goes
+on after 0x15.
 
 Three cases of -4 do not stop the sound:
 
@@ -380,14 +387,27 @@ good, until the driver is shut down (0x01) and started again. When all are
 lost, ramps act at once, and 0x22 with -4 and a time only silences the sound without ending it. A new driver
 should give them back; there is nothing here that a game could rely on.
 
-## Groups
+## Families of block sounds
 
-A group and its sequences form a row, with the group at its head. A command to the group goes to all of them.
-The group ends in the first tick in which it has no sequence left.
+A block sound's grains can start other sounds of its bank as children ([60-blocks.md](60-blocks.md)). A
+family is kept as one row, not as a tree: a new child goes to the end of the row that its parent is in, also
+when the parent is itself a child. The first sound is the *head*, and the only one whose handle the game
+has. The *followers* of a sound are all that come after it in the row.
+
+- 0x15 on a sound stops it and all its followers. 0x13 and 0x14 pause and continue it and all its followers.
+- Volume, pan, pitch bend and pitch modifier spread from the head to all others. A member that is not the
+  head changes alone.
+- When a member ends by itself, the row closes over the gap. If the head ends by a fade to -4, the next one
+  becomes the head.
+- A head that has run its grains and has no voices left goes on as long as it has followers
+  ([60-blocks.md](60-blocks.md)).
+
+A group and its sequences form such a row too, with the group at its head. The group ends in the first tick
+in which it has no sequence left.
 
 ## Stopping
 
-**0x15** (handle). The sound is stopped, a group with its sequences. No result. By type:
+**0x15** (handle). The sound and its followers are stopped. No result. By type:
 
 - tone, sequence, block: the voices are keyed off and die away with their release. If the sound is paused,
   they are silenced at once instead. The handle is stale when the command is done.
@@ -403,13 +423,14 @@ voices at once instead of releasing them. Then it silences all 48 voices, those 
 block sound running the grains after its stop marker), it looks every 8 ms whether one is left. The command returns only
 when none is, and holds up all commands behind it.
 
-Unloading a bank stops the sounds that play from its records and silences them at once, music that was loaded
-with the bank included ([40-banks.md](40-banks.md)). Stopping a bank's sounds is also an exported function, with
-a word that chooses between silence (not 0) and release (0).
+Unloading a bank stops the sounds that play from its records, with their followers, and silences them at
+once, music that was loaded with the bank included ([40-banks.md](40-banks.md)).
+Stopping a bank's sounds is also an exported function, with a word that chooses between silence (not 0) and
+release (0).
 
 ## Pausing
 
-**0x13** and **0x14** (handle) pause and continue one sound, a group with its sequences.
+**0x13** and **0x14** (handle) pause and continue one sound with its followers.
 
 - Pausing writes 0 to the left volume, right volume and pitch of each of the sound's voices. The envelope is
   not stopped.
@@ -420,26 +441,29 @@ a word that chooses between silence (not 0) and release (0).
 - For streams, these are 0x2D and 0x2E. 0x14 also starts a stream that was started cued, because such a
   stream counts as paused.
 
-**0x16** and **0x17** (one word, a mask; bit n = volume channel n) do this for all sounds whose volume channel
-is in the mask. 0x16 passes over sounds that are already paused, 0x17 over those that are not. The sequences of
-a group go with it, whatever their own channel. Sounds started later are not paused, and neither command
-remembers the mask. So 0x17 also continues sounds paused one by one with 0x13, and starts cued streams.
+**0x16** and **0x17** (one word, a mask; bit n = volume channel n) do this for all sounds whose volume
+channel is in the mask. 0x16 passes over sounds that are already paused, 0x17 over those that are not. The
+followers of a sound go with it, whatever their own channel. Sounds started later are not paused, and
+neither command remembers the mask. So 0x17 also continues sounds paused one by one with 0x13, and starts
+cued streams.
 
 ## The tick
 
-In each tick the driver goes through the playing sounds in the order in which they were added to its list (what
-else a tick does, and when it is put off, is on [10-module.md](10-module.md)). A sound is added when its start
-is complete, so the first sequence of a group comes before the group. For each sound:
+In each tick the driver goes through the playing sounds in the order in which they were added to its list
+(what else a tick does, and when it is put off, is on [10-module.md](10-module.md)). A sound is added when its
+start is complete, so children that its first grains start come before it, and so does the first sequence of a
+group. For each sound:
 
 1. The type's own work: a sequence plays its due events; a block sound counts down and runs due grains; a
    stream looks after its buffers; a group checks whether it has a sequence left; a tone sound has none.
    Sequences and block sounds are left out while paused; streams and groups are not.
 2. If step 1 did not end the sound and it is not paused, its ramps step, the one started last first.
-3. If step 1 or 2 ended the sound, it is stopped as with 0x15, but a group without its sequences.
+3. If step 1 or 2 ended the sound, it is stopped as with 0x15, but without its followers.
 
-A sequence of a group that is started during this walk goes to the end of the row and has its first turn in the
-same tick. A sound started by a command has its first turn in the next tick. Voices keyed on or off during the
-walk reach the sound chip together after it, in the same tick.
+A sound started during this walk, such as a child or a sequence of a group, goes to the end of the row and
+has its first turn in the same tick. (A child whose start stops the sound that starts it can be the
+exception, [60-blocks.md](60-blocks.md), section 4.) A sound started by a command has its first turn in the
+next tick. Voices keyed on or off during the walk reach the sound chip together after it, in the same tick.
 
 ## What a change or a stop costs
 
@@ -464,14 +488,17 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
 
 - **Values.** 0x1B makes one pass for volume and pan together; 0x1E, 0x1F and 0x20 make one each. 0x21 makes one
   for volume and pan together, one for the modifier and one for the bend, so three with all of them: about 2700
-  instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan as before. The
-  modifier, the bend and the note are not compared, and always make their pass.
+  instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan as before. It
+  goes to each child all the same, which makes none either if it stays as it is. The modifier, the bend and the
+  note are not compared, and always make their pass.
+- **Families.** Each sound that gets the value makes its own passes. With two children playing, 0x1F makes
+  three, and 0x21 with volume, modifier and bend makes nine. 0x1E, which children do not get, makes one.
 - **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and
   let go in the same pass, and whether any is left is asked for the 48 together, without another. A release
   part runs after the pass, and adds none by itself. A sound that is stopped by the new start of an
   exclusive one costs the same.
-- **A paused sound** makes the same passes, and the writes too. A stop of it makes one pass; without a release
-  part it is that with silence.
+- **A paused sound** makes the same passes. Only the writes for the voices found are left out. A stop of it
+  makes one pass too; without a release part it is that with silence.
 - **Sounds without voices** make the same passes with all 48 voices.
 - **0x18** stops each sound with one pass (with silence), and then examines all 48 voices once more to silence
   them, also when nothing plays. **Unloading a bank** makes a pass for each sound of it that still plays.
@@ -496,12 +523,13 @@ one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty 
 
 | | Instructions |
 |---|---|
-| 0x1B with a new volume | 1401 / 1845 |
-| 0x1F | 1272 / 1520 |
-| 0x21, new volume, modifier and bend | 3957 / 4897 |
-| 0x15 | 1580 / 1730 |
-| 0x15 while paused | 1716 / 1950 |
-| 0x1F, no voice | 1148 |
+| 0x1B with a new volume | 1426 / 1896 |
+| 0x1F | 1288 / 1544 |
+| 0x21, new volume, modifier and bend | 4014 / 4996 |
+| 0x15 | 1586 / 1748 |
+| 0x15 while paused | 1631 / 1879 |
+| 0x1F, no voice | 1160 |
+| 0x1F, two children, a voice each | 3713 |
 | 0x1F, stale handle | 129 |
 
 ## Exported functions
@@ -526,3 +554,23 @@ same order, and return the same results:
 
 Function 37 returns, for tone sounds and block sounds, the bend set from outside, without the LFOs'; for
 other types and stale handles 0.
+
+## 2.6.8
+
+The differences from 2.8.2, which the rest of this page describes. `sc_sounds26.py` and the scenarios that name
+the version check it.
+
+- **No families of block sounds.** No block sound starts another ([60-blocks.md](60-blocks.md)), so what is said
+  of heads, followers and children holds for groups of music only.
+- **0x19** gives 0 for the handle -1, not -1. The start of a 33rd sequence still returns -1.
+- **A pitch modifier given at the start of a block sound is lost** as soon as its bend, modifier or note is set,
+  by a command, a ramp, a grain or an oscillator: it counts as 0 from then on. Until then it is heard. The bend
+  of the start stays. 0x20 sets a modifier that stays. A replacement has to do the same.
+- **Changes in a pause are written at once** to the voices of all types, see [20-voices.md](20-voices.md).
+  Grains, events and ramps stand still as in 2.8.2.
+- *Defect:* **tone sounds with fewer free voices than tones.** If the voices a tone sound has got so far are all
+  taken by its own later tones, the original forgets which record it plays: 0x1B then reads low memory and makes
+  it silent, and other commands can hang the driver. A replacement does as 2.8.2.
+- **Costs**, as in the table above, with 1 / 3 voices: 0x1B with a new volume 1401 / 1845, 0x1F 1272 / 1520,
+  0x21 with new volume, modifier and bend 3957 / 4897, 0x15 1580 / 1730, 0x15 while paused 1716 / 1950, 0x1F
+  without a voice 1148, with a stale handle 129.

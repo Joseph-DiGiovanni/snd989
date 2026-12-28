@@ -3,6 +3,7 @@
  * Block sounds: small programs of grains that play samples. This is the player; grain.c has the grains. */
 #include "block_sound.h"
 
+#include "interrupts.h"
 #include "iop.h"
 #include "random.h"
 #include "tick.h"
@@ -78,6 +79,10 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
     struct block_sound *b = block_of(s);
 
+    /* The first of a family has the others set the same, each with its own base. */
+    if (!s->leader)
+        for (struct sound *other = s->follower; other; other = other->follower)
+            set_volume_pan(other, volume, pan);
     if (volume < 0)
         set_own_volume(b, -volume);
     else if (volume != SND_VOLUME_KEEP)
@@ -116,19 +121,30 @@ void block_refresh_pitch(struct block_sound *b)
     write_pitch(b);
 }
 
-void block_set_bend(struct block_sound *b, s16 bend)
+static void set_one_bend(struct sound *s, s16 bend)
 {
-    b->game_bend = bend;
-    block_refresh_pitch(b);
+    block_of(s)->game_bend = bend;
+    block_refresh_pitch(block_of(s));
 }
 
-static void set_bend(struct sound *s, s16 bend) { block_set_bend(block_of(s), bend); }
-
-static void set_modifier(struct sound *s, s16 modifier)
+static void set_one_modifier(struct sound *s, s16 modifier)
 {
     block_of(s)->game_modifier = modifier;
     block_refresh_pitch(block_of(s));
 }
+
+/* Sets one sound, or the whole family from its first. */
+static void set_family(struct sound *s, void (*set)(struct sound *, s16), s16 value)
+{
+    if (!s->leader)
+        for (struct sound *other = s->follower; other; other = other->follower)
+            set(other, value);
+    set(s, value);
+}
+
+static void set_bend(struct sound *s, s16 bend) { set_family(s, set_one_bend, bend); }
+static void set_modifier(struct sound *s, s16 modifier) { set_family(s, set_one_modifier, modifier); }
+void block_set_bend(struct block_sound *b, s16 bend) { set_bend(&b->sound, bend); }
 
 static void set_note(struct sound *s, s32 note)
 {
@@ -200,33 +216,68 @@ static void end(struct block_sound *b)
     sound_end(&b->sound);
 }
 
-/* A sound without grains to run ends with its last voice. */
+static bool only_waits_for_followers(const struct block_sound *b)
+{
+    return b->position == NO_POSITION && !block_has_voices(b);
+}
+
+/* A sound without grains to run ends with its last voice, and then the first of the family if it only waited
+ * for this one. A first sound waits on as long as there are others. */
 static void voice_lost(struct sound *s, struct voice *v)
 {
     struct block_sound *b = block_of(s);
+    struct sound *leader = s->stopped_behind ? sound_find(s->stopped_behind) : s->leader;
 
     if (!mask_has(b->voices, v))
         return;
     mask_remove(b->voices, v);
-    if (b->position == NO_POSITION && !block_has_voices(b))
-        end(b);
+    if (!only_waits_for_followers(b) || (!leader && s->follower))
+        return;
+    end(b);
+    if (leader && !leader->follower && !leader->leader && !leader->stopping
+        && only_waits_for_followers(block_of(leader)))
+        end(block_of(leader));
 }
 
 /* Running the grains */
+
+/* A grain that starts or stops others runs theirs. The depth is limited for the stack: `make stack` shows
+ * what the threads have left with it. The number is for sounds that go on starting each other. */
+enum { MOST_NESTED_GRAINS = 8, MOST_GRAINS_INSIDE = 1024 };
+static volatile s8 nested_grains;
+static s32 grains_inside;
+
+bool grains_are_nested_deep(void) { return nested_grains >= MOST_NESTED_GRAINS; }
+
+static void nest_grains(s32 more)
+{
+    int state = interrupts_off();
+    nested_grains += more;
+    interrupts_back(state);
+}
 
 /* Runs the grain at the position and moves on. Returns false when the sound ends with it. */
 static bool run_grain(struct block_sound *b)
 {
     const struct block_record *record = block_record(b);
-    s32 extra = grain_run(b, &record->grains[b->position]);
+    s32 extra;
 
-    if (extra < 0)
+    if (!nested_grains)
+        grains_inside = 0;
+    else if (++grains_inside > MOST_GRAINS_INSIDE)
+        return false;
+    nest_grains(1);
+    b->runs = true;
+    extra = grain_run(b, &record->grains[b->position]);
+    b->runs = false;
+    nest_grains(-1);
+    if (extra < 0 || b->ends)
         return false;
     if (b->choice_grains && --b->choice_grains == 0)
         b->position += b->choice_skip;
     b->position++;
     if (b->position >= record->grain_count) {
-        if (!block_has_voices(b))
+        if (!block_has_voices(b) && !b->sound.follower)
             return false;
         b->position = NO_POSITION;
     } else {
@@ -264,21 +315,32 @@ static s32 find_release_part(const struct block_record *record)
 static void stop(struct sound *s, bool silence)
 {
     struct block_sound *b = block_of(s);
-    s32 release_part = find_release_part(block_record(b));
+    s32 release_part;
 
+    if (b->runs) {
+        /* It has started or stopped something that stops it. What runs the grain does so after it. */
+        b->ends = true;
+        return;
+    }
+    release_part = find_release_part(block_record(b));
+    b->ends = false;
     s->stopping = true;
-    if (release_part != NO_POSITION) {
+    if (release_part != NO_POSITION && !grains_are_nested_deep()) {
         int grains = 0;
         block_end_voices(b, false);
         b->position = release_part;
         while (b->position != NO_POSITION && run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE)
             ;
         b->position = NO_POSITION;
-        if (block_has_voices(b))
+        if (block_has_voices(b)) {
+            if (s->leader)
+                s->stopped_behind = s->leader->handle;
+            sound_leave_family(s);
             return;
+        }
     }
     if (b->position == NO_POSITION) {
-        /* It ends with its last voice, as at any other loss. */
+        /* It ends with its last voice, and then perhaps its leader too, as at any other loss. */
         const u32 mask[CORES] = {b->voices[0], b->voices[1]};
         voices_lock();
         voices_end(mask, silence || s->paused);
@@ -305,12 +367,12 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->sound.record = record;
     b->sound.channel = record->channel;
     b->bank = bank;
-    b->base_volume = b->sound.ramp_base = record->volume;
+    b->base_volume = b->sound.ramp_base = start->base_volume == -1 ? record->volume : start->base_volume;
     volume = start->volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : start->volume;
     set_own_volume(b, volume * b->base_volume >> 10);
     b->game_pan = start->pan;
     if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
-        b->game_pan = record->pan;
+        b->game_pan = start->base_pan == -1 ? record->pan : start->base_pan;
     b->game_bend = start->bend;
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
@@ -322,8 +384,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     return b;
 }
 
-/* NULL when nothing plays after the first grains */
-static struct block_sound *start_block(struct block_bank *bank, s32 index, const struct block_start *start)
+struct block_sound *block_start(struct block_bank *bank, s32 index, const struct block_start *start)
 {
     struct block_record *record;
     struct block_sound *b;
@@ -335,15 +396,22 @@ static struct block_sound *start_block(struct block_bank *bank, s32 index, const
     record = &bank->sounds[index];
     if (!record->grain_count)
         return NULL;
-    if (record->flags & BLOCK_EXCLUSIVE)
+    if (record->flags & BLOCK_EXCLUSIVE) {
+        struct sound *last;
+
         sounds_stop_of_record(record, false);
+        /* One that stops its own starter, with no sound behind that, has its first turn in the next tick. */
+        last = sound_last();
+        if (last && last->type == SOUND_BLOCK && block_of(last)->ends)
+            last->ends_pass = true;
+    }
     b = take_block(bank, record, start);
     if (!b)
         return NULL;
     b->countdown = record->grains[0].delay;
     while (goes_on && b->countdown == 0 && b->position != NO_POSITION)
         goes_on = run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE;
-    if (!goes_on || (b->countdown == 0 && !block_has_voices(b))) {
+    if (!goes_on || (b->countdown == 0 && !block_has_voices(b) && !b->sound.follower)) {
         sound_stop(&b->sound, false, false);
         if (sound_plays(&b->sound))     /* with its release part */
             sound_enter(&b->sound);
@@ -355,7 +423,7 @@ static struct block_sound *start_block(struct block_bank *bank, s32 index, const
 
 u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start)
 {
-    const struct block_sound *b = start_block(bank, index, start);
+    const struct block_sound *b = block_start(bank, index, start);
     return b ? b->sound.handle : 0;
 }
 
@@ -368,7 +436,7 @@ const struct sound_class block_class = {
 
 u32 snd_play_grain(s32 handle, s32 index, s32 grain)
 {
-    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0};
+    static const struct block_start plain = {SND_VOLUME_FULL, 0, 0, 0, -1, -1};
     struct block_bank *bank = (struct block_bank *)handle;
     const struct block_record *record;
     struct block_sound *b = NULL;

@@ -14,6 +14,8 @@ enum grain_type {
     GRAIN_2,
     GRAIN_3,
     GRAIN_OSCILLATOR,
+    GRAIN_START_CHILD,
+    GRAIN_STOP_CHILD,
     GRAIN_WAIT = 0x14,
     GRAIN_LOOP_START,
     GRAIN_LOOP_END,
@@ -40,6 +42,11 @@ enum grain_type {
     GRAIN_RELEASE_PART
 };
 
+struct child_grain {
+    s32 volume, pan;
+    u32 unused;
+    s32 index;
+};
 struct choice_grain {
     s16 choices, size;
     s16 state;              /* the last run, or the next one: written by the driver */
@@ -52,6 +59,7 @@ struct grain {
     union {
         struct tone tone;
         struct oscillator_grain oscillator;
+        struct child_grain child;
         struct choice_grain choice;
         s16 numbers[3];
         u8 room[32];
@@ -62,7 +70,7 @@ _Static_assert(sizeof(struct grain) == 40, "as in the file");
 struct block_sound {
     struct sound sound; /* volume and pan are the last results, with the game's and the LFOs' */
     struct block_bank *bank;
-    s16 base_volume;                /* the record's */
+    s16 base_volume;                /* the record's, or what the sound that started it wants */
     s16 own_volume;                 /* the base with the game's volume, 127 at most */
     s16 game_pan, game_bend, game_modifier;
     s16 bend;                       /* with the oscillators' */
@@ -70,6 +78,8 @@ struct block_sound {
     s8 registers[BLOCK_REGISTERS];
     s16 position;                   /* of the next grain, or NO_POSITION */
     s16 countdown;                  /* ticks until it */
+    bool runs;                      /* one of its grains is at work */
+    bool ends;                      /* that grain has brought about its stop */
     s16 choice_grains;              /* left in the choice that runs, 0 for none */
     s16 choice_skip;                /* grains to pass over after it */
     struct lfo_values lfo;
@@ -81,7 +91,10 @@ enum { NO_POSITION = -1 };
 struct block_start {
     s32 volume, pan;
     s16 modifier, bend;
+    s32 base_volume, base_pan;      /* -1 for the record's */
 };
+/* NULL when nothing plays after the first grains */
+struct block_sound *block_start(struct block_bank *bank, s32 index, const struct block_start *start);
 u32 block_play(struct block_bank *bank, s32 index, const struct block_start *start);
 
 static inline const struct block_record *block_record(const struct block_sound *b) { return b->sound.record; }
@@ -104,6 +117,9 @@ static inline bool block_has_voices(const struct block_sound *b) { return !mask_
 
 /* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */
 s32 grain_run(struct block_sound *b, const struct grain *g);
+/* A grain that starts or stops another sound runs that one's grains, and so on. True where that has to end
+ * because of the stack. */
+bool grains_are_nested_deep(void);
 enum { GRAIN_FAILED = -1 };
 
 #endif

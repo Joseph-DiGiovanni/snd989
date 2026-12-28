@@ -21,6 +21,9 @@ POINTERS = {
 }
 # Functions of the game, of which nothing is known
 OUTSIDE = {"callbacks", "error", "memory"}
+# What calls itself does so through these, and they have limits: MOST_NESTED_GRAINS; and only the first of a family,
+# not one of its followers, passes a volume on
+LIMITS = {"block_sound:run_grain": 8, "block_sound:set_volume_pan": 2}
 # A thread's functions down to the first that this can not follow, and the size of its stack
 THREADS = [("tick", ["tick_thread"], 4096), ("commands", ["command_thread", "serve", "serve_command"], 4096),
            ("bank loads", ["load_thread", "serve", "serve_load"], 4096), ("transfers", ["transfer_thread"], 2048),
@@ -85,17 +88,22 @@ class Program:
             sys.exit(f"stack.py: there is no function {name}")
         return found
 
-    def deepest(self, name, chain=()):
+    def deepest(self, name, counts=(0,) * len(LIMITS), chain=()):
         """The bytes and the functions of the deepest chain of calls from a function on."""
         if name not in self.frames:
             return 0, ()
+        if name in LIMITS:
+            counts = tuple(count + (name == limited) for count, limited in zip(counts, LIMITS))
+            chain = ()
+            if counts[list(LIMITS).index(name)] > LIMITS[name]:
+                return 0, ()
         if name in chain:
-            sys.exit("stack.py: these call each other: " + " > ".join(chain + (name,)))
-        if name not in self.cache:
-            deeper = [self.deepest(called, chain + (name,)) for called in sorted(self.calls[name])]
+            sys.exit("stack.py: these call each other without a limit: " + " > ".join(chain + (name,)))
+        if (name, counts) not in self.cache:
+            deeper = [self.deepest(called, counts, chain + (name,)) for called in sorted(self.calls[name])]
             inner = max(deeper, default=(0, ()))
-            self.cache[name] = self.frames[name] + inner[0], (name,) + inner[1]
-        return self.cache[name]
+            self.cache[name, counts] = self.frames[name] + inner[0], (name,) + inner[1]
+        return self.cache[name, counts]
 
 
 def show(directory):

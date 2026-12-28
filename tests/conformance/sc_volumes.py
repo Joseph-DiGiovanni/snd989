@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What version 2.8.2 does otherwise with the volume of block sounds and their families, with priorities, and with 0x21:
 sections 2.8.2 of 30-sounds.md and 60-blocks.md. All values come from the pages' rules."""
-from grains import KEEP_VOLUME, bank, lfo, play, release_part, sound, tone, wait
+from grains import KEEP_PAN, KEEP_VOLUME, bank, child, lfo, play, release_part, set_register, sound, tone, wait
 from harness import scenario
 from sc_sounds import left_volumes
 
@@ -45,6 +45,83 @@ def volumes_are_absolute(d):
         d.ticks(3)
 
 
+FAMILY = [sound([tone(), child(1, 100), child(2, 50), wait()], volume=80), sound([tone(), child(2, 90), wait()], volume=20),
+          sound([tone(), wait()], volume=5)]
+BASES = 80, 100 * 80 // 127, 90 * (100 * 80 // 127) // 127, 50 * 80 // 127
+
+
+def relative(volume, base):
+    return min(127, volume * base >> 10)
+
+
+@scenario(versions=OLD)
+def children_have_part_of_the_parents_volume(d):
+    """A child's base volume is its grain's times the parent's; the game's volume reaches each as it came."""
+    begin(d)
+    b = d.bank(bank(*FAMILY))
+    for first in 1024, 700, 100:
+        h = play(d, b, 0, first)
+        d.ticks()
+
+        def started(volume, base, of):
+            """What a child gets at its start from a parent with that volume and base volume."""
+            return relative(volume * 1024 // base, of)
+        head = relative(first, BASES[0])
+        one = started(head, BASES[0], BASES[1])
+        d.check(f"start with {first}", levels(d), [head, one, started(one, BASES[1], BASES[2]), started(head, BASES[0], BASES[3])])
+        for volume in 1024, 512, 1700, 3000, 0, 90:
+            d.cmd(0x1B, h, volume, 0)
+            d.check(f"{volume}", levels(d), [relative(volume, x) for x in BASES])
+        d.cmd(0x1B, h, -77, 0)
+        d.check("-77", levels(d), [77] * 4)
+        d.cmd(0x15, h)
+        d.ticks(3)
+
+
+@scenario(versions=OLD)
+def children_hear_what_changes_nothing_for_the_first(d):
+    """The volume goes to the children also if the first sound has it already."""
+    begin(d)
+    b = d.bank(bank(sound([tone(), child(1), wait()], volume=100), sound([tone(), wait()])))
+    h = play(d, b, 0, 1000)
+    d.ticks()
+    d.check("start", levels(d), [97, 97 * 1024 // 100 * 100 >> 10])
+    d.cmd(0x1B, h, 1010, KEEP_PAN)
+    d.check("1010", levels(d), [98, 98])
+    d.cmd(0x15, h)
+    d.ticks(3)
+    b = d.bank(bank(sound([set_register(0, 127), tone(), child(1, -1), wait()], volume=90), sound([tone(), wait()])))
+    h = play(d, b, 0, 1000)
+    d.ticks()
+    first = 1000 * 90 >> 10
+    d.check("start again", levels(d), [first, (first * 1024 // 90) * 90 >> 10])
+    d.cmd(0x1B, h, 1000, KEEP_PAN)
+    d.check("the same volume", levels(d), [first, first])
+
+
+@scenario(versions=OLD)
+def a_louder_parent(d):
+    """A parent set above its record's volume starts louder children."""
+    begin(d)
+    b = d.bank(bank(sound([tone(), child(1, 100, delay=5), wait()], volume=50), sound([tone(), wait()])))
+    h = play(d, b, 0)
+    d.ticks(2)
+    d.cmd(0x1B, h, -90, KEEP_PAN)
+    d.ticks(5)
+    d.check("volumes", levels(d), [90, (90 * 1024 // 50) * (100 * 50 // 127) >> 10])
+    d.cmd(0x15, h)
+    d.ticks(3)
+    for base in 3, 1:       # the child's game volume is above 32767
+        b = d.bank(bank(sound([tone(), child(1, 127, delay=5), wait()], volume=base), sound([tone(), wait()])))
+        h = play(d, b, 0)
+        d.ticks(2)
+        d.cmd(0x1B, h, -127, KEEP_PAN)
+        d.ticks(5)
+        d.check(f"volumes, {base}", levels(d), [127, min(127, (127 * 1024 // base) * base >> 10)])
+        d.cmd(0x15, h)
+        d.ticks(3)
+
+
 @scenario()
 def a_start_below_zero_is_silent(d):
     """A start takes a negative volume by the record's, a command as the volume itself."""
@@ -57,6 +134,21 @@ def a_start_below_zero_is_silent(d):
     d.check("keep", levels(d), [0])
     d.cmd(0x1B, h, -50, 0)
     d.check("-50", levels(d), [50])
+
+
+@scenario(versions=OLD)
+def fades_of_a_family(d):
+    """A ramp gives every member the volume of the first, at the asked speed."""
+    begin(d)
+    b = d.bank(bank(*FAMILY))
+    h = play(d, b, 0)
+    d.ticks()
+    d.cmd(0x22, h, 0, 160, 2)
+    seen = []
+    for _ in range(162):
+        d.ticks()
+        seen.append(levels(d))
+    d.check("fade", seen[1:], [[heard(max(0, 80 - t // 2))] * 4 for t in range(2, 163)])
 
 
 @scenario()

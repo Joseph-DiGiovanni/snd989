@@ -20,9 +20,11 @@ struct sound {
     struct sound *follower, *leader;    /* its neighbors in the row of its family */
     struct ramp *ramps;
     u32 handle;
+    u32 stopped_behind;                 /* the handle of the one before it, when it has left and fades away */
     const void *record;                 /* of the bank */
     u8 type, channel;
     bool paused, stopping;
+    bool ends_pass;                     /* no sound has its turn after it in this tick */
     volatile bool place_kept;           /* it has ended, but its place is still in use */
     s16 volume;                         /* 0 to 127 */
     s16 pan;
@@ -66,6 +68,8 @@ void sounds_tick(void);
 /* A sound is entered when it is ready to play, at the end of the row, and gets its handle. */
 void sound_new_handle(struct sound *s);
 void sound_enter(struct sound *s);
+/* The one that has begun to play last, or NULL */
+struct sound *sound_last(void);
 /* Takes it out of all lists. Its handle is stale then. */
 void sound_end(struct sound *s);
 /* Without followers, only this one of its family. */

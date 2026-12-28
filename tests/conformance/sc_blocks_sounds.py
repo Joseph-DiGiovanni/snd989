@@ -5,7 +5,9 @@ random, and the disc's own sounds (60-blocks.md, 2, 3, 5 to 7, 10 and 11)."""
 import random
 
 from grains import *  # noqa: F403
-from harness import scenario
+from harness import SINCE_282, scenario
+
+FOLLOWER = sound([tone(volume=80, down=4, up=4), wait()], volume=100, pan=33)
 
 
 def stop(d, h, ticks=3):
@@ -204,6 +206,264 @@ def bend_ranges_and_centers(d):
         d.cmd(0x1E, h, note)
 
 
+@scenario(versions=SINCE_282)
+def pause_and_continue(d):
+    """Delays stand still; what is set meanwhile comes with the continuing."""
+    d.start()
+    b = d.bank(
+        bank(sound([tone(), child(1), tone(volume=60, delay=10), tone(volume=30, delay=10), wait()]), sound([wait(12), tone(volume=99), wait()]))
+    )
+    h = play(d, b, 0)
+    d.ticks(4)
+    d.cmd(0x13, h)
+    d.ticks(20)
+    d.cmd(0x1B, h, 0x200, 90)
+    d.cmd(0x1F, h, 9999)
+    d.ticks(5)
+    d.cmd(0x14, h)
+    d.ticks(25)
+    d.cmd(0x13, h)
+    stop(d, h, 5)
+    alive(d, "alive", h, False)
+
+
+# ---- children ----
+
+
+@scenario(versions=SINCE_282)
+def child_volumes_and_pans(d):
+    """Given, from a register and random; a random pan only with a random volume."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound(
+                [
+                    set_register(0, -60),
+                    set_register(1, -128),
+                    set_register(2, 50),
+                    child(1, 90, 200),
+                    child(1, -1, -3),
+                    child(1, -2, 20),
+                    child(1, -5, -5),
+                    child(1, -9, 0),
+                    child(1, 0, 0),
+                    child(1, 300, 0),
+                    random_register(3, 1, 127),
+                    tone(volume=-4),
+                    wait(),
+                ],
+                volume=80,
+            ),
+            FOLLOWER,
+        )
+    )
+    for volume, pan in (0x400, 0), (0x300, 45), (0x700, -1):
+        stop(d, play(d, b, 0, volume, pan, 64, 1000), 4)
+
+
+@scenario(versions=SINCE_282)
+def a_silent_parent_starts_no_child(d):
+    """Nor is a random number drawn. The game volume does not matter."""
+    d.start()
+    grains = [child(1, -5, -5), random_register(0, 1, 127), tone(volume=-1), wait()]
+    b = d.bank(bank(sound(grains, volume=0), FOLLOWER, sound(grains)))
+    for i, volume in (0, 0x400), (2, 0), (0, 0x400), (2, 0x400):
+        h = play(d, b, i, volume)
+        d.ticks(2)
+        d.cmd(0x1B, h, 0x400, 90)
+        stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def commands_go_down_the_chain(d):
+    """Volume, pan, bend and pitch, not the note; and a volume and pan that change nothing are not passed on."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(down=4, up=4), child(1, 90), child(1, 45), child(2), wait()], volume=100),
+            FOLLOWER,
+            sound([tone(volume=20), child(1, 30), wait()], volume=50),
+        )
+    )
+    h = play(d, b, 0, 0x380, 10)
+    for number, *words in (
+        (0x1B, 0x200, 100),
+        (0x1B, 0x200, -2),
+        (0x1B, 0x1FF, -1),
+        (0x1B, -100, -2),
+        (0x1B, KEEP_VOLUME, 300),
+        (0x1F, 5000),
+        (0x20, 200),
+        (0x1E, 50 * 128 + 3),
+        (0x1B, 0x100, 60),
+        (0x1B, 0x101, 60),
+    ):
+        d.ticks(2)
+        d.cmd(number, h, *words)
+
+
+@scenario(versions=SINCE_282)
+def bends_of_grains_go_down_the_chain(d):
+    """From the first sound to all; from a child to nobody."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(), child(1), child(2), random_bend(100, delay=4), add_bend(9, delay=4), wait()]),
+            FOLLOWER,
+            sound([tone(volume=30), child(1), set_bend(100, delay=2), wait()]),
+        )
+    )
+    play(d, b, 0)
+    d.ticks(12)
+
+
+@scenario(versions=SINCE_282)
+def a_child_has_its_turn_in_the_same_tick(d):
+    """Started in a tick it loses one tick of its delay there; started with its parent it does not."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([child(1), wait(6), child(1), tone(volume=20), child(1, delay=1), wait()]),
+            sound([tone(SHORT, volume=70, delay=1), tone(SHORT, volume=60, delay=2), wait()]),
+        )
+    )
+    play(d, b, 0)
+    d.ticks(15)
+
+
+@scenario(versions=SINCE_282)
+def order_of_starts_and_grandchildren(d):
+    """A child's first grains run before the parent goes on."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(volume=10), child(1), tone(volume=20), child(2), tone(volume=30), wait()]),
+            sound([tone(volume=40), child(2), tone(volume=50), wait()]),
+            sound([tone(volume=60), wait()]),
+        )
+    )
+    h = play(d, b, 0)
+    d.ticks(2)
+    d.cmd(0x1B, h, 0x300, 77)
+    d.ticks(1)
+    stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def stopping_children_by_grain(d):
+    """All of one record that come later in the chain; those behind them go on."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound(
+                [
+                    tone(volume=5),
+                    child(1),
+                    child(2),
+                    child(1),
+                    child(3),
+                    stop_child(1, delay=4),
+                    stop_child(1, delay=2),
+                    stop_child(0, delay=1),
+                    wait(),
+                ]
+            ),
+            sound([tone(volume=50), wait()]),
+            sound([tone(volume=60), stop_child(3, delay=9), wait()]),
+            sound([tone(volume=70), wait()]),
+        )
+    )
+    h = play(d, b, 0)
+    d.ticks(15)
+    d.cmd(0x1B, h, 0x200, 50)
+    d.ticks(2)
+    stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def a_parent_waits_for_its_children(d):
+    """It is over with the last voice of its last child, or its own."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([child(2), child(1)]),
+            sound([tone(SHORT)]),
+            sound([tone(SHORT, delay=8)]),
+            sound([tone(ONE_SHOT), child(1)]),
+            sound([tone(SHORT), child(3)]),
+        )
+    )
+    for i in 0, 3, 4:
+        h = play(d, b, i)
+        for _ in range(40):
+            d.ticks(4)
+            if d.cmd(0x19, h) != h:
+                break
+        d.check("lasted", d.sim.tick)
+        alive(d, "alive", h, False)
+
+
+@scenario(versions=("2.8.2",))
+def a_parent_can_wait_for_ever(d):
+    """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([child(1)]),
+            sound([wait(2), wait(3)]),
+            sound([child(3)]),
+            sound([tone(), end(delay=3)]),
+            sound([child(5), stop_child(5, delay=3)]),
+            sound([wait()]),
+        )
+    )
+    for i in 0, 2, 4:
+        h = play(d, b, i)
+        d.ticks(200)
+        alive(d, "still there", h, i != 4)
+        d.cmd(0x15, h)
+        alive(d, "stopped", h, False)
+
+
+@scenario(versions=("2.8.2",))
+def a_waiting_parent_and_a_stopped_child(d):
+    """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
+    it; one that has grains left does not."""
+    d.start()
+    waiting, busy = sound([tone(volume=60)], flags=2), sound([tone(volume=60), wait()], flags=2)
+    b = d.bank(bank(sound([child(1)]), waiting, sound([child(3)]), busy, sound([child(1), child(3)])))
+    for parent, index, want in (0, 1, False), (2, 3, True), (4, 1, True), (4, 3, True):
+        h = play(d, b, parent)
+        d.ticks(5)
+        other = play(d, b, index)
+        alive(d, f"parent {parent} after {index}", h, want)
+        d.cmd(0x1B, h, 0x200, 90)
+        d.ticks(2)
+        d.cmd(0x15, h)
+        stop(d, other)
+
+
+@scenario(versions=SINCE_282)
+def a_child_that_stops_its_starter(d):
+    """A child of flag 2 that stops the sound that starts it has its first turn a tick later than others, unless
+    another sound has begun to play after its starter. It ends by itself: the original hangs in a "stop all" with
+    it."""
+    d.start()
+    stops = sound([tone(volume=60), tone(volume=70, delay=2), tone(volume=80, delay=3), end(delay=4)], flags=2)
+    starter = sound([tone(volume=50), child(0, delay=6), wait()])
+    parent = sound([tone(volume=30), child(0, delay=1), child(1, delay=1), wait()])
+    b = d.bank(bank(stops, starter, parent, sound([tone(volume=40), wait()])))
+    for other in False, True:
+        h = play(d, b, 2)
+        d.ticks(4)
+        if other:
+            play(d, b, 3)
+        d.ticks(16)
+        alive(d, f"other {other}: the parent", h, True)
+        d.cmd(0x18)
+        d.ticks(5)
+
+
 @scenario()
 def fades_before_the_first_tone(d):
     """The volume and pan of a sound without a tone yet are as given: above, below and around the circle."""
@@ -216,6 +476,57 @@ def fades_before_the_first_tone(d):
                 d.cmd(number, h, target, 20, 0)
                 d.ticks(60)
                 stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def a_silent_sound_in_the_middle(d):
+    """A child without voices between two others: it and all before it stay."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([child(1), child(2)]),
+            sound([wait(1), wait(3)]),
+            sound([tone(SHORT)]),
+            sound([child(4), child(2)]),
+            sound([tone(SHORT, volume=40), wait(5)]),
+        )
+    )
+    for i in 0, 3:
+        h = play(d, b, i)
+        d.ticks(100)
+        alive(d, "still there", h)
+        stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def children_end_by_themselves(d):
+    """The chain closes over the gap, and commands still reach the rest."""
+    d.start()
+    b = d.bank(bank(sound([child(1), child(2), child(1), child(2), wait()]), sound([tone(SHORT)]), sound([tone(volume=60), wait()])))
+    h = play(d, b, 0)
+    d.ticks(30)
+    d.cmd(0x1B, h, 0x155, 111)
+    d.ticks(2)
+    d.cmd(0x13, h)
+    d.ticks(2)
+    d.cmd(0x14, h)
+    d.ticks(2)
+    stop(d, h)
+
+
+@scenario(versions=SINCE_282)
+def children_and_the_pool(d):
+    """With 64 sounds playing a child does not start, and its parent goes on."""
+    d.start()
+    b = d.bank(bank(sound([wait()]), sound([child(2), child(2), child(2), tone(volume=10), wait()]), sound([tone(volume=50), wait()])))
+    for _ in range(61):
+        d.cmd(0x11, b, 0, 0x400, 0, 0, 0)
+    h = play(d, b, 1)
+    d.ticks(3)
+    d.check("full", d.cmd(0x11, b, 0, 0x400, 0, 0, 0), 0)
+    d.cmd(0x18)
+    d.ticks(3)
+    alive(d, "alive", h, False)
 
 
 # ---- ends ----
@@ -341,6 +652,25 @@ def release_part_with_jumps(d):
         alive(d, "over", h, False)
 
 
+@scenario(versions=("2.8.2",))
+def release_part_and_children(d):
+    """A stop goes to the children after the release part has run, also to one it started; each runs its own."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([tone(volume=20), child(1), wait(), release_part(), child(2), tone(SHORT, volume=30)]),
+            sound([tone(volume=40), wait(), release_part(), tone(SHORT, volume=50)]),
+            sound([tone(volume=60), wait()]),
+        )
+    )
+    h = play(d, b, 0)
+    d.ticks(4)
+    d.cmd(0x15, h)
+    alive(d, "alive", h, True)
+    d.ticks(30)
+    alive(d, "alive", h, False)
+
+
 @scenario()
 def release_part_while_paused(d):
     """Its voices sound."""
@@ -354,6 +684,42 @@ def release_part_while_paused(d):
     alive(d, "alive", h, True)
     d.ticks(30)
     alive(d, "alive", h, False)
+
+
+@scenario(versions=SINCE_282)
+def stop_all(d):
+    """Voices are silenced, release parts included, and the command comes back."""
+    d.start()
+    b = d.bank(bank(sound([tone(), child(1), wait(), release_part(), tone(volume=70)]), FOLLOWER))
+    hs = [play(d, b, 0), play(d, b, 1), play(d, b, 0)]
+    d.ticks(4)
+    d.cmd(0x18)
+    for h in hs:
+        alive(d, "alive", h, False)
+    d.ticks(4)
+    d.check("playing", d.playing(), [])
+
+
+@scenario(versions=SINCE_282)
+def stolen_voices(d):
+    """A sound whose grains are over ends with the theft of its last voice, and its parent with it."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([child(1)]),
+            sound([tone(priority=10)]),
+            sound([tone(priority=50, volume=20)] * 24 + [wait()]),
+            sound([tone(priority=10), wait(20), tone(volume=99), wait()]),
+        )
+    )
+    a, c = play(d, b, 0), play(d, b, 3)
+    d.ticks(2)
+    play(d, b, 2)
+    alive(d, "still", a)
+    play(d, b, 2)
+    alive(d, "over", a, False)
+    alive(d, "goes on", c, True)
+    d.ticks(25)
 
 
 # ---- the order of stops, and places ----
@@ -381,6 +747,51 @@ def stop_ways(d, sounds, starts, ways=(0x18, 1, 0, 0x15)):
         d.check("none left", [d.cmd(0x19, h) == h for h in hs], [False] * len(hs))
 
 
+@scenario(versions=SINCE_282)
+def order_of_stops(d):
+    """Two families and two lone sounds, the child of a lower index than its parent, or a higher one."""
+    d.start()
+    leaf, lone = sound([tone(volume=10), wait()]), sound([tone(volume=20), wait()])
+    starts = (2, 1), (1, 3), (2, 0), (1, 4)
+    stop_ways(d, [leaf, sound([tone(volume=30), child(0, delay=2), tone(volume=40), wait()]), lone], starts)
+    stop_ways(d, [lone, sound([tone(volume=30), child(3), tone(volume=40), wait()]), lone, leaf], starts)
+
+
+@scenario(versions=SINCE_282)
+def children_stopped_twice(d):
+    """A child in its release part is stopped again when the walk comes to it later; random volumes show it."""
+    d.start()
+    releasing = sound([tone(volume=10), wait(), release_part(), tone(volume=-5)])
+    for delay in 0, 2:
+        stop_ways(d, [releasing, sound([tone(volume=30), child(0, delay=delay), wait()])], [(1, 5), (1, 5)])
+        stop_ways(d, [sound([tone(volume=30), child(1, delay=delay), wait()]), releasing], [(0, 5), (0, 5)])
+    b = d.bank(bank(sound([random_register(0, 1, 127), tone(volume=-1), wait()])))
+    play(d, b, 0)
+    d.ticks(1)
+
+
+@scenario(versions=SINCE_282)
+def first_sounds_with_release_parts(d):
+    """The first of a chain in its release part, with children before and after it in the list."""
+    d.start()
+    leaf = sound([tone(volume=20), wait()])
+    for delay in 0, 2:
+        stop_ways(
+            d,
+            [leaf, sound([tone(volume=30), child(0, delay=delay), wait(), release_part(), tone(volume=-5), tone(SHORT, volume=-5)])],
+            [(1, 5), (0, 2)],
+        )
+
+
+@scenario(versions=("2.8.2",))
+def a_release_part_starts_a_child(d):
+    """In a sound without any before it: the child is stopped in the same go."""
+    d.start()
+    stop_ways(
+        d, [sound([tone(volume=20), wait()]), sound([tone(volume=30), wait(), release_part(), child(0), tone(SHORT, volume=50)])], [(1, 3), (0, 3)]
+    )
+
+
 @scenario()
 def a_start_that_ends_in_its_release_part(d):
     """It gives 0 and its voices are heard to their end, by failing and by running out of grains; another sound that
@@ -406,6 +817,69 @@ def a_start_that_ends_in_its_release_part(d):
         d.check("voices left", len(d.playing()), 1)
         d.ticks(160)
         d.check("voices left", len(d.playing()), 0)
+
+
+@scenario(versions=SINCE_282)
+def places(d):
+    """Which place the next sound gets, after each way to end."""
+    d.start()
+    b = d.bank(
+        bank(
+            sound([wait()]),
+            sound([tone(SHORT)]),
+            sound([tone(), wait(), release_part(), tone(SHORT)]),
+            sound([wait(2), end()]),
+            sound([end()]),
+            sound([child(0), wait()]),
+            sound([tone(priority=9)]),
+        )
+    )
+    kept = [play(d, b, 0)]
+
+    def place(name):
+        h = d.cmd(0x11, b, 0, 0x400, 0, 0, 0)
+        d.check(name, h >> 16 & 0xFF)
+        d.cmd(0x15, h)
+
+    for index in 1, 2, 3, 5:
+        h = play(d, b, index)
+        place(f"during {index}")
+        d.cmd(0x15, h) if index in (2, 5) else None
+        place(f"stopped {index}")
+        for _ in range(12):
+            d.ticks(1)
+            place(f"after {index}")
+    d.cmd(0x11, b, 4, 0x400, 0, 0, 0)
+    place("after a failed start")
+    d.cmd(0x15, kept[0])
+    place("the lowest free one")
+
+
+@scenario(versions=SINCE_282)
+def a_full_house_and_a_release_part(d):
+    """With 64 sounds a release part can start no child, because its own sound still has its place."""
+    d.start()
+    b = d.bank(bank(sound([wait()]), sound([tone(volume=20), wait(), release_part(), child(0), random_register(0, 1, 127), tone(SHORT, volume=-1)])))
+    h = play(d, b, 1)
+    for _ in range(63):
+        d.cmd(0x11, b, 0, 0x400, 0, 0, 0)
+    d.cmd(0x15, h)
+    d.check("still full", d.cmd(0x11, b, 0, 0x400, 0, 0, 0), 0)
+    d.ticks(20)
+    alive(d, "over", h, False)
+    d.check("one place", [d.cmd(0x11, b, 0, 0x400, 0, 0, 0) != 0 for _ in range(2)], [True, False])
+
+
+@scenario(versions=SINCE_282)
+def a_waiting_parent_and_a_release_voice(d):
+    """The only child fails and fades away with its release voice; its parent ends with it."""
+    d.start()
+    b = d.bank(bank(sound([child(1)]), sound([tone(volume=30), end(delay=5), release_part(), tone(ONE_SHOT, volume=60)])))
+    h = play(d, b, 0)
+    d.ticks(20)
+    alive(d, "waits", h, True)
+    d.ticks(160)
+    alive(d, "over", h, False)
 
 
 # ---- exported functions, reverb ----

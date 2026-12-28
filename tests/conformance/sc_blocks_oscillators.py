@@ -2,7 +2,7 @@
 """Block sounds: the oscillators of grain 0x04 (60-blocks.md, 8)."""
 
 from grains import *  # noqa: F403
-from harness import scenario
+from harness import SINCE_282, scenario
 
 PERIOD = 1 << 27  # divided by the step, the period in ticks
 VOLUME, PAN, PITCH, BEND, STEP, DEPTH = range(1, 7)
@@ -319,3 +319,16 @@ def added_to_what_the_game_sets(d):
         d.cmd(0x20, h, pitch)
         d.cmd(0x1F, h, bend)
     d.ticks(35)
+
+
+@scenario(versions=SINCE_282)
+def the_children_do_not_hear_them(d):
+    d.start()
+    b = d.bank(
+        bank(
+            sound([lfo(0, VOLUME, SQUARE, 600, step(20)), lfo(1, BEND, SQUARE, 600, step(30)), child(1), tone(), wait()]),
+            sound([tone(volume=70), wait()]),
+        )
+    )
+    play(d, b, 0)
+    d.ticks(50)

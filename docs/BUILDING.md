@@ -49,12 +49,17 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 776 | 3320 | a script of music stops a sound, whose release part ends its voices |
-| commands | 4096 | 848 | 3248 | the load of a bank fails, and its music is unloaded again |
-| bank loads | 4096 | 784 | 3312 | the same |
-| transfers | 2048 | 440 | 1608 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 592 | 1456 | the header of a file whose voices are taken from others |
-| disc results | 2048 | 576 | 1472 | the same |
+| tick | 4096 | 2952 | 1144 | a script of music stops a sound; then grains, see below |
+| commands | 4096 | 3016 | 1080 | the load of a bank fails, and its music is unloaded again; then grains |
+| bank loads | 4096 | 2952 | 1144 | the same |
+| transfers | 2048 | 448 | 1600 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 600 | 1448 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 584 | 1464 | the same |
+
+"Then grains" is a sound effect whose release part starts another one of which there can only be one at a
+time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 280
+bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
+`grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors and
 memory, and extensions), and its threads that call the driver's exported functions.

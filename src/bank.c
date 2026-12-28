@@ -415,7 +415,7 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     if (!bank)
         return 0;
     if (is_block_bank(bank)) {
-        const struct block_start start = {volume, pan, modifier, bend};
+        const struct block_start start = {volume, pan, modifier, bend, -1, -1};
         return block_play((struct block_bank *)bank, index, &start);
     }
     r = music_record(bank, index);

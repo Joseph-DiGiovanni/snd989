@@ -7,12 +7,61 @@
 #include "error.h"
 #include "random.h"
 
+/* A volume or pan of a child: from -1 to -4 it stands for a register, whose sign does not count. */
+static s32 child_register(const struct block_sound *b, s32 value)
+{
+    return min_s32(abs_s32(block_register(b, -1 - value)), 127);
+}
+
 /* 0 to count - 1, and 0 for a count of 0. The sign of the count does not matter: there are banks with ranges
  * whose ends have changed places. */
 static s32 random_below(s32 count)
 {
     s32 number = random_next();
     return count ? number % count : 0;
+}
+
+static bool is_random(s32 value) { return value < -BLOCK_REGISTERS; }
+
+/* The child's base is its share of this sound's, and it starts as much above or below it as this sound is. */
+static void start_child(struct block_sound *b, const struct child_grain *g)
+{
+    struct block_start start = {.pan = b->game_pan,
+                                .modifier = b->game_modifier,
+                                .bend = b->game_bend,
+                                .base_volume = g->volume,
+                                .base_pan = g->pan};
+    struct block_bank *bank = b->bank;
+    s32 index = g->index;
+    struct block_sound *child;
+
+    if (!b->base_volume || grains_are_nested_deep())
+        return;
+    if (g->volume < 0)
+        start.base_volume = is_random(g->volume) ? (s32)(random_next() & 127) : child_register(b, g->volume);
+    /* That a random volume makes the pan random too is a slip of the original that the row of random numbers
+     * shows. */
+    if (g->pan < 0)
+        start.base_pan =
+            is_random(g->volume) ? (s32)(random_next() % 360) : child_register(b, g->pan) * 360 / 127;
+    start.base_volume = start.base_volume * b->base_volume / FULL_VOLUME;
+    start.volume = b->own_volume * SND_VOLUME_FULL / b->base_volume;
+    child = block_start(bank, index, &start);
+    if (child)
+        sound_add_follower(&b->sound, &child->sound);
+}
+
+static void stop_children(struct block_sound *b, const struct child_grain *g)
+{
+    struct block_bank *bank = b->bank;
+    s32 index = g->index;
+    struct sound *next;
+
+    for (struct sound *s = b->sound.follower; s; s = next) {
+        next = s->follower;
+        if (s->record == &bank->sounds[index])
+            sound_stop(s, false, false);
+    }
 }
 
 /* Plays one of `choices` runs of `size` grains that follow, and passes over the others. */
@@ -131,6 +180,12 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
     case GRAIN_OSCILLATOR:
         oscillator_set_up(b, &g->oscillator);
         return 0;
+    case GRAIN_START_CHILD:
+        start_child(b, &g->child);
+        return 0;
+    case GRAIN_STOP_CHILD:
+        stop_children(b, &g->child);
+        return 0;
     case GRAIN_LOOP_END:
         place = find_grain(b, GRAIN_LOOP_START, -1);
         if (place < 0)
@@ -202,6 +257,6 @@ s32 grain_run(struct block_sound *b, const struct grain *g)
         b->position = block_record(b)->grain_count - 1;
         return 0;
     default:
-        return GRAIN_FAILED;
+        return fail(ERR_UNKNOWN_GRAIN, 0);
     }
 }

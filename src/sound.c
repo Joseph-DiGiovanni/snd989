@@ -110,6 +110,8 @@ void sound_enter(struct sound *s)
     last_sound = s;
 }
 
+struct sound *sound_last(void) { return last_sound; }
+
 /* What came after the one that has left last. A stop needs it, as its sound can get followers until then. */
 static struct sound *left_behind;
 
@@ -159,12 +161,14 @@ void sounds_tick(void)
 
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk))) {
-        bool ended = class_of(s)->step && class_of(s)->step(s);
+        bool ended = class_of(s)->step && class_of(s)->step(s), last = s->ends_pass;
         if (!ended && !s->paused && sound_plays(s))
             ended = ramps_step(s);
         /* What a sound has started goes on without it, but a group's parts can not do without the group. */
         if (ended)
             sound_stop(s, false, s->type == SOUND_GROUP);
+        if (last)
+            break;
     }
     sound_walk_end(&walk);
 }
@@ -368,8 +372,9 @@ void snd_stop_all(void)
         return;
     }
     sound_walk_start(&walk);
+    /* What fades away after a stop with its family ends with its voices. */
     while ((s = sound_walk_next(&walk)))
-        if (!s->leader)
+        if (!s->leader && !s->stopped_behind)
             sound_stop(s, true, true);
     sound_walk_end(&walk);
     voices_lock();

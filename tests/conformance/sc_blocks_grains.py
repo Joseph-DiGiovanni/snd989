@@ -3,7 +3,7 @@
 
 Registers are made heard by tones that take their volume from one (volume -1 to -4)."""
 from grains import *    # noqa: F403
-from harness import scenario
+from harness import SINCE_282, scenario
 
 R0, R1, R2, R3 = (tone(volume=-n) for n in (1, 2, 3, 4))
 
@@ -232,6 +232,15 @@ def failing_grains(d):
             alive(d, "alive", h, False)
 
 
+@scenario(versions=("2.8.2",))
+def type_7_fails(d):
+    d.start()
+    errors(d)
+    b = d.bank(bank(sound([tone(), grain(7), wait()])))
+    d.check("start", d.cmd(0x11, b, 0, 0x400, 0, 0, 0), 0)
+    d.ticks(3)
+
+
 @scenario()
 def grains_that_do_nothing(d):
     d.start()
@@ -256,6 +265,12 @@ def waiting_for_voices(d):
         d.cmd(0x15, h)
         d.ticks(5)
     show_all(d, sound([wait_for_voices(delay=2), tone(volume=30), wait()]))
+
+
+@scenario(versions=SINCE_282)
+def waiting_does_not_count_children(d):
+    d.start()
+    show_all(d, sound([child(1), wait_for_voices(), tone(volume=30), wait()]), sound([tone(), wait()]))
 
 
 @scenario()
@@ -299,6 +314,26 @@ def loops_flag(d):
     b = d.bank(bank(*(sound([tone()], flags=f) for f in (0, 1, 2, 3, 0x100))))
     for i in range(5):
         d.check(f"loops {i}", d.cmd(0x1A, b, i), i % 2 if i < 4 else 0)
+
+
+@scenario(versions=("2.8.2",))
+def one_at_a_time(d):
+    """Flag 2 stops the others of the record, with their children, also when the new one does not come to be."""
+    d.start()
+    b = d.bank(bank(sound([tone(), child(1), wait()], flags=2), sound([tone(volume=50), wait()]), sound([wait()])))
+    first, other = play(d, b, 0), play(d, b, 1)
+    d.ticks(3)
+    second = play(d, b, 0, pan=90)
+    d.ticks(3)
+    alive(d, "first", first, False)
+    alive(d, "second", second, True)
+    alive(d, "other", other, True)
+    while d.cmd(0x11, b, 2, 0x400, 0, 0, 0):
+        pass
+    third = d.cmd(0x11, b, 0, 0x400, 0, 0, 0)
+    d.check("third", third != 0)
+    alive(d, "second", second, False)
+    d.ticks(5)
 
 
 @scenario()
