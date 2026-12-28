@@ -66,7 +66,7 @@ can not really happen. In bytes:
 
 With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3024 bytes. The rest is the same.
 
-"Then grains" is a sound effect whose release part starts another one of which there can only be one at a
+"Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 288
 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
 `grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
@@ -90,7 +90,7 @@ Five more programs look where the scenarios do not. Run them after a change to t
 - `tests/conformance/fuzz.py --seeds 1-1000` sends random commands, banks, music and streams to both drivers.
   `--shrink 60` cuts a plan that differs down to the commands it needs, and `--plan` runs it again. A plan it
   calls *late* or *tick* only has events that fall into another tick by chance; what is left as `FAIL` needs
-  somebody to look at it. Of the first 1000 plans 4 stay, all with a VPK from main memory: the original holds
+  somebody to look at it. Of the first 3000 plans 12 stay, all with a VPK from main memory: the original holds
   the commands up for it, and this driver does not.
 - `tests/conformance/disc.py --iso DISC.iso` plays every sound, piece of music and stream of a game's disc.
 - `tests/conformance/endings.py` ends every kind of stream in every way, at each tick of its start, and checks

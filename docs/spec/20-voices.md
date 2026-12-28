@@ -791,11 +791,26 @@ Faults:
 Differences from PAL. The scenarios are in `sc_voices.py`, `sc_voices3.py`, `sc_reverb.py` and `sc_library.py`; what
 only this version does is in `sc_sounds13.py`.
 
+- **Pan table.** Entry 1 of the table of constant power follows the formula now: 16382 and 142. This is so in all
+  later versions.
 - **Command 0x09 with the volume that the channel has** already, after it has been brought into 0 to 1024, does
   nothing: the hook is not called, and neither the voices nor the master are written. This is so in 2.9.13 alone;
   the versions before and after it write every time.
 - **Channel 15**, "no channel", has the volume 0 for command 0x0A, not 1024. Nothing uses it: a voice of this
   channel is as loud as before, and 0x09 refuses the channel. This, too, is so in 2.9.13 alone.
+- **The lock** is one semaphore now. It still belongs to nobody and does not count: a second 0x43 gives 0, any
+  release frees it, and after 0x43 commands that use it wait for ever, for which PAL says what a replacement does.
+  What is different:
+  - Export 71 with a wait and interrupts off reports nothing. Error 0x4F does not exist any more, nor does 0x51.
+  - If the wait fails, error 0x50 is reported and the result is 0, without the lock *(read, not run)*. So it is in
+    the later versions.
+  - *Defect:* a release in an interrupt handler lets the ticks go on, but the lock stays taken until a thread
+    releases it. Until then 0x43 gives 0, a thread that waits goes on waiting, and so do commands that need the
+    lock. A replacement frees it properly, as PAL does.
+
+All else on this page is as in PAL: the choice of a voice, the volumes with the product that is squared, and
+the reverb. Setting a type with both DMA channels taken looks for one in a loop, as in PAL; only
+bank loads sleep between two tries ([40-banks.md](40-banks.md)).
 
 ### Ducking
 

@@ -1197,6 +1197,19 @@ comes back with them off.
 Step 5 writes the core attribute SPDIF mode with `0x80`, plus or minus these bits, in place of 0. Effect enable
 = 0 is written for core 0 only, as in PAL.
 
+**Shutdown.** The steps, the registers, values and their order are those of PAL: `KOFF` is written before the
+timer is ended, 33 ms before `VMIXL` and the rest. The tick is held from step 1 on, so a shutdown with streams
+that play takes about 10 seconds. The defects of PAL are all there, and a replacement does what is said of them.
+A block sound that plays or is paused gets VOLL and VOLR = 0; one that is already being stopped does not.
+
+**Holding the tick** is a count that belongs to no thread, as in PAL, also with exports 7 and 8. New is:
+
+- When more than 480 ticks are owed, a message of several lines says that the tick is being held, in *every*
+  tick from the 481st to the end of the hold, also when messages are off.
+- When the holds are nested more than 32 deep, a line is printed for each *(read, not run)*. The count goes on.
+
+The texts are free, and a replacement may leave both out. The voice lock: [voices](20-voices.md).
+
 **Commands.** There are 104, up to `0x67`. As in PAL are arguments and results of `00` to `64`, with what the
 pages say of what they do, but:
 
@@ -1206,11 +1219,13 @@ pages say of what they do, but:
 | `29` | **removed**: nothing, no result | |
 | `11`, `12`, `5C` | for block sounds only: a record of a music bank gives 0 | 30, 50 |
 | `5D` to `5F` | for block sounds only | 60 |
+| `61` | **changed**: *stops* the sounds of the volume channels in the mask, no result | 30 |
 
 New are:
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
+| `65` | the state of the disc drive | | sceCdStatus's result | this |
 | `66` | get a global register of block sounds | number, 1 to 32 | the register, s8. Only the lowest byte of the reply word is written; a replacement has to do the same | 60 |
 | `67` | set a global register | number, 1 to 32; value, low s8 of the word | none | 60 |
 
@@ -1223,6 +1238,8 @@ New are:
 | 81, 82, 83, 85, 86 | nothing (were for [music by hand](#music-by-hand)) | |
 | 124 | `66`: (number); here the whole word is the register, sign-extended, or 0 for a number that is not 1 to 32 | 60 |
 | 125 | `67`: (number, value); does nothing for other numbers | 60 |
+
+Export 108 returns 0 for a place from 129 on.
 
 **Errors.** `4F`, `51`, `59` and `5C` are not used any more *(read)*, nor do those of music occur: `1C`, `1D`, `4E`,
 `60` to `62`, and `68` for music ([50](50-midi.md)). New:

@@ -543,10 +543,10 @@ done for each voice found comes on top. The operations with a pass, and what a p
 | Operation | One pass for each | Instructions for each of the 48 voices |
 |---|---|---|
 | setting volume and pan, modifier, bend or note | value set and sound that gets it | 19 |
-| stop with key-off | sound stopped | 22 |
-| stop with silence | sound stopped | 22 |
+| stop with key-off | sound stopped | 22; in 2.9.13 25 |
+| stop with silence | sound stopped | 22; in 2.9.13 26 |
 | pause | sound paused | 10 |
-| going on after a pause | sound | 12 |
+| going on after a pause | sound | 12; in 2.9.13 10 |
 
 So one value set costs about 900 instructions for its pass, and a stop about 1050.
 
@@ -584,16 +584,16 @@ Tone sounds of US are like block sounds in all this. (PAL does not play them.)
 The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
 one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
 
-| | US | PAL |
-|---|---|---|
-| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 |
-| 0x1F | 1301 / 1557 | 1304 / 1560 |
-| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 |
-| 0x15 | 1603 / 1780 | 1614 / 1793 |
-| 0x15 while paused | 1650 / 1898 | 1662 / 1914 |
-| 0x1F, no voice | 1173 | 1176 |
-| 0x1F, two children, a voice each | 3748 | 3761 |
-| 0x1F, stale handle | 145 | 146 |
+| | 2.9.3 | 2.9.8 | 2.9.13 |
+|---|---|---|---|
+| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 | 1491 / 2033 |
+| 0x1F | 1301 / 1557 | 1304 / 1560 | 1304 / 1576 |
+| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 | 4122 / 5222 |
+| 0x15 | 1603 / 1780 | 1614 / 1793 | 1744 / 1892 |
+| 0x15 while paused | 1650 / 1898 | 1662 / 1914 | 1847 / 2105 |
+| 0x1F, no voice | 1173 | 1176 | 1168 |
+| 0x1F, two children, a voice each | 3748 | 3761 | 3726 |
+| 0x1F, stale handle | 145 | 146 | 158 |
 
 ## Exported functions
 
@@ -783,8 +783,15 @@ index beyond the pool (0x65) are as before.
 |---|---|
 | `0x28`; `0x29` | 0; nothing, for any handle |
 | `0x5D` to `0x5F` | block sounds only |
+| `0x61` | (mask) **stops** all sounds of the volume channels in the mask, as `0x15` does, with those behind them in their chains, and streams too; in PAL it was the same as `0x16` |
 | `0x66` | (number) a global register of the block sounds, 1 to 32 ([60-blocks.md](60-blocks.md)); only the lowest byte of the result word is written, and a replacement has to do the same |
 | `0x67` | (number, value) sets one |
+
+`0x61` goes through the active sounds in the order they became active. The sounds behind one that it stops are
+stopped with it, whatever their channel. *Fault:* if such a one comes later in the order and has the channel, too,
+the original stops it a second time although it is gone, and reads low memory for its grains. A replacement passes
+it over. If a release voice still keeps it active it is stopped again, and its part runs a second time, as under
+"Stopped twice" in [60-blocks.md](60-blocks.md); a replacement has to do the same.
 
 **Exports.** 124 and 125 are `0x66` and `0x67`. 44 does nothing and 45 gives 0.
 
@@ -844,3 +851,7 @@ run)*: one of the 64 places is lost for good. In a replacement the sound has end
   lost until the next start, if the sound ends by itself or is stopped while a ramp runs.
 - **A sound that only waits** for its children ends when there are none, however the last one went
   ([60-blocks.md](60-blocks.md)).
+
+Volumes, all ramps with their rounding, families in chains, the order of stops and what a fade to -4 leaves behind
+are as in PAL. So a volume below 0 is on the scale of 127, a new volume does not end a ramp, and a volume or pan
+that is no change does nothing.

@@ -880,7 +880,18 @@ delay.
 
 ### What the discs use
 
+124 different block banks on two editions of the disc, with 11,568 sounds and 25,324 grains:
+
 | Types | Grains |
 |---|---|
+| `0x01`; `0x04` | 15,871; 233 |
+| `0x15` and `0x16`; `0x17`; `0x18` | 472 each; 64; 605 |
+| `0x19`; `0x27` | 991; 14 |
 | `0x1A`; `0x1B`; `0x1C`; `0x1D` | 64; 2,671; 308; 342 |
 | `0x1E`; `0x1F`; `0x20`; `0x21`; `0x22`; `0x28` | 375; 895; 152; 234; 646; 12 |
+| `0x23`; `0x24`; `0x25` | 156; 152; 4 |
+| `0x29`; `0x2B` | 412; 179 |
+
+So release parts are used. Tone flag 1 or none; tone volumes -1, -2 and -4; pans -2 to -5; registers 0, 1, 2 and 3;
+volume channels 0 and 4; record flags 1, 2, 8, 0x10 and 0x20 with limits from 1 to 8. No bank has children, names or
+global registers.

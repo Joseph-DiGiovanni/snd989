@@ -624,4 +624,10 @@ blocks that PAL takes. None of their records can be started ([50-midi.md](50-mid
 - The end of a transfer is waited for asleep, on a semaphore that the transfer's interrupt signals, and not in a
   loop: threads with a lower priority go on running.
 
+SPU memory is still lost if a later piece of the samples can not be read or sent. A replacement gives it back.
+
 **Unloading** a bank does not run release parts any more ([30-sounds.md](30-sounds.md)).
+
+**On the discs** of *Going Commando* (two editions) are 124 different block banks, 91 on each: format 1, container
+kind 3, two parts, part 1 at 0x18, flags 4, without names and user data. They have up to 259 sounds and 2,552 to
+1,704,940 bytes. No music bank was found.

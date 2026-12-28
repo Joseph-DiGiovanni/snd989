@@ -1469,3 +1469,6 @@ replacement must not do this.* It ends the stream with cause 0x7A, and the numbe
 mutes and frees what the stream has, and goes on. No check expects it. A VPK that is not loaded ahead (flag 8)
 plays well in its turn, behind a VAG and behind a VPK. Behind a VPK the present file's voices from the second
 channel on are lost, see "VPK voices".
+
+*The game.* Both editions of *Going Commando* have only VAGs on the disc, 1,471 and 1,604 different ones, with
+44,100 or 44,056 Hz and whole blocks.
