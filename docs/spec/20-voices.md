@@ -790,3 +790,9 @@ Faults:
 
 Differences from PAL. The scenarios are in `sc_voices.py`, `sc_voices3.py`, `sc_reverb.py` and `sc_library.py`; what
 only this version does is in `sc_sounds13.py`.
+
+- **Command 0x09 with the volume that the channel has** already, after it has been brought into 0 to 1024, does
+  nothing: the hook is not called, and neither the voices nor the master are written. This is so in 2.9.13 alone;
+  the versions before and after it write every time.
+- **Channel 15**, "no channel", has the volume 0 for command 0x0A, not 1024. Nothing uses it: a voice of this
+  channel is as loud as before, and 0x09 refuses the channel. This, too, is so in 2.9.13 alone.

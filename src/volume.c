@@ -97,18 +97,12 @@ s32 volume_of_game(s32 volume, s32 base)
     return min_s32((volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : volume) * base >> 10, FULL_VOLUME);
 }
 
-void snd_set_channel_volume(s32 channel, s32 volume)
+static void set_channel_volume(s32 channel, s32 volume)
 {
-    enum voice_call call = CALL_GOES_ON;
+    enum voice_call call;
 
-    if (channel == NO_CHANNEL) {
-        report_error(ERR_CHANNEL_NOT_SETTABLE);
-        return;
-    }
-    volume = clamp_s32(volume, 0, SND_VOLUME_FULL);
     tick_hold();
-    if (channel >= 0 && channel < SOUND_CHANNELS)
-        call = voices_wait_for_lock();
+    call = channel >= 0 && channel < SOUND_CHANNELS ? voices_wait_for_lock() : CALL_GOES_ON;
     if (call == CALL_REFUSED) {
         voices_end_call(call);
         tick_release();
@@ -128,6 +122,17 @@ void snd_set_channel_volume(s32 channel, s32 volume)
     }
     voices_end_call(call);
     tick_release();
+}
+
+void snd_set_channel_volume(s32 channel, s32 volume)
+{
+    if (channel == NO_CHANNEL) {
+        report_error(ERR_CHANNEL_NOT_SETTABLE);
+        return;
+    }
+    volume = clamp_s32(volume, 0, SND_VOLUME_FULL);
+    if (channel < 0 || channel >= CHANNELS || channel_volumes[channel] != volume)
+        set_channel_volume(channel, volume);
 }
 
 s32 snd_get_channel_volume(s32 channel)
@@ -161,9 +166,7 @@ void volume_start(u32 flags)
 {
     if (!(flags & SND_START_LEAVE_CHIP))
         set_up_mixer(flags);
-    for (s32 channel = NO_CHANNEL; channel < CHANNELS; channel++)
-        channel_volumes[channel] = SND_VOLUME_FULL;
     for (s32 channel = 0; channel < SOUND_CHANNELS; channel++)
         snd_set_channel_volume(channel, SND_VOLUME_FULL);
-    snd_set_channel_volume(MASTER_CHANNEL, SND_VOLUME_FULL);
+    set_channel_volume(MASTER_CHANNEL, SND_VOLUME_FULL);
 }

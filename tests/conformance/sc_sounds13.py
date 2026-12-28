@@ -9,6 +9,19 @@ ONLY = ("2.9.13",)
 
 
 @scenario(ONLY)
+def a_channel_volume_that_is_no_change(d):
+    """Command 0x09 with the volume the channel has, after it has been brought into range, writes nothing."""
+    d.start()
+    b = d.bank(bank(sound([tone(), wait()], channel=3)))
+    play(d, b, 0)
+    d.ticks(2)
+    seen = len(d.sim.trace())
+    for channel, volume in (3, 1024), (3, 5000), (16, 1024), (3, 1000), (3, 1000), (16, 0), (16, -5):
+        d.cmd(0x09, channel, volume)
+    d.check("writes", [r.register for r in d.sim.trace()[seen:] if r.kind == "set_param"], ["VOLL", "VOLR", "MVOLL", "MVOLR"])
+
+
+@scenario(ONLY)
 def a_load_from_iop_memory_without_sound_memory(d):
     """0x59 says that it has failed, and leaves nothing behind. Later versions do not return then."""
     d.start()

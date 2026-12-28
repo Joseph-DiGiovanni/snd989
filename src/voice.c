@@ -66,8 +66,10 @@ s32 snd_lock_voices(s32 wait)
 {
     int state, error;
     u32 before;
-    bool interrupts_were_off = CpuSuspendIntr(&state) == KE_CPUDI, was_locked = locked;
+    bool was_locked;
 
+    CpuSuspendIntr(&state);
+    was_locked = locked;
     locked = true;
     before = refusals;
     if (was_locked && wait)
@@ -79,8 +81,6 @@ s32 snd_lock_voices(s32 wait)
         return 1;
     if (!wait)
         return 0;
-    if (interrupts_were_off)
-        report_error(ERR_LOCK_INTERRUPTS);
     /* The lock is handed over: it stays taken when it is given to a thread that waits. */
     error = WaitSema(lock_semaphore);
     if (error)
@@ -90,8 +90,8 @@ s32 snd_lock_voices(s32 wait)
         has_left();
         return 0;
     }
-    lock_owner = GetThreadId();
-    return 1;
+    lock_owner = error ? 0 : GetThreadId();
+    return !error;
 }
 
 void snd_unlock_voices(void)
