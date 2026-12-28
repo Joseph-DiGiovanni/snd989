@@ -5,8 +5,8 @@ from sc_ring import CHANNEL, SLOT, VOICE, open_ring, start_pcm
 from sc_streams import call, errors
 from sc_streams3 import causes, mark, writes
 
-SINCE_300 = ("3.0.0",)
-SINCE_2913 = ("2.9.13", "3.0.0")
+SINCE_300 = ("3.0.0", "3.0.1")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1")
 
 
 def new_scenario(**options):

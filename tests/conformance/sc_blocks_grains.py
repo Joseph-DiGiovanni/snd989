@@ -316,7 +316,7 @@ def loops_flag(d):
         d.check(f"loops {i}", d.cmd(0x1A, b, i), i % 2 if i < 4 else 0)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def one_at_a_time(d):
     """Flag 2 stops the others of the record, with their children, also when the new one does not come to be."""
     d.start()

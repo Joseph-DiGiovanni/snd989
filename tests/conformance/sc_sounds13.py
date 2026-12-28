@@ -12,7 +12,7 @@ ONLY = ("2.9.13",)
 RELEASED = [release_part(), tone(ONE_SHOT, volume=50)]
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def the_release_part_of_one_that_gives_way(d):
     """It is played as after a stop, with its tones and children, and until it is over the sound counts for the limit."""
     d.start()
@@ -35,7 +35,7 @@ def the_release_part_of_one_that_gives_way(d):
     d.check("nothing", d.playing(), [])
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def the_quietest_gives_way_with_its_release(d):
     """As the banks of the disc have it: flags 0x18 and a release part."""
     d.start()
@@ -54,7 +54,7 @@ def the_quietest_gives_way_with_its_release(d):
     d.check("later", states(d, hs))
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def a_family_stopped_by_channel(d):
     """0x61 takes the sounds behind the one it stops along; one in the middle takes only those behind it."""
     d.start()
@@ -99,7 +99,7 @@ def a_load_looks_for_a_channel_every_33_ms(d):
     export(d, 89, 0)
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def a_branch_and_the_limit_of_a_family(d):
     """The one that gives way to a sound that goes over to its record is stopped with all behind it."""
     mono(d)
@@ -114,7 +114,7 @@ def a_branch_and_the_limit_of_a_family(d):
     d.check("levels", sorted(x for _, x in levels(d)), sorted([level(1024, 127, 50), level(1024, 127, 40), level(1024, 127, 30)]))
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def children_as_loud_as_a_word_says(d):
     """The volume of a child is at most 127 and never below 0, whatever the grain has."""
     mono(d)
@@ -141,7 +141,7 @@ def a_load_from_iop_memory_without_sound_memory(d):
     d.check("memory", (d.sim.call("sysmem", 8) - free, d.cmd(0x4A)), (0, 0x400))
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def stopped_twice_by_channel(d):
     """A sound behind the one that 0x61 stops, with its channel and a release voice, and in the list after it: its release
     part runs twice. One started with the first grains of the other stands before it, and is stopped once."""
@@ -158,7 +158,7 @@ def stopped_twice_by_channel(d):
         d.ticks(3)
 
 
-@scenario(("2.9.13", "3.0.0"))
+@scenario(("2.9.13", "3.0.0", "3.0.1"))
 def volume_after_a_branch(d):
     """Before the next tone it is not limited to 127: a ramp starts from there, and the same volume again is a change,
     which children hear."""

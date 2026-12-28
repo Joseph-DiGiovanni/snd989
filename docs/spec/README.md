@@ -3,7 +3,7 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-Seven builds are described:
+Eight builds are described:
 
 | Name here | Version | Game | Built |
 |---|---|---|---|
@@ -14,15 +14,17 @@ Seven builds are described:
 | **PAL** | 2.9.8 | *Sly Raccoon* | October 25, 2002 |
 | **2.9.13** | 2.9.13, "Insomniac special version" | *Ratchet & Clank: Going Commando* | September 21, 2003 |
 | **3.0.0** | 3.0.0 | *Jak II* | July 3, 2003 |
+| **3.0.1** | 3.0.1, pre-release 1 | *Jak II*, a second module on its disc | August 5, 2003 |
 
 The text is about US. Each page has a section for every other version, in their order. "2.8.2", "2.9.5" and
 "PAL" give the differences from US; what 2.9.5 has of PAL is said in its section. "2.6.8" gives those from
-2.8.2, the section behind it. "2.9.13" gives those from PAL, and "3.0.0" those from 2.9.13. What a section
-does not name is as in the version it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2,
-2.9.3, 2.9.5, 2.9.8, 2.9.13 and 3.0.0.
+2.8.2, the section behind it. The others give those from an earlier one: "2.9.13" from PAL, "3.0.0" from
+2.9.13, and "3.0.1" from 3.0.0. What a section does not name is as in the version it starts from. The
+scenarios of the tests name the versions 2.6.8, 2.8.2, 2.9.3, 2.9.5, 2.9.8, 2.9.13, 3.0.0 and 3.0.1.
 
-Music was an option of the build. 2.6.8, 2.8.2, US, PAL and 3.0.0 have it, 2.9.5 and 2.9.13 have not. What the
-section "2.9.13" says of music that is gone holds for builds without it.
+Music was an option of the build. 2.6.8, 2.8.2, US, PAL, 3.0.0 and 3.0.1 have it, 2.9.5 and 2.9.13 have not.
+What the section "2.9.13" says of music that is gone holds for builds without it. Streams were an option too:
+3.0.1 has none.
 
 | Page | Contents |
 |---|---|

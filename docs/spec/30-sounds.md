@@ -872,3 +872,13 @@ the version, and `sc_v300.py`.
 - **Costs**, as in the table of US, with 1 / 3 voices: 0x1B with a new volume 1497 / 2039, 0x1F 1320 / 1610, 0x21
   with new volume, modifier and bend 4156 / 5278, 0x15 1745 / 1891, 0x15 while paused 1871 / 2173, 0x1F without a
   voice 1175, with two children 3768.
+
+## 3.0.1
+
+As 3.0.0, except:
+
+- **Tone sounds** (type 0) play again: records of the kinds 1 to 3, as in US, with 48 places and the handles
+  0x80000002 and so on. All commands of "What each command does by type" reach them as there, and an index beyond
+  the pool reports error 0x65.
+- **No streams.** A handle of type 4 is stale without an error, whatever its index. 0x2D to 0x2F and the like do
+  nothing ([10-module.md](10-module.md)).

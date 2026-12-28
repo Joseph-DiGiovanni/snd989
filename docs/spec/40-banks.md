@@ -704,3 +704,8 @@ A bank of the old format, number 0 or 1, is refused with error 0x71 by commands 
 exports: the result is 0, command 0x52 gives 0, and nothing stays allocated. This is found out before the
 samples are read. Command 0x59 does not check it, and the grains are then garbage. A replacement refuses there
 too, in the same way.
+
+## 3.0.1
+
+As 3.0.0. Reads from the disc, for loads by sector and export 98, are made with 100 tries and `spindlctrl` 1; there
+is no queue of streams that they have to wait for.

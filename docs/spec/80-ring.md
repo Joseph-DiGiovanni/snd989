@@ -322,3 +322,7 @@ As in PAL, with these differences. The checks are those of `sc_ring.py` and `sc_
 
 As in 2.9.13, with one difference: in voice mode VOLL, VOLR and the bit in NON of each voice are written with 0
 as soon as it is taken. The volumes are those of PAL.
+
+## 3.0.1
+
+As in 3.0.0, both modes: the ring works in this build, though it has no streams. The scenarios are the same.

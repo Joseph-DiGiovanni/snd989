@@ -3,7 +3,7 @@
 from harness import scenario
 
 
-@scenario(versions=("2.9.13", "3.0.0"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
 def commands_up_to_67(d):
     """The numbers from 0x68 on are not known, and the library ends with 125."""
     d.start()

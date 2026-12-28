@@ -67,9 +67,15 @@ class Version(str):
         """Whether the build has music."""
         return self in MUSIC
 
+    @property
+    def streams(self):
+        """Whether the build has streams."""
+        return self not in NO_STREAMS
 
-MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0")))
+
+MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1")
+NO_STREAMS = ("3.0.1",)
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
@@ -78,16 +84,16 @@ Check = collections.namedtuple("Check", "tick name value")
 Run = collections.namedtuple("Run", "checks notes trace error seconds low", defaults=((),))
 
 
-def scenario(name=None, iso=False, versions=VERSIONS, args=(), options=None, skip=(), music=None):
+def scenario(name=None, iso=False, versions=VERSIONS, args=(), options=None, skip=(), music=None, streams=None):
     """Makes a function a scenario, known as file.name: name is the function's unless given.
 
     iso: whether it needs the game's disc (then it is left out without --iso), or the path of an image, or a
     function that returns one. versions: those it is for. music: True or
-    False if it is only for versions with music, or without. args: the module's load
+    False if it is only for versions with music, or without; streams the same for streams. args: the module's load
     arguments. options: those of iopsim.Sim, such as cd_seek. skip: kinds of trace records that are not to be compared."""
     def add(function):
         file = function.__module__.removeprefix("sc_")
-        builds = tuple(v for v in VERSIONS if v in versions and music in (None, v.music))
+        builds = tuple(v for v in VERSIONS if v in versions and music in (None, v.music) and streams in (None, v.streams))
         entry = Scenario(f"{file}.{name or function.__name__}", function, iso, builds, tuple(args),
                          dict(options or {}),
                          tuple(skip))

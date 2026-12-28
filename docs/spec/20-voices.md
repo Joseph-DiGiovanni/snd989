@@ -841,7 +841,7 @@ version, and `sc_v300.py`.
   writes `VOLL` = 0, `VOLR` = 0, then reads `NON` (switch 0x1400) of the core and writes it back without the voice's
   bit. Starting a tone writes after that: `VOLL`, `VOLR`, `VMIXL`, `VMIXR`, `NON` without the voice's bit once more,
   `PITCH`, **`LSAX` = 0x5000**, `SSA`, `ADSR1`, `ADSR2`. The tone's own data set it anew when they
-  are played, so it can not be heard. A tone of noise has neither of the three. 
+  are played, so it can not be heard. A tone of noise has neither of the three. 3.0.1 does not do this.
 - **Noise.** A tone with flag 8 takes its voice from the noise generator ("Noise" in [60-blocks.md](60-blocks.md)).
 - **Command 0x09** writes every time again, also with the volume that the channel has, and calls the hook. It does
   not write to the voices of a **paused** sound; the volume counts when the sound goes on. For the voices of
@@ -896,3 +896,9 @@ As in 2.9.13, except:
 A replacement has to do the same. *Defect* (read; the runs show the reads of low memory): for a voice that belongs
 to nobody any more the driver looks into low memory to see whether it is paused. A replacement counts it as not
 paused.
+
+## 3.0.1
+
+As 3.0.0, but `LSAX` is not written. **Tone sounds** are back: "Tone sounds" above holds, with the volumes, channels
+and ranges of the later versions, that is with 15 channels that are all scaled. The choice of the voices, and that a
+voice is silent when it is taken, are as for block sounds here.

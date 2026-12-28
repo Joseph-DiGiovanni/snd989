@@ -1256,11 +1256,11 @@ Error `35` has the voice's address as a second value, and `49` the voice as its 
 ## 3.0.0
 
 The driver of *Jak II*, built July 3, 2003, with music and streams. (The disc has two modules; this one is
-`989SND.IRX`.) It was built before 2.9.13 but is further on. What is not named here is as in 2.9.13: arguments
-and defaults, services and buffers, tick and timer, priorities, status packet, extensions, callbacks, the
-messages about a tick that is held, and the shutdown with its 33 ms and its 10 seconds if streams play. The
-scenarios are those of `sc_module.py`, `sc_library.py`, `sc_module13.py` and `sc_module3.py` that name the
-version.
+`989SND.IRX`, the other, "3.0.1", has no streams.) It was built before 2.9.13 but is further on. What is not
+named here is as in 2.9.13: arguments and defaults, services and buffers, tick and timer, priorities, status
+packet, extensions, callbacks, the messages about a tick that is held, and the shutdown with its 33 ms and its
+10 seconds if streams play. The scenarios are those of `sc_module.py`, `sc_library.py`, `sc_module13.py` and
+`sc_module3.py` that name the version.
 
 **The module.** Module version 3.0 (`0x0300`), the library's still 1.8. The banner gives the version, the date
 and time and the libraries' revision, 2.7.2, and then the two addresses that 2.9.13 prints. In memory it takes
@@ -1295,3 +1295,29 @@ bank of version 0 or 1. `42` for the memory of streams has the size 80 where 2.9
 
 **Costs.** In instructions of the simulator: 384 in a tick without sounds (2.9.13: 417), 1431 to start an effect
 of one tone (1295), 227 for its `1B` (221), 560 in a tick with music that waits (PAL: 593).
+
+## 3.0.1
+
+Version 3.0.1, pre-release 1, built August 5, 2003, for *Jak II*, too: `989NOSTR.IRX`, with music and without
+streams. The banner says that it is a version without streams of VAG files. What is not named here is as in
+3.0.0. The module's version is still 3.0 (`0x0300`); in memory it takes 137,320 bytes, and 28,928 bytes more are
+free after the start than with 3.0.0.
+
+**No streams.** The commands `2A` to `2F`, `30` to `38`, `4F`, `62` and `63` and the exports behind them are
+there and do nothing, but for `2B`, which still reports error `6C`. What they answer, that `38` never writes the
+status packet and that `65` always gives 32, is said in [70-streams.md](70-streams.md) and below. Handles of
+type 4 are stale. The start parameter `stream_priority` is read and not used.
+
+| No. | Answer |
+|---|---|
+| `65` | 32, the drive is not asked |
+| `39`, `3A` | memory of the IOP, as before |
+| `3B` to `40`, `58`, `5A`, `5B` | the ring is there, as in 3.0.0 ([80-ring.md](80-ring.md)) |
+| `0E`, `0F`, `10`, `50`, `51`, `64` | reverb is there, as in 3.0.0 |
+
+**Tone sounds** play: records of the kinds 1 to 3 of a music bank start ([30-sounds.md](30-sounds.md)).
+
+**Of the functions that 3.0.0 takes** it does not import sceCdStatus, sceCdCallback and sceCdStop from `cdvdman`
+(28, 37, 15), ordinal 14 from `sysclib` and ordinal 25 from `thbase`.
+
+**Costs.** 382 instructions in a tick without sounds, 1513 to start an effect of one tone, 226 for its `1B`.

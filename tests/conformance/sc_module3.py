@@ -6,7 +6,7 @@ import sc_library as library
 from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
-SINCE_2913 = ("2.9.13", "3.0.0")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1")
 EE = 0x300000
 
 
@@ -91,13 +91,13 @@ def shutdown_with(command, silenced):
     return run
 
 
-SILENT = ("2.9.13", "3.0.0")
+SILENT = ("2.9.13", "3.0.0", "3.0.1")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
                                    ("is being stopped", 0x15, ())):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
-@scenario(versions=("2.9.13", "3.0.0"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
     d.start()

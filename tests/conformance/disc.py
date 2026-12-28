@@ -26,7 +26,7 @@ Left out are the sounds with a sine whose step is more than a period, and those 
 original reads other memory than its table there, and sounds different itself when it is loaded elsewhere
 (60-blocks.md, "Great steps").
 
-Two sounds of Jak II are left out with 3.0.0, because the original never ends them (60-blocks.md, "3.0.0",
+Two sounds of Jak II are left out with 3.0.0 and 3.0.1, because the original never ends them (60-blocks.md, "3.0.0",
 "Families of more than two").
 
 All that both drivers write to the sound chip, transfer, read from the disc and answer must be the same."""
@@ -47,7 +47,7 @@ SECTOR = 2048
 Item = collections.namedtuple("Item", "kind sector size count")
 TONE, OSCILLATOR, CHILD, BRANCH, TEST, SINE, PERIOD = 1, 4, 5, 8, 0x22, 1, 1 << 27
 NOISE = 9       # a tone, too
-NEVER_END = {(682858, 31): {29, 30}}       # by sector and count of sounds, in 3.0.0
+NEVER_END = {(682858, 31): {29, 30}}       # by sector and count of sounds, in 3.0.0 and 3.0.1
 
 
 def find(path):
@@ -360,7 +360,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.0")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.1")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

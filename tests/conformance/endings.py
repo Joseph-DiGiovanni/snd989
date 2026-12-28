@@ -169,7 +169,7 @@ def job(case):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--module", required=True)
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.0")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.0.1")
     p.add_argument("--step", type=int, default=1, help="ticks between the endings")
     p.add_argument("-j", type=int, default=1, metavar="N", help="how many to run at the same time")
     a = p.parse_args()

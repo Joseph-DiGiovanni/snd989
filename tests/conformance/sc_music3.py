@@ -11,7 +11,7 @@ from sc_banks3 import catch_errors, disc, errors, export
 from sc_midi import SLOW, bank, end, on, play, tone
 
 scenario = functools.partial(harness.scenario, versions=())
-WITH_3_0 = ("3.0.0",)
+WITH_3_0 = ("3.0.0", "3.0.1")
 FREE = 0x1FAFC0
 
 

@@ -179,7 +179,7 @@ def first_delta_time_of_a_part(d):
     d.check("key ons", ticks_of(d), [1, 43])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def first_delta_time_of_a_part_long(d):
     """Of a first delta time of two bytes the second is then an event without a status."""
     play(d, bank([on(240) + end()]))
@@ -343,7 +343,7 @@ def ignored_controllers(d):
     playing(d, True)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def unknown_events(d):
     """What ends the sequence, and the system-exclusive event that is only passed over."""
     d.start()
@@ -911,7 +911,7 @@ def registers_stay(d):
     d.check("afterwards", d.cmd(0x28, d.h, 2), 33)
 
 
-@scenario(versions=("2.9.8", "3.0.0"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
 def register_out_of_range(d):
     """PAL's command 0x29 leaves everything alone above register 15."""
     play(
@@ -932,7 +932,7 @@ def register_out_of_range(d):
     registers(d, 16, [7] + [0] * 15)
 
 
-@scenario(versions=("2.9.8", "3.0.0"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
 def newer_register_commands(d):
     """PAL's commands 0x5D to 0x5F on a group."""
     play(d, bank([end()]))
@@ -1472,7 +1472,14 @@ def muted_channels(d):
 
 # ---- the games' music ----
 
-DISC = {"2.6.8": (126459, 126734, 127007, 127287), "2.8.2": (6445, 6863, 37689, 38625), "2.9.3": (771764, 774816, 776369, 779103), "2.9.8": (391672, 392302, 395273, 397636), "3.0.0": (694514, 694801, 694888, 695092)}  # the first sectors of music banks
+DISC = {
+    "2.6.8": (126459, 126734, 127007, 127287),
+    "2.8.2": (6445, 6863, 37689, 38625),
+    "2.9.3": (771764, 774816, 776369, 779103),
+    "2.9.8": (391672, 392302, 395273, 397636),
+    "3.0.0": (694514, 694801, 694888, 695092),
+    "3.0.1": (694514, 694801, 694888, 695092),
+}  # the first sectors of music banks
 
 
 def disc_music(d, which):

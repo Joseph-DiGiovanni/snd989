@@ -123,7 +123,7 @@ def slot_and_serial_are_used_again(d):
     d.check("second slot", start(d, bank) & 0xFFFFFFFF, 0x85010003)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "3.0.1"))
 def tone_sound_handles(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [tone()]))
@@ -170,7 +170,7 @@ def impossible_handles(d):
     for handle in (0x81200001, 0x82040001, 0x84000001, 0x85400001, -1, 0x83000001, 0x86000001, 0x85000001, 0, 5):
         d.cmd(0x15, handle)
     got = [(r.a0, r.a1) for r in d.sim.trace("callback")]
-    d.check("errors", got, [] if d.version < "2.9.3" else [(101, 0x81200001), (101, 0x82040001), *[(101, 0x84000001)] * True,
+    d.check("errors", got, [] if d.version < "2.9.3" else [(101, 0x81200001), (101, 0x82040001), *[(101, 0x84000001)] * d.version.streams,
                                                             (101, 0x85400001), (100, 0)])
 
 
@@ -356,7 +356,7 @@ def refused_by_voices(d):
     busy(d, "still active without a voice", *held, waiting, expected=[1, 1, 1])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "3.0.1"))
 def tone_sounds(d):
     d.start()
     catch_errors(d)
@@ -380,7 +380,7 @@ def tone_sounds(d):
     d.check("errors", [r.a0 for r in d.sim.trace("callback")], [78])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "3.0.1"))
 def tone_sound_of_33_tones(d):
     d.start()
     bank = d.bank(tone_bank([(1, 0, 60, 0)], [tone() for _ in range(33)]))
@@ -389,7 +389,7 @@ def tone_sound_of_33_tones(d):
     d.check("voices", len(d.playing()), 32)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "3.0.1"))
 def single_tone_sound(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [tone()]))
@@ -451,7 +451,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def play_by_name_commands_do_nothing(d):
     d.start()
     named(d)
@@ -461,7 +461,7 @@ def play_by_name_commands_do_nothing(d):
     d.check("voices", d.playing(), [])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -475,7 +475,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -488,7 +488,7 @@ def sound_data(d):
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def play_from_a_packet(d):
     d.start()
     first, second, _ = named(d)
@@ -509,7 +509,7 @@ def play_from_a_packet(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.8", "3.0.0"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
 def registers_from_outside(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -860,7 +860,7 @@ def ramps_that_replace_ramps(d):
     follow(d, "volume, mode 3", 40)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"))
 def mode_3_after_a_fade_to_minus_4(d):
     """The old target counts as -4, the new one as 0: 100 * 80 / 4 = 2000 ticks, so a step every 20 ticks."""
     d.start()
@@ -992,7 +992,7 @@ def family_pause_and_stop(d):
     d.check("stopped", d.playing(), [])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
 def family_left_behind_by_a_fade(d):
     d.start()
     bank, h = family(d)

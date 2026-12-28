@@ -11,7 +11,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   127; ten ticks pass after each change of a reverb type; and a voice is given back only if nobody can have
   taken it.
 - 20-voices.md, 3.0.0: no tone dies away slowly, because a stream that takes its voice and is stopped before the key-on
-  leaves it dying, and what the original does with it after 0x35 depends on memory that it has given back.
+  leaves it dying, and what the original does with it after 0x35 depends on memory that it has given back. The plans of
+  3.0.1, which has no streams, keep to it too.
 - 60-blocks.md: in 2.6.8 no grain starts or stops another sound.
 - 20-voices.md, 2.8.2 and before: no sound is paused or continued once a bank has been unloaded, because a voice that a stream
   or 0x44 has taken gets its pitch from the memory of its old bank then; and no tone takes its pan from a register.

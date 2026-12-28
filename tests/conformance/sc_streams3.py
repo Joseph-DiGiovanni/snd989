@@ -18,7 +18,7 @@ RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000    
 
 
 def new_scenario(**options):
-    return scenario(**{"iso": disc, "versions": SINCE_2913, **options})
+    return scenario(**{"iso": disc, "versions": SINCE_2913, "streams": True, **options})
 
 
 # Records that hold addresses in the IOP's memory, which are others with a driver of another size. The checks of

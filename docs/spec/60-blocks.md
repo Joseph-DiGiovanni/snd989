@@ -973,3 +973,7 @@ are not written.
 A new bend sets the clock again, and a new note or pitch offset writes the same clock again; the pitch is never
 written, except by continuing after a pause, where it can not be heard. The place is empty again when the voice
 of its last noise is free. Any voice given to a tone without the flag has its `NON` bit cleared.
+
+## 3.0.1
+
+As 3.0.0.

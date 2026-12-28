@@ -567,3 +567,7 @@ is as in PAL. What is different comes from the rest of the driver:
 - **Global registers** of block sounds (0x66, 0x67) are others than the registers of music; scripts do not reach
   them.
 - The disc of *Jak II* has 21 different music banks with one piece each.
+
+## 3.0.1
+
+As in 3.0.0. Beside music **tone sounds** play, as in US: see [30-sounds.md](30-sounds.md).

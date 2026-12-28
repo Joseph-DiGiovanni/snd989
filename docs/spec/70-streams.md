@@ -1612,3 +1612,34 @@ the next multiple of H. The same goes for a pair. A VPK is taken again at each r
 *Bytes that are passed over* move the address at 0x08, but are not added to the word at 0x0C, which counts only
 the bytes of the pieces. The new address gets into the block with the next piece. So with a loop, or a VPK, a
 program must go by the address at 0x08, or add these bytes itself.
+
+## 3.0.1
+
+**This build has no streams.** Nothing of this page is there but what follows. It loads banks without the threads and
+the queue of streams ([40-banks.md](40-banks.md)), and does not use the drive but for that.
+
+The commands are still there and do nothing, whatever their words:
+
+| Command | Result |
+|---|---|
+| 0x2A | 0, so streaming cannot be set up; no cause is reported |
+| 0x2B | 0, with cause 0x6C and four values of 0 |
+| 0x2C, 0x30, 0x31, 0x32, 0x33 | 0 |
+| 0x4F | 0, not -1 |
+| 0x36 | 0 for word 0 and for any other, at once: the drive never counts as idle |
+| 0x37 | 0, not 1, and the drive's work is not broken off |
+| 0x2D, 0x2E, 0x2F, 0x34, 0x35, 0x62, 0x63 | none |
+| 0x38 | none. **The status packet is not written**, so a main processor that waits for it waits for ever |
+
+The exported functions are there as well. 48, 49, 53, 58, 59, 60, 99 and 120 return 0 and do nothing; 50, 51, 52, 54,
+55, 56,
+57, 121 and 122 do nothing. **61 to 66** return 0 and print one line, that the function is not in this
+build. The text is free. So 62 does not read, 64 says that no read is under way, and 65 does not call
+`sceCdBreak`. The commands 0x36 to 0x38 print nothing.
+
+No sound is of type 4, so no handle of one is ever good.
+
+**Exports 88 and 89** give out the transfer channels of the sound chip as before: 88 returns channel 0, then 1, then -1,
+and takes the channel's interrupt handler off; 89 gives one back, without waking anybody.
+
+A new driver leaves the whole of streams out here and answers as above.

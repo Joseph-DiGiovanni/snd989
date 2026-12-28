@@ -5,7 +5,7 @@ from grains import bank, child, play, sound, tone, wait
 from harness import scenario
 import sc_sounds as sounds
 
-BOTH = ("3.0.0",)
+BOTH = ("3.0.0", "3.0.1")
 FULL = 0x1FFE
 
 
@@ -92,7 +92,7 @@ def writes_of_a_tone(d):
     since = d.sim.time + 1e-6
     play(d, b, 0)
     names = [r.register for r in d.sim.trace("set_param", "set_switch", "set_addr") if r.time >= since]
-    loop = ["LSAX"]
+    loop = ["LSAX"] if d.version == "3.0.0" else []
     d.check("writes", names[:12 + len(loop)], ["VOLL", "VOLR", "NON", "VOLL", "VOLR", "VMIXL", "VMIXR", "NON", "PITCH", *loop, "SSA", "ADSR1", "ADSR2"])
     d.check("LSAX", [r.value for r in d.sim.trace("set_addr") if r.register == "LSAX"], [0x5000] * len(loop))
 
@@ -116,11 +116,12 @@ def which_records_of_a_music_bank_play(d):
     """Tone sounds do not."""
     d.start()
     b = d.bank(sounds.tone_bank([(k, 0, 60, 0) for k in (1, 2, 3)], [sounds.tone()]))
-    d.check("handles", [sounds.start(d, b, i) & 0xFFFFFFFF for i in range(3)], [0] * 3)
+    tones = d.version == "3.0.1"
+    d.check("handles", [sounds.start(d, b, i) & 0xFFFFFFFF for i in range(3)], [0x80000002, 0x80010002, 0x80020002] if tones else [0] * 3)
     sounds.catch_errors(d)
     for handle in (0x80300001, 0x83000001, 0x86000001):
         d.cmd(0x15, handle)
-    d.check("errors", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(101, 0x80300001)] * False)
+    d.check("errors", [(r.a0, r.a1) for r in d.sim.trace("callback")], [(101, 0x80300001)] * tones)
 
 
 @scenario(versions=BOTH)

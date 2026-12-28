@@ -113,7 +113,7 @@ def disc():
 
 
 def stream_scenario(**options):
-    return scenario(iso=disc, **options)
+    return scenario(iso=disc, streams=True, **options)
 
 
 # ---- the commands ----
@@ -1992,7 +1992,7 @@ RETAIL = {"2.6.8": (186638, 186742), "2.8.2": (62062, 62399), "2.9.3": (12517, 1
           "3.0.0": (19353, 19409)}
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True, streams=True)
 def retail_streams(d):
     """As the game plays them: one buffer of 8 KiB, cued and let go."""
     setup(d)
@@ -2004,7 +2004,7 @@ def retail_streams(d):
         finish(d, handle)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True)
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "2.9.13", "3.0.0"), iso=True, streams=True)
 def retail_stream_and_data(d):
     setup(d)
     handle = play(d, RETAIL[d.version][1], volume=700, pan=45)

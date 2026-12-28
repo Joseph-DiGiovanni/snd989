@@ -85,7 +85,7 @@ def disc():
 
 # ---- the format ----
 
-@scenario(versions=("3.0.0",))
+@scenario(versions=("3.0.0", "3.0.1"))
 def format_number(d):
     """The number after "SBlk": below 2 is refused before the samples are read; others are not told apart."""
     d.start()
@@ -108,7 +108,7 @@ def format_number(d):
         errors(d, "no errors")
 
 
-@scenario(versions=("3.0.0",))
+@scenario(versions=("3.0.0", "3.0.1"))
 def grain_data(d):
     """The tone of a grain lies where its argument says, and gets the address of its sample. The upper half of the delay
     is not read."""
@@ -147,7 +147,7 @@ def tones_do_not_play(d):
 
 # ---- from the disc, and what goes wrong ----
 
-@scenario(versions=("3.0.0",), iso=disc, skip=("callback",))
+@scenario(versions=("3.0.0", "3.0.1"), iso=disc, skip=("callback",))
 def loads_from_sectors(d):
     """Commands 0x03 and 0x05, export 10 with a place, and the hook after a load and by export 110."""
     d.start()
@@ -168,7 +168,7 @@ def loads_from_sectors(d):
     d.cmd(1)
 
 
-@scenario(versions=("2.9.13", "3.0.0"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1"))
 def waits_for_a_channel(d):
     """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""
     d.start()
