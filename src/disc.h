@@ -6,12 +6,17 @@
 
 enum { SECTOR_BYTES = 2048 };
 
+/* Where a stream comes from */
+enum medium { MEDIUM_DISC, MEDIUM_IOP };
+
 /* A read for a stream. They are done in the order in which they came, before all other reads. */
 struct disc_request {
     struct disc_request *next;
-    u32 place;                  /* sector */
-    u32 bytes;                  /* whole sectors that hold them are read */
+    u32 place;                  /* sector, or address */
+    u32 bytes;                  /* from the disc, whole sectors that hold them */
     void *to;
+    u8 medium;
+    bool ignore_errors;
     void *context;
     /* Called in a thread of the disc's when it is over; `error` is 0 when all went well. */
     void (*done)(struct disc_request *, s32 error);

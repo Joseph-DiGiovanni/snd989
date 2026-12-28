@@ -15,7 +15,7 @@ CLASS_SLOTS = 11
 # Which functions a pointer may lead to: by the file and what the function's address is read with
 POINTERS = {
     ("ramp", "$4"): ["ramp_volume", "ramp_note", "ramp_bend"],
-    ("disc", "20"): ["header_read", "piece_read"],
+    ("disc", "24"): ["header_read", "piece_read", "start_read"],
     ("transfer", "20"): ["piece_sent"],
     ("load", "0"): ["source_read_disc", "source_read_file", "source_read_iop", "source_read_main"],
 }

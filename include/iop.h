@@ -77,6 +77,7 @@ int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 /* sysclib */
 void *memcpy(void *to, const void *from, size_t size);
+void *memmove(void *to, const void *from, size_t size);
 void *memset(void *to, int value, size_t size);
 int strncmp(const char *a, const char *b, size_t size);
 long strtol(const char *text, char **end, int base);

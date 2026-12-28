@@ -164,8 +164,10 @@ static void finish_stream_read(s32 error)
 {
     struct disc_request *r = stream_read;
 
-    if (error)
+    if (error && !(r->ignore_errors && error != READ_ERROR))
         report_error_with(ERR_STREAM_READ, error, r->place, sectors_of(r), (u32)r->to);
+    else
+        error = 0;
     user = NOBODY;
     request_done(r, error);
 }

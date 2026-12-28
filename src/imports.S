@@ -71,6 +71,7 @@
 
         library "sysclib", 0x103
         function memcpy, 12
+        function memmove, 13
         function memset, 14
         function strncmp, 29
         function strtol, 36

@@ -38,6 +38,9 @@ static struct stream *find_stream(u32 handle)
 
 static struct voice *stream_voice(const struct stream *s, int i) { return &voices[s->voices[i]]; }
 
+/* The second voice of a file of one channel comes after the first. */
+static struct voice *twin_voice(const struct stream *s) { return stream_voice(s, 1); }
+
 static struct voice *voice_of_buffer(const struct stream_buffer *b)
 {
     int i = 0;
@@ -54,6 +57,10 @@ static void set_loop_address(const struct voice *v, u32 chip)
 
 void stream_set_loop_address(const struct stream_buffer *b, u32 chip)
 {
+    const struct stream *s = b->file->stream;
+
+    if (s->twin)
+        set_loop_address(twin_voice(s), chip);
     set_loop_address(voice_of_buffer(b), chip);
 }
 
@@ -96,9 +103,14 @@ static bool fit_voices(struct stream *s, int count)
 
 static void compute_pair(struct stream *s, const struct stream_buffer *b, struct voice *v)
 {
-    s32 level = LEVEL_UNIT * s->sound.volume * b->volume / FULL_VOLUME;
+    s32 level = LEVEL_UNIT * s->sound.volume * b->volume / FULL_VOLUME * s->parts[b->part] / FULL_VOLUME;
 
     volume_set_pair(&v->pair, level, s->sound.pan + b->pan);
+    if (s->twin) {
+        struct voice *twin = twin_voice(s);
+        twin->pair.left = v->pair.right;
+        twin->pair.right = v->pair.left;
+    }
 }
 
 static void write_volumes(struct stream *s)
@@ -108,8 +120,15 @@ static void write_volumes(struct stream *s)
     for (struct stream_buffer *b = present_file(s)->buffers; b && i < s->voice_count; b = b->next, i++) {
         struct voice *v = stream_voice(s, i);
         compute_pair(s, b, v);
-        if (!s->sound.paused)
-            voice_write_volume(v);
+        if (s->sound.paused)
+            continue;
+        voice_write_volume(v);
+        if (s->twin) {
+            /* The same two values, in the same order, for the other sides */
+            const struct voice *twin = twin_voice(s);
+            sceSdSetParam(SD_VOLR | voice_entry(twin), volume_register(twin->pair.right, twin->channel));
+            sceSdSetParam(SD_VOLL | voice_entry(twin), volume_register(twin->pair.left, twin->channel));
+        }
     }
 }
 
@@ -144,6 +163,20 @@ static void start_voice(const struct stream *s, const struct stream_buffer *b, s
     voice_queue_key_on(v, b->file->reverb);
 }
 
+void stream_give_up_twin(struct stream *s)
+{
+    if (s->twin) {
+        report_error(ERR_TWO_VOICES_OF_MANY);
+        s->twin = false;
+        voices_lock();
+        if (s->has_begun)
+            drop_voices(s, 1);
+        else
+            voice_free(stream_voice(s, --s->voice_count));      /* it has never sounded */
+        voices_unlock();
+    }
+}
+
 /* For a thread that holds the tick. A stop ends it: what gives the voices free may come only after that. */
 static void wait_for_unlock(const struct stream *s)
 {
@@ -159,7 +192,9 @@ bool stream_take_voices(struct stream_file *f)
 
     if (s->voice_count < f->channel_count && voices_are_locked())
         wait_for_unlock(s);
-    return fit_voices(s, f->channel_count);
+    if (f->interleaved)
+        stream_give_up_twin(s);
+    return fit_voices(s, f->channel_count + s->twin);
 }
 
 /* False when there are not enough voices for the file. */
@@ -176,12 +211,20 @@ static bool start_file(struct stream *s)
     }
     if (!stream_take_voices(f))
         return false;
+    if (s->own_volumes) {
+        s->sound.volume = sound_new_volume(&s->sound, f->volume, FULL_VOLUME);
+        s->sound.pan = wrap_angle(f->pan);
+    }
     voices_lock();
     f->state = FILE_PLAYING;
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
         struct voice *v = stream_voice(s, i);
         v->pair.left = v->pair.right = 0;
+        if (s->twin)
+            b->pan = LEFT_PAN;
         compute_pair(s, b, v);
+        if (s->twin)
+            start_voice(s, b, twin_voice(s));
         start_voice(s, b, v);
         b->playing_half = 0;
         b->last_place = b->head;
@@ -217,6 +260,7 @@ static bool watch_voice(struct stream *s, struct stream_buffer *b)
 {
     u16 entry = voice_entry(voice_of_buffer(b));
     u32 half_bytes = stream_memory.half_bytes, place = sceSdGetAddr(SD_NAX | entry);
+    bool halves_alone = b->total <= half_bytes;         /* the file fits into one half */
     /* The first look at a later channel of a VPK is enough for the original to believe that it plays. */
     bool plays = b->played || (b->watched && b->file->interleaved && b != b->file->buffers);
     int half;
@@ -224,7 +268,11 @@ static bool watch_voice(struct stream *s, struct stream_buffer *b)
     b->seen_incomplete |= !b->last_in_chip;
     if (!b->watched) {
         b->watched = true;
-        set_loop_address(voice_of_buffer(b), b->halves[1].chip);
+        if (!(halves_alone && b->file->loop && !b->file->interleaved)) {
+            set_loop_address(voice_of_buffer(b), b->halves[1].chip);
+            if (s->twin)
+                set_loop_address(twin_voice(s), b->halves[1].chip);
+        }
     }
     /* Ticks that are made up for at once leave the voice no time to begin: it would seem to have ended. */
     if (b->last_in_chip && (s32)(tick_first_owed - s->file_begun_at) >= 2 && !sceSdGetParam(SD_ENVX | entry))
@@ -254,6 +302,7 @@ static bool watch_voice(struct stream *s, struct stream_buffer *b)
     if (b->changed_at && tick_count - b->changed_at <= CHANGE_TICKS)
         return true;
     b->changed_at = tick_count;
+    /* A half counts in full, also where the piece of a loop was shorter. The original counts so. */
     b->played += half_bytes - b->last_place + place;
     b->last_place = place;
     b->playing_half = half;
@@ -303,10 +352,16 @@ static void set_channel(struct stream_buffer *b, const struct queued_file *q)
     b->head = q->offset + FILE_HEAD;
 }
 
-static void set_file(struct stream_file *f, const struct queued_file *q)
+static void set_file(struct stream_file *f, const struct queued_file *q, u8 medium)
 {
+    f->loop = q->flags & SND_STREAM_LOOP;
     f->reverb = q->flags & SND_STREAM_REVERB;
+    f->ignore_errors = q->flags & SND_STREAM_IGNORE_ERRORS;
+    f->medium = medium;
     f->channel_count = q->has_right ? 2 : 1;
+    f->tag = q->tag;
+    f->volume = q->volume;
+    f->pan = q->pan;
     set_channel(f->buffers, q);
 }
 
@@ -317,7 +372,7 @@ static void load_queued(struct stream *s, struct stream_file *f)
 
     if (!q || !buffers_take(f, q->has_right ? 2 : 1))
         return;
-    set_file(f, queue_take(s));
+    set_file(f, queue_take(s), s->files[s->present].medium);
     if (f->channel_count == 2)
         set_channel(f->buffers->next, queue_take(s));
     file_load(f);
@@ -379,6 +434,12 @@ static void change_files(struct stream *s)
 {
     struct stream_file *f = present_file(s);
 
+    /* A VAG goes round by itself. It only gets here when its voice has met a mark in the data or left the
+     * buffer, for the blocks do not lie where they should. The original reads from a wrong place then. */
+    if (f->loop && (f->interleaved || f->size != BLOCK)) {
+        file_reload(f);
+        return;
+    }
     file_give_back(f);
     if (next_file(s)->state != FILE_NONE)
         s->present ^= 1;
@@ -410,7 +471,7 @@ static bool step(struct sound *sound)
     }
     if (present_file(s)->state == FILE_NONE)
         load_queued(s, present_file(s));
-    else if (next_file(s)->state == FILE_NONE)
+    else if (next_file(s)->state == FILE_NONE && !s->not_ahead)
         load_queued(s, next_file(s));
     if (present_file(s)->state == FILE_LOADING && file_is_loaded(present_file(s)) && !start_file(s))
         end_stream(s);
@@ -688,6 +749,7 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     if (!s)
         return 0;
     memset((u8 *)s + head, 0, sizeof *s - head);
+    memset(s->parts, FULL_VOLUME, sizeof s->parts);
     s->sound.channel = channel;
     s->files[0].stream = s->files[1].stream = s;
     f = present_file(s);
@@ -700,10 +762,13 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
         file_give_back(f);
         return 0;
     }
+    s->twin = false;
+    s->not_ahead = false;
+    s->own_volumes = false;
     s->sound.volume = s->sound.ramp_base = volume * FULL_VOLUME >> 10;
     s->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? 0 : pan;
     s->sound.paused = left->flags & SND_STREAM_CUED;
-    set_file(f, left);
+    set_file(f, left, MEDIUM_DISC);
     if (left->has_right)
         set_channel(f->buffers->next, right);
     sound_new_handle(&s->sound);
@@ -726,8 +791,12 @@ static u32 play_stream(const struct queued_file *left, const struct queued_file 
                        s32 channel, u32 behind)
 {
     struct stream *s = behind ? find_stream(behind) : NULL;
+    struct queued_file file = *left;
 
-    return s ? queue_file(s, *left, *right) : start_stream_of_call(left, right, volume, pan, channel);
+    if (!s)
+        return start_stream_of_call(left, right, volume, pan, channel);
+    file.flags &= ~SND_STREAM_LOOP;
+    return queue_file(s, file, *right);
 }
 
 u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,
@@ -737,6 +806,8 @@ u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 vo
     struct queued_file left = {.place = place_1,
                                .offset = offset_1,
                                .has_right = place_2 != 0,
+                               .volume = volume,
+                               .pan = pan,
                                .flags = flags};
     u32 result;
 
@@ -879,7 +950,7 @@ u32 snd_stream_time_left(u32 handle)
 
     tick_hold();
     s = find_stream(handle);
-    if (s)
+    if (s && !present_file(s)->loop)
         left = length_of(s) - position_of(s);
     tick_release();
     return left;

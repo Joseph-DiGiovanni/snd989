@@ -23,7 +23,7 @@ struct vag_head {
     u32 size, rate;
 };
 struct vpk_channel {
-    u8 volume, unused;
+    u8 volume, part;
     s16 pan;
 };
 struct vpk_head {
@@ -35,11 +35,15 @@ static u32 half_bytes(void) { return stream_memory.half_bytes; }
 static int half_index(const struct stream_half *h) { return h != &h->buffer->halves[0]; }
 
 /* A byte of a piece. In front of it is the piece of another buffer, which the original changes, too. NULL for
- * what is not the streams' memory. */
+ * what is not the streams' memory. The original sends a file in the IOP's memory from where it is, unless it
+ * loops, so that the bytes in front are of the piece before. */
 static u8 *byte_of_piece(const struct stream_half *h, s32 at)
 {
+    const struct stream_file *f = h->buffer->file;
     u8 *byte = h->data + at;
 
+    if (at < 0 && f->medium == MEDIUM_IOP && !f->loop)
+        return h->buffer->halves[!half_index(h)].data + half_bytes() + at;
     return byte >= stream_memory.data ? byte : NULL;
 }
 
@@ -61,7 +65,7 @@ static void take_buffer(struct stream_file *f, struct stream_buffer *b)
     *end = b;
     b->next = NULL;
     b->file = f;
-    b->last_in_chip = b->watched = false;
+    b->last_in_chip = b->cut_next = b->watched = false;
     b->next_offset = 0;
     b->outside = 0;
     b->played = 0;
@@ -160,6 +164,7 @@ void file_cancel_reads(struct stream_file *f)
 /* Reading */
 
 static void piece_read(struct disc_request *r, s32 error);
+static void start_read(struct disc_request *r, s32 error);
 
 /* `first` is for a read from where the disc has just been, or has to go back to at once. */
 static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
@@ -167,9 +172,11 @@ static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
 {
     const struct stream_buffer *b = h->buffer;
 
-    h->read.place = b->place + offset / SECTOR_BYTES;
+    h->read.medium = b->file->medium;
+    h->read.place = b->place + (h->read.medium == MEDIUM_DISC ? offset / SECTOR_BYTES : offset);
     h->read.bytes = bytes;
     h->read.to = to;
+    h->read.ignore_errors = b->file->ignore_errors;
     h->read.context = h;
     h->read.done = done;
     if (first)
@@ -178,16 +185,46 @@ static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
         disc_queue(&h->read);
 }
 
-/* Reads the next piece of a channel. */
+static bool has_more(const struct stream_buffer *b) { return b->file->joined || b->next_offset < b->total; }
+
+/* Reads the next piece of a channel. When a file that is joined ends in it, the rest of the half is for the
+ * start of the file, without its header and first block, if that is worth a read; else the next piece begins
+ * with it. */
 static void read_piece(struct stream_half *h)
 {
     struct stream_buffer *b = h->buffer;
     u32 left = b->total - b->next_offset, offset = b->next_offset;
     u32 size = min_u32(left, half_bytes());
 
-    h->length = size;
+    h->cut = b->cut_next ? b->head + BLOCK : 0;
+    h->length = size - h->cut;
     h->last = left <= half_bytes();
+    h->ends_round = false;
+    h->joined_sectors = 0;
+    b->cut_next = false;
     b->next_offset += size;
+    if (h->last && b->file->joined) {
+        u32 room = half_bytes() - size + BLOCK, sectors = room / SECTOR_BYTES;
+        h->last = false;
+        h->ends_round = true;
+        h->length -= BLOCK;
+        if (room > SECTOR_BYTES && sectors * SECTOR_BYTES >= b->head + BLOCK) {
+            h->joined_sectors = sectors;
+            b->next_offset = sectors * SECTOR_BYTES;
+        } else {
+            b->next_offset = 0;
+            b->cut_next = true;
+            if (!h->length) {
+                /* There was only the last block, which does not sound. */
+                read_piece(h);
+                return;
+            }
+        }
+    }
+    /* The original takes whole halves from the IOP's memory, with what lies behind the file, unless the start of
+     * the file comes there. */
+    if (b->file->medium == MEDIUM_IOP && (!h->joined_sectors || size > half_bytes() - SECTOR_BYTES))
+        size = half_bytes();
     queue_read(h, offset, size, h->data, piece_read,
                b->file->reads_header && offset == 0 && b == b->file->buffers);
 }
@@ -205,6 +242,8 @@ static void read_row(struct stream_half *first)
         h->state = HALF_READING;
         h->length = min_u32(left, half_bytes());
         h->last = left <= half_bytes();
+        h->ends_round = false;
+        h->cut = h->joined_sectors = 0;
     }
     queue_read(first, lead->next_offset * f->channel_count, row, first->data, piece_read,
                f->reads_header && lead->next_offset == 0);
@@ -220,7 +259,7 @@ static void read_if_free(struct stream_buffer *b, int half)
 
     if (now) {
         h->read_due = false;
-        now = b->next_offset < b->total;
+        now = has_more(b);
         if (now)
             h->state = HALF_READING;
     }
@@ -269,9 +308,15 @@ static void set_flags(const struct stream_half *h, s32 block_at, u8 flags)
  * end. The original plays on behind it then, and so has this one. */
 static void flag_piece(const struct stream_half *h)
 {
+    const struct stream_buffer *b = h->buffer;
     const s32 end = h->length;
 
-    if (end == 2 * BLOCK) {
+    if (h->last && b->file->loop && !b->file->interleaved) {
+        /* All of it is in this half, where the voice goes round by itself. */
+        set_flags(h, b->head, FLAG_START | FLAG_REPEAT);
+        set_flags(h, b->head + BLOCK, FLAG_REPEAT);
+        set_flags(h, end - 2 * BLOCK, FLAG_END | FLAG_REPEAT);
+    } else if (end == 2 * BLOCK) {
         set_flags(h, 0, FLAG_END);
     } else if (end == BLOCK) {
         memcpy(h->data + BLOCK, h->data, BLOCK);
@@ -394,6 +439,52 @@ static void piece_is_there(struct stream_half *h)
         stream_piece_arrived(f);
 }
 
+/* The end of a file of less than a block lies in front of its piece, and the start that follows it goes there,
+ * too. It is read to the piece itself, and what the read would not have reached is kept. */
+static void read_joined(struct stream_half *h)
+{
+    s32 bytes = h->joined_sectors * SECTOR_BYTES;
+
+    if (h->length < 0)
+        memcpy(h->behind, h->data + bytes + h->length, -h->length);
+    queue_read(h, 0, bytes, h->data + max_s32(h->length, 0), start_read, true);
+}
+
+/* Brings what has been read to where the original has it, less that much at its beginning. */
+static void move_in_front(struct stream_half *h, s32 cut)
+{
+    s32 front = -h->length, rest = half_bytes() - front;
+
+    memmove(h->data, h->data + front, rest);
+    memcpy(h->data + rest, h->behind, front);
+    for (s32 i = -front; i < 0; i++) {
+        u8 *byte = byte_of_piece(h, i);
+        if (byte)
+            *byte = h->data[i + cut];
+    }
+    memmove(h->data, h->data + cut, half_bytes() - cut);
+}
+
+/* The start of the file has been read behind its end: leaves out what is not to be played again. */
+static void start_read(struct disc_request *r, s32 error)
+{
+    struct stream_half *h = r->context;
+    s32 cut = h->buffer->head + BLOCK;
+    u8 *end = h->data + h->length;
+
+    if (error) {
+        free_row(h);
+        fail(h->buffer->file);
+        return;
+    }
+    if (h->length < 0)
+        move_in_front(h, cut);
+    else
+        memmove(end, end + cut, h->data + half_bytes() - (end + cut));
+    h->length += h->joined_sectors * SECTOR_BYTES - cut;
+    piece_is_there(h);
+}
+
 static void piece_read(struct disc_request *r, s32 error)
 {
     struct stream_half *h = r->context;
@@ -401,6 +492,18 @@ static void piece_read(struct disc_request *r, s32 error)
     if (error) {
         free_row(h);
         fail(h->buffer->file);
+        return;
+    }
+    if (h->cut)
+        memmove(h->data, h->data + h->cut, h->length);
+    if (h->ends_round) {
+        /* The last block, which does not sound, and the one before it lose their marks. */
+        set_flags(h, h->length, 0);
+        if (h->length > 0)
+            set_flags(h, h->length - BLOCK, 0);
+    }
+    if (h->joined_sectors && !stream_is_ending(h->buffer->file->stream)) {
+        read_joined(h);
         return;
     }
     piece_is_there(h);
@@ -418,8 +521,10 @@ static bool start_vag(struct stream_file *f, const struct vag_head *head)
     for (struct stream_buffer *b = f->buffers; b; b = b->next) {
         b->total = b->head + f->size;
         b->volume = FULL_VOLUME;
+        b->part = 0;
         b->pan = f->channel_count == 1 ? 0 : b == f->buffers ? LEFT_PAN : RIGHT_PAN;
     }
+    f->joined = f->loop && f->buffers->total > half_bytes();
     return true;
 }
 
@@ -430,6 +535,8 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
     struct vpk_channel channels[VOICES];
     u32 i = 0;
 
+    if (f == present_file(f->stream))
+        stream_give_up_twin(f->stream);
     if (head->buffer_size != HALVES * half_bytes()) {
         report_error_with(ERR_STREAM_BUFFER_SIZE, HALVES * half_bytes(), head->buffer_size, 0, 0);
         return false;
@@ -442,12 +549,14 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
     f->size = size;
     f->rate = rate;
     f->interleaved = true;
+    f->joined = false;
     f->channel_count = count;
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
-        b->place = place + 1;
+        b->place = place + (f->medium == MEDIUM_DISC ? 1 : SECTOR_BYTES);
         b->head = FILE_HEAD;
         b->total = size;
         b->volume = channels[i].volume;
+        b->part = channels[i].part % STREAM_PARTS;
         b->pan = channels[i].pan;
     }
     return true;
@@ -490,12 +599,28 @@ void file_load(struct stream_file *f)
 
     f->failed = false;
     f->reads_header = true;
-    f->interleaved = f->row_moved = false;
+    f->interleaved = f->joined = f->row_moved = false;
     f->size = f->rate = 0;
     f->state = FILE_LOADING;
     h->state = HALF_READING;
     queue_read(h, 0, h->buffer->head - FILE_HEAD > TWO_SECTORS_FROM ? 2 * SECTOR_BYTES : SECTOR_BYTES,
                h->data, header_read, false);
+}
+
+void file_reload(struct stream_file *f)
+{
+    for (struct stream_buffer *b = f->buffers; b; b = b->next) {
+        b->last_in_chip = b->cut_next = b->watched = false;
+        b->next_offset = 0;
+        b->played = 0;
+        for (int i = 0; i < HALVES; i++) {
+            b->halves[i].in_chip = false;
+            b->halves[i].state = HALF_FREE;     /* a loop can have a piece there that was not needed */
+        }
+    }
+    f->row_moved = false;
+    f->state = FILE_LOADING;
+    ask_for_start(f);
 }
 
 /* As much as a voice needs is in the chip: everything, or both halves and the piece after them in the IOP. */
