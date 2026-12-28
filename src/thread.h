@@ -4,7 +4,7 @@
 
 #include "iop.h"
 
-/* The large ones are for threads that run grains or scripts. `make stack` shows what is left of them. */
+/* The large ones are for threads that run grains. `make stack` shows what is left of them. */
 enum { STACK_SIZE = 2048, LARGE_STACK_SIZE = 4096 };
 
 /* Makes a thread and starts it. The result is its number, or negative. */

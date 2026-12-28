@@ -9,12 +9,10 @@ enum { CORES = 2, BOTH_CORES = 3, CORE_VOICES = 24, VOICES = CORES * CORE_VOICES
 
 /* Voices with these priorities are safe from others. Those of the ring, of streams and of the game with the
  * higher one even keep their voice when all are silenced. */
-enum { FIRST_LOOP_ADDRESS = 0x5000 };   /* below all of the driver's samples, while there is no other */
 enum { PRIORITY_SAFE = 126, PRIORITY_KEPT = 127 };
 
 enum voice_state { VOICE_FREE, VOICE_PLAYING, VOICE_ALLOCATED, VOICE_RESERVED, VOICE_STREAM };
 
-/* How far the key-off of a voice has come */
 /* What has last been written for a voice of the chip, whoever had it */
 enum voice_key { KEY_NONE, KEY_ON, KEY_OFF };
 
@@ -55,14 +53,10 @@ struct voice {
     s8 note, fine;
     s8 center_note, center_fine, bend_down, bend_up;
     s16 bend, modifier;
-    /* the parts of the level that belong to the tone, and what the types of sounds keep here */
+    /* what belongs to the tone of a block sound */
     s8 tone_volume;
-    s8 program_volume;              /* music and tone sounds */
-    s16 tone_pan;                   /* the program's included */
-    s8 velocity;                    /* music */
-    u8 midi_channel;
-    bool sustained;
-    s8 tone_priority;               /* block sounds */
+    s16 tone_pan;
+    s8 tone_priority;
     u8 tone_flags;
 };
 extern struct voice voices[VOICES];
@@ -135,7 +129,6 @@ void voice_write_volume_pair(const struct voice *v, u16 left, u16 right);
 /* For all voices of a sound, the ones in their release included */
 void voices_pause(const struct sound *owner);
 void voices_continue(const struct sound *owner);
-void voices_disown(const struct sound *owner);
 
 /* Writes the volumes of the voices of channels again, a bit for each. */
 void voices_write_channel_volumes(u32 channels);
@@ -167,9 +160,6 @@ static inline bool mask_has(const u32 mask[CORES], const struct voice *v)
     return mask[voice_core(v)] & voice_bit(v);
 }
 static inline bool mask_is_empty(const u32 mask[CORES]) { return !(mask[0] | mask[1]); }
-
-/* The start of the row of playing voices */
-struct voice *voices_first_playing(void);
 
 /* Go through the voices of a mask in rising order. The mask must not change meanwhile. The first one examines all
  * voices, as the original does for whatever is done to a sound: games can notice how long that takes. The second

@@ -16,7 +16,7 @@ enum { SECTOR = 2048 };
 /* The driver's own reasons for a failed load; smaller numbers are those of the disc library. */
 enum load_error {
     LOAD_OK = 0, LOAD_NOT_STARTED = 0x30, LOAD_NOT_OPENED = 0x100, LOAD_TOO_SHORT, LOAD_NO_MEMORY,
-    LOAD_NO_SPU_MEMORY, LOAD_TRANSFER_BUSY, LOAD_TRANSFER_FAILED, LOAD_NOT_A_BANK = 0x107
+    LOAD_NO_SPU_MEMORY, LOAD_TRANSFER_BUSY, LOAD_TRANSFER_FAILED, LOAD_WRONG_FORMAT = 0x107
 };
 static s32 load_error;
 
@@ -184,34 +184,57 @@ static bool source_read_main(const struct source *from, u32 offset, u32 size, vo
     return true;
 }
 
-/* Sequences */
+/* Sequences, which can only be kept */
 
 struct file_part {
     u32 offset, size;
 };
+struct music_head {
+    u32 kind, count;
+    struct file_part data;
+};
+
+static struct music_block *allocate_music(u32 size)
+{
+    struct music_block *music = memory_alloc(size, MEMORY_MUSIC, NULL);
+
+    if (!music) {
+        load_error = LOAD_NO_MEMORY;
+        report_error_with(ERR_NO_MUSIC_MEMORY, size, 0, 0, 0);
+    }
+    return music;
+}
+
+/* Enters what has been loaded into the list. Groups must be of the later format; one that is not is freed. */
+static bool accept_music(struct music_block *music)
+{
+    enum { FIRST_GROUP_VERSION = 2 };
+
+    if (music->tag == TAG_GROUP && music->version < FIRST_GROUP_VERSION) {
+        load_error = LOAD_WRONG_FORMAT;
+        report_error(ERR_OLD_MUSIC);
+        memory_free(music);
+        return false;
+    }
+    music_prepare(music);
+    return true;
+}
 
 static struct music_block *load_music(const struct source *from, u32 offset)
 {
-    struct {
-        u32 kind, count;
-        struct file_part data;
-    } head;
+    struct music_head head;
     struct music_block *music;
 
     if (!from->read(from, offset, sizeof head, &head))
         return NULL;
-    music = memory_alloc(head.data.size, MEMORY_MUSIC, NULL);
-    if (!music) {
-        load_error = LOAD_NO_MEMORY;
-        report_error_with(ERR_NO_MUSIC_MEMORY, head.data.size, 0, 0, 0);
+    music = allocate_music(head.data.size);
+    if (!music)
         return NULL;
-    }
     if (!from->read(from, offset + head.data.offset, head.data.size, music)) {
         memory_free(music);
         return NULL;
     }
-    music_prepare(music);
-    return music;
+    return accept_music(music) ? music : NULL;
 }
 
 /* Banks */
@@ -350,7 +373,7 @@ static struct bank *load_bank(const struct source *from, u32 spu_address, u32 sp
         return NULL;
     }
     if (c.kind != 1 && c.kind != 3) {
-        load_error = LOAD_NOT_A_BANK;
+        load_error = LOAD_WRONG_FORMAT;
         report_error(ERR_NOT_A_BANK);
         return NULL;
     }

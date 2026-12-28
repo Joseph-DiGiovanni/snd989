@@ -5,11 +5,8 @@
 #include "snd989.h"
 #include "voice.h"
 
-enum sound_type {
-    SOUND_TONE, SOUND_SEQUENCE, SOUND_GROUP,
-    SOUND_PART,                 /* a sequence of a group; the game has no handles for them */
-    SOUND_STREAM, SOUND_BLOCK, SOUND_TYPES
-};
+/* As handles have them. The types before these were tones and music. */
+enum sound_type { SOUND_STREAM = 4, SOUND_BLOCK, SOUND_TYPES };
 enum { HANDLE_TYPE_SHIFT = 24, HANDLE_TYPE_MASK = 31, HANDLE_PLACE_SHIFT = 16, HANDLE_PLACE_MASK = 255 };
 
 struct ramp;
@@ -47,7 +44,7 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class tone_class, sequence_class, group_class, stream_class, block_class;
+extern const struct sound_class stream_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
 
 /* Sounds of a type live in an array of structures. */
@@ -67,8 +64,6 @@ void sound_clear(struct sound *s);
 struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
-void tones_reset(void);
-void music_reset(void);
 void blocks_reset(void);
 void sounds_tick(void);
 

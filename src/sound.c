@@ -12,9 +12,6 @@
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_TONE] = MUSIC ? &tone_class : NULL,
-    [SOUND_SEQUENCE] = MUSIC ? &sequence_class : NULL, [SOUND_GROUP] = MUSIC ? &group_class : NULL,
-    [SOUND_PART] = MUSIC ? &sequence_class : NULL,
     [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
@@ -80,8 +77,7 @@ struct sound *sound_take_place(enum sound_type type)
 /* The types that a command has a use for. Handles of others, and one that is none, are looked at only by
  * commands that do not go by the type, so that they are no errors elsewhere. */
 enum {
-    ANY_TYPE = 0xFF, ALL_TYPES = 0x3F, WITH_NOTE = 1 << SOUND_TONE | 1 << SOUND_BLOCK,
-    WITH_MODIFIER = ALL_TYPES
+    ANY_TYPE = 0xFF, ALL_TYPES = 0x3F, WITH_NOTE = 1 << SOUND_BLOCK, WITH_MODIFIER = ALL_TYPES
 };
 
 static struct sound *find_of_types(u32 handle, u32 types)
@@ -94,7 +90,7 @@ static struct sound *find_of_types(u32 handle, u32 types)
         report_error(ERR_HANDLE);
         return NULL;
     }
-    if (type >= SOUND_TYPES || type == SOUND_PART || !classes[type] || !(types >> type & 1))
+    if (type < SOUND_STREAM || type >= SOUND_TYPES || !(types >> type & 1))
         return NULL;
     if (index >= pools[type].count) {
         report_error_with(ERR_HANDLE_PLACE, handle, 0, 0, 0);
@@ -195,10 +191,6 @@ void sounds_reset(void)
     first_sound = last_sound = NULL;
     walks = NULL;
     ramps_reset();
-    if (MUSIC) {
-        tones_reset();
-        music_reset();
-    }
     blocks_reset();
 }
 
@@ -212,9 +204,8 @@ void sounds_tick(void)
         bool ended = class_of(s)->step && class_of(s)->step(s), last = s->ends_pass;
         if (!ended && !s->paused && sound_plays(s))
             ended = ramps_step(s);
-        /* What a sound has started goes on without it, but a group's parts can not do without the group. */
         if (ended)
-            sound_stop(s, false, s->type == SOUND_GROUP);
+            sound_stop(s, false, false);
         if (last)
             break;
     }
@@ -501,12 +492,6 @@ void snd_set_modifier(u32 handle, s32 modifier)
     if (s)
         set_modifier(s, modifier);
     tick_release();
-}
-
-s32 snd_get_nothing(u32 handle)
-{
-    (void)handle;
-    return 0;
 }
 
 u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend)

@@ -1,15 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
  * The library that other modules on the IOP can use. A function's place in the table is its number. */
-#if !MUSIC
-#define snd_set_music_register          nothing
-#define snd_get_music_register          nothing
-#define snd_music_note_on               nothing
-#define snd_music_note_off              nothing
-#define snd_music_bend                  nothing
-#define snd_music_let_go                nothing
-#define snd_music_reset_channels        nothing
-#endif
         .data
         .p2align 2
         .globl  exports
@@ -57,13 +48,13 @@ exports:
         .word   snd_set_bend
         .word   snd_get_bend
         .word   snd_set_modifier
-        .word   snd_get_nothing
+        .word   nothing
         .word   snd_ramp_volume                 /* 40 */
         .word   snd_ramp_pan
         .word   snd_ramp_note
         .word   snd_ramp_bend
-        .word   snd_set_music_register
-        .word   snd_get_music_register          /* 45 */
+        .word   nothing
+        .word   nothing                         /* 45 */
         .word   snd_set_level
         .word   snd_get_level
         .word   snd_start_streaming
@@ -99,12 +90,12 @@ exports:
         .word   snd_spu_total_free
         .word   snd_spu_largest_free
         .word   snd_speed_modifier              /* 80 */
-        .word   snd_music_note_on
-        .word   snd_music_note_off
-        .word   snd_music_bend
+        .word   nothing
+        .word   nothing
+        .word   nothing
         .word   snd_midi_pan
-        .word   snd_music_let_go                /* 85 */
-        .word   snd_music_reset_channels
+        .word   nothing                         /* 85 */
+        .word   nothing
         .word   snd_play_grain
         .word   snd_take_transfer_channel
         .word   snd_give_transfer_channel

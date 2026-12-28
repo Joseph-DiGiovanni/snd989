@@ -71,13 +71,7 @@ struct block_bank {
 };
 _Static_assert(sizeof(struct block_bank) == 0x40, "as in the file");
 
-struct program {
-    s8 tone_count;
-    s8 volume;
-    s16 pan;
-    struct tone *tones;
-};
-
+/* Music banks and sequences can be loaded, linked and asked about, but nothing plays them. */
 enum record_kind {
     RECORD_TONE_1 = 1, RECORD_TONE_EXCLUSIVE, RECORD_TONE_3, RECORD_SEQUENCE, RECORD_GROUP,
     RECORD_LINK, RECORD_PROGRAM_LINK, RECORD_LINK_BY_NUMBER, RECORD_PROGRAM_LINK_BY_NUMBER,
@@ -100,9 +94,7 @@ struct music_record {
     u8 repeats;
     s8 channel;
     s16 pan;
-    s8 part;                            /* of a group, or the record of another bank */
-    u8 unused;
-    void *music;                        /* the block of the sequence or the group */
+    u8 unused[6];
 };
 _Static_assert(sizeof(struct music_record) == 28, "as in the file");
 
@@ -110,8 +102,7 @@ struct music_bank {
     struct bank head;
     s16 sound_count, program_count, tone_count, sample_count;
     struct music_record *sounds;
-    struct program *programs;
-    struct tone *tones;
+    u32 programs, tones;                /* offsets */
     u32 spu_address;
     u32 spu_size;
     struct music_bank *next;
@@ -121,25 +112,25 @@ _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 /* Of a sequence or a group; after this their structures differ. */
 struct music_block {
     u32 tag;
-    s8 unused[2];
-    s8 kind;                            /* what they are in the file means nothing to the driver */
+    s16 version;                        /* of a group */
+    s8 unused;
     s8 part_count;
     u32 id;
     struct music_block *next;
+};
+struct sequence_block {
+    struct music_block head;
+    u32 bank_id;
+};
+struct group_block {
+    struct music_block head;
+    struct sequence_block *parts[];
 };
 
 void banks_unload_all(void);
 bool bank_is_loaded(const struct bank *bank);
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
-
-/* NULL, with an error, when the bank has no such program */
-const struct program *bank_program(const struct music_bank *bank, s32 number);
-/* The tones of a program whose keys include the note, one after another; only the first 32 tones count. */
-const struct tone *program_next_tone(const struct program *program, s32 note, const struct tone *after);
-
-/* Banks by their number: music banks first, in the order in which they were loaded. NULL if there is none. */
-struct music_bank *bank_of_number(s8 number);
 
 /* Entering what a load has brought into the lists, and taking it out */
 void block_bank_prepare(struct block_bank *bank);

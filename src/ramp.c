@@ -92,8 +92,8 @@ static s32 pan_distance(s32 from, s32 to, s32 direction)
     return direction > 0 ? up : down;
 }
 
-/* The pan may be outside of the circle, and then neither way need be shorter than half of it, nor the
- * distance have the sign of the direction. */
+/* The pan may be outside of the circle, and then neither way need be shorter than half of it, nor the distance have
+ * the sign of the direction. */
 static s32 shorter_way(s32 from, s32 to)
 {
     return abs_s32(pan_distance(from, to, PAN_UP)) <= 180 ? PAN_UP : PAN_DOWN;

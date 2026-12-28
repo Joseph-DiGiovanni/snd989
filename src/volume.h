@@ -48,9 +48,6 @@ static inline u16 volume_register(s32 value, s32 channel)
     return (volume_scale(value, channel) & 0xFFFF) >> 1;
 }
 
-/* The degrees of a pan controller's value. */
-s32 midi_pan_angle(s32 value);
-
 /* An angle brought into 0 to 359. */
 static inline s32 wrap_angle(s32 angle)
 {
@@ -59,8 +56,5 @@ static inline s32 wrap_angle(s32 angle)
     angle %= 360;
     return angle < 0 ? angle + 360 : angle;
 }
-
-/* A volume of the game, 1024 for full, times one of the bank, on the bank's scale. */
-s32 volume_of_game(s32 volume, s32 base);
 
 #endif

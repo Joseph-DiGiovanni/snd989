@@ -13,6 +13,7 @@
 
 enum { FILE_HEAD = 48, BLOCK = 16, BLOCK_SAMPLES = 28 };
 enum { STREAM_ADSR1 = 0x080F };         /* an attack of a few samples, not to click */
+enum { FIRST_LOOP_ADDRESS = 0x5000 };   /* below all of the driver's samples, while there is no other */
 enum { SMALLEST_HALF = 4096, HALF_UNIT = 2048 };
 enum { QUEUED_FILES = 64 };
 enum { CHANGE_TICKS = 10 };             /* a voice that changes halves sooner is not believed */

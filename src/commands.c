@@ -121,11 +121,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
 
     case CMD_GET_LEVEL: *result = snd_get_level(); break;
     case CMD_SET_LEVEL: snd_set_level(a[0]); break;
-    case CMD_GET_MUSIC_REGISTER: *result = MUSIC ? snd_get_music_register(a[0], a[1]) : 0; break;
-    case CMD_SET_MUSIC_REGISTER:
-        if (MUSIC)
-            snd_set_music_register(a[0], a[1], a[2]);
-        break;
+    case CMD_UNUSED_28: *result = 0; break;
     case CMD_GET_REGISTER: *result = snd_get_register(a[0], a[1]); break;
     case CMD_SET_REGISTER: snd_set_register(a[0], a[1], (s8)a[2]); break;
     case CMD_SET_REGISTERS: snd_set_registers(a[0], (const s8 *)&a[1]); break;

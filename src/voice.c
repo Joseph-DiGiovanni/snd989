@@ -178,8 +178,6 @@ struct voice *mask_next(const u32 mask[CORES], const struct voice *after)
 
 /* The pool */
 
-struct voice *voices_first_playing(void) { return first_playing; }
-
 static void set_all_ranges(s32 first, s32 last)
 {
     for (int i = 0; i < RANGED_CHANNELS; i++) {
@@ -477,7 +475,6 @@ void voice_set_tone(struct voice *v, const struct tone *tone)
     v->bend_down = tone->bend_down;
     v->bend_up = tone->bend_up;
     v->tone_volume = tone->volume;
-    v->program_volume = FULL_VOLUME;
     v->tone_pan = tone->pan;
     v->tone_priority = tone->priority;
     v->tone_flags = tone->flags;
@@ -625,13 +622,6 @@ void voices_continue(const struct sound *owner)
             voice_write_volume(v);
             voice_write_pitch(v);
         }
-}
-
-void voices_disown(const struct sound *owner)
-{
-    for (struct voice *v = voices; v < voices + VOICES; v++)
-        if (v->owner == owner)
-            v->owner = NULL;
 }
 
 static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }

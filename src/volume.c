@@ -74,8 +74,11 @@ void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
 void snd_set_pan_table(const void *table) { pan_table = table; }
 void volume_choose_pan_table(bool linear) { pan_table = linear ? linear_pan : constant_power_pan; }
 
-s32 midi_pan_angle(s32 value) { return value < 64 ? 270 + value * 90 / 64 : (value - 64) * 90 / 63; }
-s32 snd_midi_pan(s32 pan) { return midi_pan_angle((s8)pan); }
+s32 snd_midi_pan(s32 pan)
+{
+    s32 value = (s8)pan;
+    return value < 64 ? 270 + value * 90 / 64 : (value - 64) * 90 / 63;
+}
 
 /* Channels */
 
@@ -89,11 +92,6 @@ s32 volume_scale(s32 value, s32 channel)
     volume = ducker_scale(volume, channel);
     value = min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
     return value < 0 ? -(value * value / LEVEL_MAX) : value * value / LEVEL_MAX;
-}
-
-s32 volume_of_game(s32 volume, s32 base)
-{
-    return min_s32((volume == SND_VOLUME_KEEP ? SND_VOLUME_FULL : volume) * base >> 10, FULL_VOLUME);
 }
 
 void snd_set_channel_volume(s32 channel, s32 volume)
