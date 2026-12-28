@@ -45,6 +45,7 @@ struct stream_buffer {
     struct stream_buffer *next;         /* the next channel of the file */
     struct stream_file *file;           /* NULL while nobody has it */
     struct stream *stream;              /* that has it, or had it last */
+    struct stream *stream_before;       /* that had it before that one */
     struct stream_half halves[HALVES];
     u32 place;                          /* of the first sector */
     struct feed feed;                   /* where it comes from if not from there */
@@ -67,7 +68,6 @@ struct stream_buffer {
     bool watched;
     bool seen_incomplete;               /* it has been looked at while pieces of the file were to come */
     u8 early_ticks;                     /* in which it was in the other half too soon after a change, or in neither */
-    u8 idle_ticks;                      /* for which all is in the chip, but the voice has not got on */
     u32 last_address;                   /* in the chip */
     u32 played;                         /* bytes since the start, by the original's count */
     u32 changed_at;                     /* tick of the last change of halves */

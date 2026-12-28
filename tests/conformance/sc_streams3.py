@@ -79,6 +79,28 @@ def base(d):
     return pieces(d)[0][0]
 
 
+# ---- voices and registers ----
+
+@new_scenario(versions=SINCE_300)
+def voice_is_cleared_when_taken(d):
+    """At the command, before anything has been read; and when a file with several channels gets its other voices."""
+    setup(d, 3)
+    start = mark(d)
+    a = play(d, "middle")
+    d.check("mono", writes(d, start, "VOLL", "VOLR", "NON"), [("VOLL", 0, 0), ("VOLR", 0, 0), ("NON", 0, 0)])
+    start = mark(d)
+    b = play(d, "two", "two")
+    d.check("pair", writes(d, start, "VOLL", "VOLR"), [("VOLL", 1, 0), ("VOLR", 1, 0), ("VOLL", 2, 0), ("VOLR", 2, 0)])
+    finish(d, a)
+    finish(d, b)
+    start = mark(d)
+    c = play(d, "vpk short")
+    d.check("first of a VPK", writes(d, start, "VOLL", "VOLR"), [("VOLL", 0, 0), ("VOLR", 0, 0)])
+    d.ticks(13)
+    d.check("the other", writes(d, start, "VOLL", "VOLR")[2:4], [("VOLL", 1, 0), ("VOLR", 1, 0)])
+    finish(d, c)
+
+
 @new_scenario()
 def loop_address_only_for_two_halves(d):
     """A file that fits in one half leaves LSAX alone after the start."""
@@ -710,6 +732,33 @@ def start_source(d, source, flags=RING_IOP, second=None, **more):
     return handle
 
 
+def same_as_from_disc(name, flags=0, **more):
+    """The pieces a file from the disc and one from the ring send to the chip."""
+    def run(d):
+        setup(d, 4)
+        errors(d)
+        start = mark(d)
+        handle = play(d, name, flags=flags, offsets=(more.get("offset", 0), 0))
+        finish(d, handle)
+        wanted = [(r.size, r.crc) for r in since(d, start) if r.kind == "voice_trans"]
+        start = mark(d)
+        source = Source(d, FILES[name][1])
+        handle = start_source(d, source, flags | RING_IOP, **more)
+        source.play(handle)
+        d.check("ended", d.cmd(0x4F, handle), -1)
+        got = [(r.size, r.crc) for r in since(d, start) if r.kind == "voice_trans"]
+        d.check("as many pieces", len(got), len(wanted))
+        d.check("full pieces", got[:-2], wanted[:-2])
+        d.check("no disc", disc_reads(d, start), [])
+        d.check("no errors", causes(d), [])
+        d.ticks(5)
+    return run
+
+
+for _name, _more in (("middle", {}), ("vpk", {}), ("offset 512", {"offset": 512}), ("offset 2016", {"offset": 2016})):
+    new_scenario(name="ring source " + _name, versions=SINCE_300)(same_as_from_disc(_name, **_more))
+
+
 @new_scenario(versions=SINCE_300, **BLOCKS)
 def ring_source_of_the_main_processor(d):
     """The block is fetched once, 64 bytes, and sent back after each piece with zeros behind its four words."""
@@ -747,6 +796,30 @@ def ring_source_pair_and_queue(d):
     first.play(handle)
     d.check("taken then", [s.words()[3] for s in (first, second)], [len(FILES[n][1]) for n in ("two", "short")])
     d.check("no errors", causes(d), [])
+
+
+@new_scenario(versions=SINCE_300)
+def ring_source_how_far_ahead(d):
+    """Four pieces at the start and one at each change of halves; the block is read when the file gets its buffers."""
+    setup(d)
+    source = Source(d, FILES["long"][1])
+    handle = start_source(d, source)
+    d.ticks(2)
+    d.check("at the start", source.words()[3], 4 * H)
+    first = d.sim.tick
+    while source.words()[3] < 7 * H:
+        d.ticks(1)
+        source.go_on()
+    d.check("three more in the time of three halves", abs(d.sim.tick - first - 3 * (H // 16) * 28 / 200) < 2, True)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    first, wrong, right = (Source(d, FILES[n][1]) for n in ("two", "short", "tiny"))
+    handle = start_source(d, first)
+    start_source(d, wrong, behind=handle)
+    d.sim.write(wrong.at, right.words(3), wrong.control)
+    finish(d, handle)
+    ring, at, taken = wrong.words()[1:]
+    d.check("taken from the other ring", [ring - right.ring, at - ring, taken], [0, len(right.data), len(right.data)])
 
 
 @new_scenario(versions=SINCE_300, **BLOCKS)
@@ -843,6 +916,37 @@ def part_of_a_vpk_in_a_ramp(d):
             d.check(f"{volume} {ramp}", (d.voice(0), d.voice(1)))
             d.cmd(0x34)
             d.ticks(20)
+
+
+@new_scenario(versions=SINCE_300, **CALLS)
+def commands_to_a_stream_that_fails(d):
+    """What is no file resets the stream before it ends in the next tick; a refused piece does not."""
+    setup(d, 8)
+    errors(d)
+    for queued in ("junk", "refused"):
+        for flags in (0, CUED, OWN_VOLUME):
+            for words in ([0x13], [0x14], [0x1B, 500, 20], [0x20, 300], [0x4F], [0x30], [0x63, -1, 300, 40]):
+                first = Source(d, FILES["long"][1])
+                handle = start_source(d, first, RING_IOP | flags)
+                d.ticks(40)
+                if queued == "junk":
+                    second = Source(d, FILES["junk"][1])
+                else:
+                    second = Source(d, FILES["long2"][1], before=d.sim.callback(5, 2))
+                start_source(d, second, RING_IOP | flags & OWN_VOLUME, behind=handle)
+                start = mark(d)
+                for _ in range(3000):
+                    if causes(d, start):
+                        break
+                    d.run(1e-4)
+                result = d.cmd(words[0], handle, *words[1:])
+                d.check(f"{queued} {flags:x} {words[0]:x}", result if words[0] in (0x4F, 0x30) else None)
+                d.ticks(4)
+                d.cmd(0x34)
+                d.ticks(12)
+                for s in (first, second):
+                    d.sim.free(s.ring)
+                    d.sim.free(s.at)
 
 
 @new_scenario()
