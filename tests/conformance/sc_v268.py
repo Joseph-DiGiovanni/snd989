@@ -6,9 +6,9 @@ import functools
 import grains
 import harness
 import sc_streams as streams
+from sc_banks3 import catch_errors, errors, export
 from sc_midi import bank, end, on
 from sc_reverb import mark, what
-from sc_v282 import catch_errors, errors, export
 
 scenario = functools.partial(harness.scenario, versions=("2.6.8",))
 SET_REGISTER = 0x80000001

@@ -220,7 +220,7 @@ def slide_changed(d):
         d.check(change, what(d, m))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def slide_while_clearing(d):
     """A slide runs on during the ten ticks without being written; the depth it has reached is written at their end."""
     d.start()
@@ -236,7 +236,7 @@ def slide_while_clearing(d):
     d.check("its end", what(d, m)[-1], ("EVOLR[1]", 3000))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def ends_before_slides(d):
     """In a tick the end of a change of type comes first, of either core, then the depths that slide, core 0 first."""
     d.start()
@@ -324,7 +324,7 @@ def no_memory(d):
     d.check("a small one fits", what(d, m)[6:])
 
 
-@scenario(versions=("2.9.8",))
+@scenario(versions=("2.9.8", "2.9.13"))
 def first_core_into_reverb(d):
     """PAL's command 0x64: the first core into the second's reverb, without touching the voices' ranges."""
     d.start()
@@ -336,7 +336,7 @@ def first_core_into_reverb(d):
     d.check("range", d.cmd(0x44, 0, 126), 5)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def shutdown(d):
     """Shutdown with a reverb on, and a start after it."""
     d.start()

@@ -785,3 +785,8 @@ Faults:
   and it is not applied again until it moves. Its channels are not in the set, so voices that sound stay low
   until their volume is written for another reason; new ones start at full volume.
 - Switching a ducker off leaves its channels' factors as they are, until another ducker moves.
+
+## 2.9.13
+
+Differences from PAL. The scenarios are in `sc_voices.py`, `sc_voices3.py`, `sc_reverb.py` and `sc_library.py`; what
+only this version does is in `sc_sounds13.py`.

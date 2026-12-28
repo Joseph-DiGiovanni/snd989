@@ -8,8 +8,8 @@ A game that sends several batches in a frame sees whether an answer comes before
 much faster than the original can differ from it, too. What the kernel and libsd do is not counted; "calls" are the
 records that they leave in the simulator's trace, which have to be the same. The last rows are for a tick.
 
-The load of 1 MB from the main processor's memory shows how a driver waits for the sound chip: in a loop, which costs
-more than 60,000 (docs/spec, 40-banks.md)."""
+The load of 1 MB from the main processor's memory shows how a driver waits for the sound chip: in a loop up to 2.9.8,
+which costs more than 60,000, and asleep from 2.9.13 on (docs/spec, 40-banks.md)."""
 import argparse
 import sys
 import tempfile
@@ -126,7 +126,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.8",
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="2.9.13",
                    help="which build the reference is")
     a = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="cost-") as tempfile.tempdir:

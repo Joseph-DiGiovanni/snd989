@@ -100,7 +100,7 @@ def tone_values_from_registers(d):
 def random_tones(d):
     """Volume draws before pan."""
     d.start()
-    both = tone(volume=-128, pan=-30000)      # any below -4, later only -5
+    both = tone(volume=-128, pan=-30000) if d.version < "2.9.13" else tone(volume=-5, pan=-5)      # any below -4, later only -5
     if d.version < "2.8.2":
         both = tone(volume=-128, pan=-90)   # plain numbers there, and a pan below -90 reads outside the table
     b = d.bank(bank(sound([tone(volume=-5), tone(pan=-5), both, wait()])))
@@ -404,7 +404,7 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.9.8",))
+@scenario(versions=("2.9.8", "2.9.13"))
 def a_parent_with_a_voice_on_core_1(d):
     """The end of its child leaves it alone. The US original forgets it, which is a fault not to be copied."""
     d.start()
@@ -417,9 +417,10 @@ def a_parent_with_a_voice_on_core_1(d):
     alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def a_parent_can_wait_for_ever(d):
-    """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain."""
+    """When the last child ends without a voice, by running out of grains, by the stop grain or stopped by a grain. From
+    2.9.13 on it ends in its next turn."""
     d.start()
     b = d.bank(
         bank(
@@ -434,12 +435,12 @@ def a_parent_can_wait_for_ever(d):
     for i in 0, 2, 4:
         h = play(d, b, i)
         d.ticks(200)
-        alive(d, "still there", h, i != 4)
+        alive(d, "still there", h, i != 4 and d.version < "2.9.13")
         d.cmd(0x15, h)
         alive(d, "stopped", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def a_waiting_parent_and_a_stopped_child(d):
     """Stopped alone, by flag 2 or by export 30, a child that only waits for its voice takes the waiting parent with
     it; one that has grains left does not."""
@@ -666,7 +667,7 @@ def release_part_with_jumps(d):
         alive(d, "over", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def release_part_and_children(d):
     """A stop goes to the children after the release part has run, also to one it started; each runs its own."""
     d.start()
@@ -797,7 +798,7 @@ def first_sounds_with_release_parts(d):
         )
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def a_release_part_starts_a_child(d):
     """In a sound without any before it: the child is stopped in the same go."""
     d.start()
@@ -886,12 +887,13 @@ def a_full_house_and_a_release_part(d):
 
 @scenario(versions=SINCE_282)
 def a_waiting_parent_and_a_release_voice(d):
-    """The only child fails and fades away with its release voice; its parent ends with it."""
+    """The only child fails and fades away with its release voice; its parent ends with it. In 2.9.13 the parent does not wait for
+    it, because the child is stopped."""
     d.start()
     b = d.bank(bank(sound([child(1)]), sound([tone(volume=30), end(delay=5), release_part(), tone(ONE_SHOT, volume=60)])))
     h = play(d, b, 0)
     d.ticks(20)
-    alive(d, "waits", h, True)
+    alive(d, "waits", h, d.version < "2.9.13")
     d.ticks(160)
     alive(d, "over", h, False)
 
@@ -916,7 +918,7 @@ def one_grain(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def a_changed_record(d):
     """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
     d.start()
@@ -968,7 +970,7 @@ def reverb_fades_cut_short(d):
 # ---- PAL ----
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def registers_from_outside(d):
     """Commands 0x5C to 0x5F: registers given at the start, read and set; bad numbers and handles."""
     d.start()
@@ -995,7 +997,7 @@ def registers_from_outside(d):
     d.check("stopped", d.reply[1], 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def children_by_name(d):
     """In any bank, also stopped by name; an unknown name starts nothing after its random numbers are drawn."""
     d.start()
@@ -1023,7 +1025,7 @@ def children_by_name(d):
     d.ticks(15)
 
 
-@scenario(versions=("2.9.5", "2.9.8"), skip=("callback",))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"), skip=("callback",))
 def a_grain_calls_a_plug_in(d):
     """Grain 0x07: the function's result is more delay, or below 0 the end; without a plug-in it is 0.
 

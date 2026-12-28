@@ -792,3 +792,16 @@ reverb fade are the same, except:
   sound alone, not on its children.
 - The banks of the PAL disc have the same block sounds, grain for grain in count and type, and use none of the
   new features.
+
+## 2.9.13
+
+The version of *Ratchet & Clank: Going Commando*. The grains have the 40 bytes of section 1, and the arithmetic,
+the chains, the order of stops, the oscillators, the random numbers and the reverb fades are those of PAL. The
+scenarios are in the files of the older versions, in `sc_grains3.py` and `sc_sounds3.py`, and in `sc_sounds13.py`
+for what only this version does. This section gives the differences from PAL.
+
+### Grains
+
+| Type | What is new |
+|---|---|
+| `0x09` to `0x13` | fail with error 0x5F, all values 0, as in PAL |

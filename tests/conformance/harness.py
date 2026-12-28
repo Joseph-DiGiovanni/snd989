@@ -44,7 +44,7 @@ SCENARIOS = {}
 
 
 class Version(str):
-    """The name of a build, which compares by its numbers, also with a plain string."""
+    """The name of a build, which compares by its numbers, also with a plain string: "2.9.13" comes after "2.9.8"."""
 
     def _key(self):
         return [int(n) for n in self.split(".")]
@@ -68,7 +68,7 @@ class Version(str):
 
 
 MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8")
-VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8")))
+VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")

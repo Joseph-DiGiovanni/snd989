@@ -1,9 +1,9 @@
 # The module: loading, threads, ticks, memory, remote calls
 
-This page is confirmed by running the originals, each section with the build it speaks of, except statements
+This page is confirmed by running the originals, each section with the builds it speaks of, except statements
 marked *(read, not run)* and what the tables of commands, exports and errors say of functions described on other
 pages: for that, those pages count. The checks are in `tests/conformance/sc_module.py`, `sc_library.py` and, for
-2.9.5, `sc_v295.py`.
+later versions, `sc_v295.py`, `sc_module13.py` and `sc_module3.py`.
 
 Words used here: the *main processor* (EE) runs the game and the *IOP* runs this module. A *command* is one
 of the numbered remote calls. A *voice* is one of the sound chip's 48, numbered 0 to 47 (core = voice / 24).
@@ -139,7 +139,7 @@ comes due there runs there, with all that it does, and the function goes on afte
 |---|---|---|
 | `21` | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
 | `11`, `12`, `54`, `55`, `5C` (24, 105, 114) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
-| the same | all | each tone, those of children as well |
+| the same | all | the stop of a sound that gives way to a limit (from 2.9.13 on); each tone, those of children as well |
 | `4D`, several commands in one call | all | each command, as it does alone; a tick can run between any two |
 | `06` (11) for a block bank | all | the stop of all its sounds; then the bank is taken out |
 | `06` (11) for a bank of music that plays | 2.9.3 | the stop of each piece. The other versions with music stop all in one |
@@ -179,7 +179,7 @@ stands behind the command that does the same.
 | `26`, `27`, `28` (47, 46, 45) | not held |
 | `29` (44) | held, for a piece of music |
 | 81, 82, 83, 85; 86 | held; not held |
-| `2A`, `36`, `37`, `38`, `4F`, `62` (48, 61, 65, 63, 99, 121); 62, 64, 66 | not held |
+| `2A`, `36`, `37`, `38`, `4F`, `62`, `65` (48, 61, 65, 63, 99, 121); 62, 64, 66 | not held |
 | `2C` to `2F`, `30`, `31`, `33`, `63` (49, 50, 52, 55, 53, 58, 60, 122); 54 | held; `2C` with a pair and a VPK, too |
 | 51 | see the table above |
 | `32`, `34`, `35` (59, 57, 56) | see the table above |
@@ -192,7 +192,7 @@ stands behind the command that does the same.
 | `4D` | see the table above |
 | `56` (106) | not held |
 | `5D`, `5E`, `5F` (115, 116, 117); 87, 109 | held; 109 once for all sounds that play the record |
-| 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110, 120; `2B` | not held |
+| `66`, `67` (124, 125); 0, 1, 2, 3, 6, 7, 8, 80, 100, 107, 110, 120; `2B` | not held |
 
 **Other threads.** The hold keeps off the tick alone: another thread on the IOP is not kept out by it, and can have
 its turn within a function that holds the tick. Only what takes the voice lock waits for it.
@@ -1172,3 +1172,26 @@ Error `0x5C` now also means that nothing is written.
 **The tick** does the same steps in the same order, and after the oscillators, when the tick counter is a
 multiple of 4, the *ducking* set by command `60`: some volume channels are lowered while another has sound
 ([voices](20-voices.md)).
+
+## 2.9.13
+
+The version of *Ratchet & Clank: Going Commando*, built September 21, 2003, after PAL. The banner gives the
+version, says that it is special version 13 for the studio, that it has no MIDI and is for banks and streams
+only, and names the library's revision. Then two addresses in the IOP's memory are printed. All of this is free
+text. What is not named here is as in PAL: arguments and defaults, services and buffers, tick and timer, stacks,
+priorities, memory, status packet, extensions and callbacks. The scenarios are those of `sc_module.py`,
+`sc_library.py` and `sc_module3.py` that name the version, and `sc_module13.py`.
+
+The module's version is 2.9 (`0x0209`), the library's 1.8. It asks for thbase 1.2, sysmem 1.1, timrman 1.3 and
+sysclib 1.3, and also takes sceCdStatus from cdvdman. A library function that is called with interrupts off
+comes back with them off.
+
+**Commands.** There are 104, up to `0x67`. As in PAL are arguments and results of `00` to `64`, with what the
+pages say of what they do, but:
+
+New are:
+
+**Exports.** There are 126, 0 to 125, as in PAL but for these:
+
+**Errors.** `4F`, `51`, `59` and `5C` are not used any more *(read)*, nor do those of music occur: `1C`, `1D`, `4E`,
+`60` to `62`, and `68` for music ([50](50-midi.md)). New:

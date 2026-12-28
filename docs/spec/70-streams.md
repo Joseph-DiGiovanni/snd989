@@ -1,8 +1,8 @@
 # Streams from the disc
 
-This page has been checked by running the originals in the simulator, each section with the build it speaks
-of, except for what is marked *(read, not run)*. The checks are kept as scenarios in
-`tests/conformance/sc_streams.py` and, for version 2.8.2 alone, `sc_streams28.py`.
+This page has been checked by running the originals in the simulator, each section with the builds it speaks of,
+except for what is marked *(read, not run)*. The checks are kept as scenarios in `tests/conformance/sc_streams.py`
+and, for single versions, `sc_streams28.py`, `sc_streams3.py` and `sc_streams13.py`.
 
 A *stream* is a sound of type 4 ([30-sounds.md](30-sounds.md)). It plays an ADPCM file that is too large for
 the sound chip's memory by reading it from the disc in pieces. While streaming is set up, the driver owns the
@@ -477,7 +477,8 @@ replacement takes 0. With volume 0x400 after a mono file 0x1B writes 0x1FFE, 0x1
 A stop writes 0. 0x09 writes what the voice remembers ([20-voices.md](20-voices.md), "Volume"): in every version
 the pair of the sound that had the voice before, if that ended by itself or was an effect; 0, 0 if there was
 none or it was a stream that was stopped; after a 0x1B or a step of 0x22 the pair of that, where they write; and
-after a stop 0, 0.  A replacement does the same.
+after a stop 0, 0.  A replacement does the same. In 2.9.13 0x1B, 0x22 and 0x2F write nothing here, see there,
+and so do not change what 0x09 writes.
 
 **Handles of other sounds.** 0x2D to 0x33, 0x4F and word 5 of 0x2C are only for handles of streams. The
 original does not check this: with the handle of a sound that plays but is no stream, it takes that sound's
@@ -966,10 +967,10 @@ first gives the packet at the end of the drive's present read; both are right.
 
 ### Defects
 
-Of "Defects of the original" those of loops cannot occur. The others are the same, and as little to be copied.
-"Short stereo files" is one of them: with a pair of T <= H the original keys both voices on when the left
-piece is in the chip, before the right one is even read, and the right voice plays what half 0 of its buffer
-held. A replacement keys both on when both pieces are there.
+Of "Defects of the original" those of loops cannot occur. The others are the same, and as little to be copied. "Short
+stereo files" is one of them: with a pair of T <= H the original keys both voices on when the left piece is in the
+chip, before the right one is even read, and the right voice plays what half 0 of its buffer held. A replacement keys
+both on when both pieces are there, as 2.9.13 does.
 
 ## 2.9.5
 
@@ -1116,3 +1117,10 @@ noted address instead, however long the stream has ended:
 
 It does not happen if the first buffer got another file later that is not of this kind, or with flag 4 for a
 VAG. A new driver must free its own blocks and nothing else.
+
+## 2.9.13
+
+This version comes after PAL. Its volumes, its queues and its data reads are PAL's; the way it watches a file
+and ends it is new. What is not named here is as in PAL. The checks are the scenarios of `sc_streams.py` and
+`sc_streams3.py` that name the version, and `sc_streams13.py`. Where the original does something wrong, the text
+says whether a replacement has to do the same; what it must not do has no check.

@@ -3,7 +3,7 @@
 What the module does, for writing one that can take its place. [How it is written](../CLEANROOM.md) sets
 the rules for these pages.
 
-Five builds are described:
+Six builds are described:
 
 | Name here | Version | Game | Built |
 |---|---|---|---|
@@ -12,13 +12,15 @@ Five builds are described:
 | **US** | 2.9.3, prerelease 8 | *Sly Cooper and the Thievius Raccoonus* | August 21, 2002 |
 | **2.9.5** | 2.9.5, pre-release 3 | *Ratchet & Clank* | September 6, 2002 |
 | **PAL** | 2.9.8 | *Sly Raccoon* | October 25, 2002 |
+| **2.9.13** | 2.9.13, "Insomniac special version" | *Ratchet & Clank: Going Commando* | September 21, 2003 |
 
 The text is about US. Each page has a section for every other version, in their order. "2.8.2", "2.9.5" and
 "PAL" give the differences from US; what 2.9.5 has of PAL is said in its section. "2.6.8" gives those from
-2.8.2, the section behind it. What a section does not name is as in the version it starts from. The scenarios
-of the tests name the versions 2.6.8, 2.8.2, 2.9.3, 2.9.5 and 2.9.8.
+2.8.2, the section behind it. "2.9.13" gives those from PAL. What a section does not name is as in the version
+it starts from. The scenarios of the tests name the versions 2.6.8, 2.8.2, 2.9.3, 2.9.5, 2.9.8 and 2.9.13.
 
-Music was an option of the build. 2.6.8, 2.8.2, US and PAL have it, 2.9.5 has not.
+Music was an option of the build. 2.6.8, 2.8.2, US and PAL have it, 2.9.5 and 2.9.13 have not. What the
+section "2.9.13" says of music that is gone holds for builds without it.
 
 | Page | Contents |
 |---|---|
@@ -31,10 +33,10 @@ Music was an option of the build. 2.6.8, 2.8.2, US and PAL have it, 2.9.5 has no
 | [70-streams.md](70-streams.md) | streams from the disc |
 | [80-ring.md](80-ring.md) | the ring of sound data the main processor feeds, for movies |
 
-In the sections "2.6.8", "2.8.2" and "2.9.5" everything was run with the original, by a scenario or by hand, unless it
-is marked *(read, not run)*. Where a fault would hang the console, touch memory that is not the driver's, or
-lose memory or another resource for good, the page says what a replacement does instead, and no scenario shows
-the fault. Every other behaviour is to be kept, odd results included.
+In the sections "2.6.8", "2.8.2", "2.9.5" and "2.9.13" everything was run with the original, by a scenario or by hand,
+unless it is marked *(read, not run)*. Where a fault would hang the console, touch memory that is not the
+driver's, or lose memory or another resource for good, the page says what a replacement does instead, and no
+scenario shows the fault. Every other behaviour is to be kept, odd results included.
 
 Conventions: integers are little-endian; `s16` is a signed 16-bit integer, and so on; divisions of
 integers drop the remainder toward zero unless it is said otherwise; a *tick* is 1/240 of a second; core 0

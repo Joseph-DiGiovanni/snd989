@@ -3,12 +3,11 @@
 shares with either of them is checked by their scenarios."""
 import functools
 import struct
-import grains
 import makebank as mb
 import sc_ring
 from harness import scenario as any_scenario
+from sc_banks3 import catch_errors, errors, export
 from sc_midi import bank, end, on
-from sc_v282 import catch_errors, errors, export
 
 scenario = functools.partial(any_scenario, versions=("2.9.5",))
 
@@ -100,19 +99,3 @@ def random_registers_with_high_below_low(d):
     show_all(d, sound([goto_random(12, 9), wait(), mark(12), tone(volume=30), wait(), mark(13), tone(volume=90), wait()]),
              sound([goto_random(5, 3), wait(), mark(5), tone(volume=60), wait()]), times=12, ticks=2)
     show_all(d, sound([grain(0x1A, -5), tone(), wait()]), times=12, ticks=6)
-
-
-@any_scenario(versions=("2.9.5", "2.9.8"))
-def the_lowest_center_note(d):
-    """-128 has no positive number in 8 bits; its pitch is not near that of -127."""
-    d.start()
-    for center in -128, -127:
-        b = d.bank(grains.bank(grains.sound([grains.tone(center=center), grains.wait()])))
-        h = d.cmd(0x11, b, 0, 1024, 0, 0, 0)
-        d.ticks()
-        for offset in 0, -300, 3000:
-            d.cmd(0x20, h, offset)
-            d.check(f"{center} {offset}", (pitch := d.sim.voices()[-1].pitch) > 1000, center == -128)
-            d.check("pitch", pitch)
-        d.cmd(0x18)
-        d.ticks(2)

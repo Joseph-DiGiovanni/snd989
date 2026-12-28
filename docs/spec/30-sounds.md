@@ -766,3 +766,10 @@ The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that n
 - Children can be sounds of other banks, found by name ([60-blocks.md](60-blocks.md)).
 - Ramps, their rounding, the fading of block sounds, the loss of ramps and the sounds that a fade to -4
   leaves behind are as in US.
+
+## 2.9.13
+
+Differences from PAL. The scenarios are in `sc_sounds.py`, `sc_sounds3.py` and `sc_grains3.py`, and in
+`sc_sounds13.py` for what only this version does.
+
+**Commands.** These answer differently; all others on this page have the same words and results.

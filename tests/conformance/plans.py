@@ -28,18 +28,21 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
 - 60-blocks.md, section 13: grains with arguments in range, loops and jumps with a delay, and in release
   parts nothing that jumps, waits or fails; a sound with a release part begins with a delay. In US and 2.9.5,
   sounds with children use voices of core 0 only (section 5). No bank has both children and release parts, whose
-  chains the original cuts. A sound that is a child itself starts none with flag 2: an older one before it in its
-  chain would be stopped with it, and no command to the family reaches the new one (section 13).
-  In PAL a child that starts others begins with a tone or a delay ("PAL", "families of more than two").
+  chains the original cuts. In 2.9.13 no bank has both children and limits, because a limit can stop the sound that
+  starts one of them; no record with flag 2 is the goal of both 0x05 and 0x08, because the first sound of a family can
+  go over to it and be stopped when one below starts it; and 0x61 is not sent while a bank with children is loaded,
+  because the original stops them twice. A sound that is a child itself starts none with flag 2: an older one before it
+  in its chain would be stopped with it, and up to 2.9.13 no command to the family reaches the new one (section 13).
+  From PAL on a child that starts others begins with a tone or a delay ("PAL", "families of more than two").
 - 70-streams.md: no pairs of files shorter than half a buffer ("Short stereo files"), started or queued, no single
-  file behind a pair, no VPK in a queue, no file of one block, no 0x37 while a stream plays, time after a stream with a queue is
-  stopped and before 0x35, and no such stop while another stream has a queue. With 2.8.2 no data read is under way at 0x35.
+  file behind a pair, no VPK in a queue, no file of one block, no 0x37 while a stream plays, time after a stream with a queue is stopped and
+  before 0x35, and no such stop while another stream has a queue. With 2.8.2 no data read is under way at 0x35.
   The ring is opened a tick after the last command,
   and files with a header offset over 1984 do not loop. In PAL no VPK from the disc is played after a file
   from the IOP's memory. No VPK is played once 0x4E has left a volume channel few voices.
   Files of ragged size are over four halves long, so that all buffers a voice can run through have been filled, have
   31 bytes or more in their last piece, do not loop, and are not in the IOP's memory, where what lies behind them
-  would be played. Their position is not asked for. In PAL 0x20 makes no stream faster than 156 kHz, so
+  would be played. Before 2.9.13 their position is not asked for. In PAL 0x20 makes no stream faster than 156 kHz, so
   that no half lasts less than 11 ticks. Before PAL 0x1B is sent to a stream only when it is loaded (0x4F): until then
   the volumes may be what the memory of its buffer holds.
 - 60-blocks.md, "Great steps": nothing is done against a sine whose step target 5 lifts over a period. That can happen
@@ -133,11 +136,23 @@ def any_plain_grain(r, delay):
     ])()
 
 
+def global_grain(r, delay):
+    """What 2.9.13 has beside the grains above, but for 0x08."""
+    register = lambda: -r.choice([r.randint(1, 8), r.randint(1, 32)])
+    either = lambda: r.choice([register(), r.randrange(4)])
+    return r.choice([
+        lambda: g.set_register(register(), r.randint(-128, 127), delay), lambda: g.grain(0x2C, either(), either(), delay=delay),
+        lambda: g.random_register(register(), *sorted((r.randint(-128, 127), r.randint(-128, 127))), delay=delay),
+        lambda: g.increment(register(), delay), lambda: g.decrement(register(), delay),
+        lambda: g.add_register(either(), r.randint(-200, 200), delay),
+        lambda: g.test(register(), r.randint(0, 3), r.randint(-128, 127), delay)])()
+
+
 def block_grains(r, index, count, children, release, version):
     """The grains of a sound. Its children, and the sounds it goes over to, come later in the bank, so no sound contains
     itself."""
-    out = []
-    plain_grain = lambda r, delay: any_plain_grain(r, delay)
+    out, new = [], version >= "2.9.13"
+    plain_grain = lambda r, delay: (global_grain if new and r.random() < 0.2 else any_plain_grain)(r, delay)
     pause = lambda: r.choice([0, 0, 0, 1, 2, r.randint(1, 30), r.randint(20, 120)])
     if r.random() < 0.8:
         out.append(block_tone(r))
@@ -166,11 +181,12 @@ def block_grains(r, index, count, children, release, version):
             out.append(g.child(r.randrange(index + 1, count), volume, pan, pause()))
             if r.random() < 0.3:
                 out.append(g.stop_child(r.randrange(index + 1, count), pause()))
+        elif kind < 0.95 and new and index + 1 < count:
+            out.append(g.grain(8, delay=max(1, pause()), data=struct.pack("<iiii", 0, 0, 0, r.randrange(index + 1, count))))
+        elif kind < 0.97:
+            out.append(g.wait_for_voices(pause()))
         else:
-            if kind < 0.97:
-                out.append(g.wait_for_voices(pause()))
-            else:
-                out.append(g.end(pause()))
+            out.append(g.end(pause()))
     if release:
         out.append(g.release_part(pause()))
         out += [plain_grain(r, pause()) for _ in range(r.randint(1, 4))]
@@ -179,9 +195,9 @@ def block_grains(r, index, count, children, release, version):
     return out[:120]
 
 
-def goals_of(sound):
-    """The sounds that the grains 0x05 of a sound start."""
-    return {struct.unpack_from("<i", data, 12)[0] for kind, _, data in sound["grains"] if kind == 5}
+def goals_of(sound, kind):
+    """The sounds that the grains 0x05 or 0x08 of a sound name."""
+    return {struct.unpack_from("<i", data, 12)[0] for k, _, data in sound["grains"] if k == kind}
 
 
 def without_pan_of_register(grain):
@@ -203,11 +219,24 @@ def block_bank(seed, version):
         sounds.append(g.sound(block_grains(r, i, count, children, release and r.random() < 0.6, version),
                               r.choice([127, 127, 100, r.randint(0, 127)]), channel,
                               r.choice([0, 0, r.randint(0, 359)]), r.choice([0, 0, 1, 2, 3, 4, 6])))
-    for n in {i for sound in sounds for i in goals_of(sound)}:
-        for i in goals_of(sounds[n]):
+    if version >= "2.9.13" and not children:
+        limits = [r.randint(1, 4) for _ in sounds]
+        for sound in sounds:
+            sound["flags"] |= r.choice([0, 0, 8, 0x18, 0x28, 0x38])
+    goals = {kind: {i for s in sounds for i in goals_of(s, kind)} for kind in (5, 8)}
+    for i in goals[5] & goals[8]:
+        sounds[i]["flags"] &= ~2
+    below = set(goals[5])           # those that can have another before them in their chain
+    while True:
+        more = {i for n in below for i in goals_of(sounds[n], 8)} - below
+        if not more:
+            break
+        below |= more
+    for n in below:
+        for i in goals_of(sounds[n], 5):
             sounds[i]["flags"] &= ~2
         kind, delay, data = sounds[n]["grains"][0]
-        if version >= "2.9.8" and kind != 1 and goals_of(sounds[n]):
+        if version >= "2.9.8" and kind != 1 and goals_of(sounds[n], 5):
             sounds[n]["grains"][0] = kind, max(delay, 1), data      # it does not run out of grains in its start
     if version < "2.9.3":
         for sound in sounds:
@@ -358,7 +387,7 @@ _banks = {}
 
 def bank_of(seed, version):
     if (seed, version) not in _banks:
-        make = music_bank if random.Random(f"kind {seed}").random() < 0.4 else block_bank
+        make = music_bank if random.Random(f"kind {seed}").random() < (0.1 if version == "2.9.13" else 0.4) else block_bank
         _banks[seed, version] = make(seed, version)
     return _banks[seed, version]
 
@@ -576,7 +605,11 @@ class Planner:
     def stop(self):
         if self.sounds:
             handle = self.r.choice(self.sounds[-20:])
-            self.op("cmd", 0x15, handle)
+            if (self.version >= "2.9.13" and not self.streams and self.r.random() < 0.1
+                    and not any(b.get("children") for b in self.banks.values())):
+                self.op("cmd", 0x61, self.r.randrange(1 << 8))
+            else:
+                self.op("cmd", 0x15, handle)
 
     def ramp(self):
         r, h = self.r, self.any()
@@ -610,6 +643,8 @@ class Planner:
                    [0x29, h, r.randrange(16), r.choice([r.randint(-3, 130), r.randint(0, 5)])]]
         if self.version >= "2.9.5":
             choices += [[0x5D, h, r.randrange(4)], [0x5E, h, r.randrange(4), r.randint(0, 127)]]
+        if self.version >= "2.9.13":
+            choices += [[0x66, r.randint(-1, 34)], [0x67, r.randint(1, 8), r.randint(-128, 127)], [0x67, r.randint(0, 33), r.randint(-300, 300)]]
         self.op("cmd", *r.choice(choices))
 
     def reverb(self):
@@ -707,6 +742,8 @@ class Planner:
             number = r.choice([n for n, b in self.banks.items() if b["kind"] == "block"] or [None])
             if number is not None:
                 choices = [[30, ["r", number], r.randrange(2)]]
+        if self.version >= "2.9.13" and r.random() < 0.1:
+            choices = [[124, r.randint(-1, 34)], [125, r.randint(0, 33), r.randint(-300, 300)]]
         words = r.choice(choices)
         self.op("call", *([37, h] if self.no_pauses and words[0] in (27, 28, 67, 68) else words))
 
@@ -785,9 +822,9 @@ class Planner:
             choices += [[0x20, h, r.randint(-3000, 3000)],
                         [0x63, h, r.choice([-1, 0, 1, 2]), r.randint(0, 1024), r.randint(0, 359)]]
         words = r.choice(choices)
-        if words[0] == 0x20:
+        if words[0] == 0x20 and self.version < "2.9.13":
             words[2] = min(words[2], 1000)
-        if words[0] in (0x31, 0x32) and h[1] in self.ragged:
+        if words[0] in (0x31, 0x32) and h[1] in self.ragged and self.version < "2.9.13":
             words = [0x33, h]
         if words[0] in (0x2F, 0x15) and h[1] in self.queued and len(self.queued) > 1:
             words = [0x30, h]

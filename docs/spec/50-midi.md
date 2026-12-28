@@ -517,8 +517,8 @@ start part 2, stop part 1. A replacement does nothing for a part that does not p
 
 This build has no music and no tone sounds; the banner says so. Banks and sequences load
 ([40-banks.md](40-banks.md)), but no record of a music bank starts, whatever its kind: 0, and no error. Commands
-0x26 and 0x28 give 0 and 0x27 and 0x29 do nothing, not even the level is kept. The exports for music by hand
-(81, 82, 83, 85, 86) do nothing. `music_gives_nothing` in `sc_v295.py` shows it.
+0x26 and 0x28 give 0 and 0x27 and 0x29 do nothing, so unlike in 2.9.13 not even the level is kept. The exports for
+music by hand (81, 82, 83, 85, 86) do nothing. `music_gives_nothing` in `sc_v295.py` shows it.
 
 ## PAL
 

@@ -1,9 +1,9 @@
 # Banks
 
-This page was confirmed by running the originals in the simulator, each section with the build it speaks of,
+This page was confirmed by running the originals in the simulator, each section with the builds it speaks of,
 except where a statement is marked *(read, not run)*. The file format was also checked by parsing all 249 banks
-of the discs of US and PAL (52 and 197); "on the discs" below means that check. For the banks of the other game
-see 2.9.5.
+of the discs of US and PAL (52 and 197); "on the discs" below means that check. For the banks of the other games
+see 2.9.5 and 2.9.13.
 
 A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
 kinds, told apart by a tag:
@@ -595,3 +595,8 @@ disc, byte for byte, and no others. Differences of the driver:
 
 The faults named above (lost SPU memory after a failed piece, a failed 0x59 that is not noticed, the two of
 the sequence file's header) are in PAL too.
+
+## 2.9.13
+
+Differences from PAL. The scenarios are those of `sc_banks.py` that name the version,
+`banks3.waits_for_a_channel` and `banks3.tones_do_not_play`, and two in `sc_sounds13.py`.

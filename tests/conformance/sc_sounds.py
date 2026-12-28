@@ -398,7 +398,7 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def tone_sounds_are_gone(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 64, 5) for k in (1, 2, 3)], [tone()]))
@@ -451,7 +451,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def play_by_name_commands_do_nothing(d):
     d.start()
     named(d)
@@ -461,7 +461,7 @@ def play_by_name_commands_do_nothing(d):
     d.check("voices", d.playing(), [])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -475,7 +475,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -488,7 +488,7 @@ def sound_data(d):
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def play_from_a_packet(d):
     d.start()
     first, second, _ = named(d)
@@ -992,7 +992,7 @@ def family_pause_and_stop(d):
     d.check("stopped", d.playing(), [])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8"))
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13"))
 def family_left_behind_by_a_fade(d):
     d.start()
     bank, h = family(d)

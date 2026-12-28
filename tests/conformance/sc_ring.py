@@ -375,7 +375,7 @@ def voices_and_stop_all(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.9.5", "2.9.8"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13"))
 def voices_region_size(d):
     """PAL's second word: the region of each channel."""
     d.start()
@@ -393,7 +393,7 @@ def voices_region_size(d):
 
 # ---- limits ----
 
-@scenario(versions=SINCE_293)
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8"))
 def refused(d):
     """Each reason, with nothing kept."""
     d.start()

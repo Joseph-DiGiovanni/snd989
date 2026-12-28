@@ -9,27 +9,11 @@ import harness
 import makebank as mb
 import sc_streams as streams
 from sc_banks import files, held, name
+from sc_banks3 import catch_errors, errors, export
 from sc_midi import bank, end, event, key_ons, on
 from sc_reverb import mark, on as switched_on, what
 
 scenario = functools.partial(harness.scenario, versions=("2.6.8", "2.8.2"))
-
-
-def catch_errors(d):
-    d.sim.call("snd989", 100, d.sim.callback(1))
-    d.seen = 0
-
-
-def errors(d, name, *expected):
-    """The errors since the last call of this, each (code, number, number)."""
-    records = d.sim.trace("callback")
-    d.check(name, [(r.a0, r.a1, r.a2) for r in records[d.seen:] if r.id == 1],
-            [(*e, 0, 0)[:3] if isinstance(e, tuple) else (e, 0, 0) for e in expected])
-    d.seen = len(records)
-
-
-def export(d, ordinal, *arguments):
-    return harness.signed(d.sim.call("snd989", ordinal, *arguments))
 
 
 @scenario()
