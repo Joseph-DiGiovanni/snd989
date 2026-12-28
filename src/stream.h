@@ -46,10 +46,9 @@ struct stream_buffer {
     /* what the voice does */
     u8 playing_half;
     bool watched;
-    u8 doubts;                          /* readings of its place that make no sense */
+    u8 outside;                         /* readings of its place that make no sense */
     bool seen_incomplete;               /* its voice has played while pieces were still to come */
-    u32 last_seen;                      /* the address at the last look, or where a pause has put the voice */
-    u32 last_place;                     /* the one up to which `played` counts */
+    u32 last_place;                     /* in the half */
     u32 played;                         /* bytes since the start */
     u32 changed_at;                     /* tick of the last change of halves */
 };
@@ -84,7 +83,6 @@ struct stream {
     u8 channel_count;                   /* that it was started with */
     u8 voice_count;
     bool has_begun;
-    bool stopped_in_pause;              /* and so not to begin aloud */
     u32 file_begun_at;                  /* the tick in which the present file got its voices */
     struct queued_file *queue;
     u8 voices[VOICES];                  /* numbers */

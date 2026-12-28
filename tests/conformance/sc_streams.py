@@ -877,6 +877,28 @@ for _name in ("vpk ragged", "vpk ragged 2"):
     stream_scenario(name=f"stream file {_name}")(ragged_vpk(_name))
 
 
+@stream_scenario(versions=SINCE_293)
+def right_voice_is_outside_from_the_start(d):
+    """Another module starts it elsewhere in every tick from the key-on: cause 0x34 with the ninth, and what is queued ends too.
+    The left voice may stay outside: its count begins again in every tick."""
+    setup(d, 4)
+    errors(d)
+    for voice in (0, 1):
+        before = len(d.sim.trace())
+        handle = play(d, "two", "two")
+        play(d, "short", "short", behind=handle, what="queued")
+        while not any(r.register == "KON" and r.value for r in d.sim.trace("set_switch")[-2:]):
+            d.run(1e-4)
+        for _ in range(12):
+            d.sim.call("libsd", 9, 0x2040 + 2 * voice, 0x60000)     # sceSdSetAddr, SSA
+            d.sim.call("libsd", 7, 0x1500, 1 << voice)              # sceSdSetSwitch, KON of core 0
+            d.ticks(1)
+        d.check("causes", [r.a0 for r in d.sim.trace()[before:] if r.kind == "callback"], [0x34] if voice else [])
+        d.check("ended", begun(d, handle), -1 if voice else 1)
+        d.cmd(0x34)
+        d.ticks(30)
+
+
 @stream_scenario()
 def later_channel_is_outside_from_the_key_on(d):
     """The second voice of a VPK, started elsewhere in the same way: 0x35 in the second tick.

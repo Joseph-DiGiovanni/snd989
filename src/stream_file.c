@@ -63,8 +63,7 @@ static void take_buffer(struct stream_file *f, struct stream_buffer *b)
     b->file = f;
     b->last_in_chip = b->watched = false;
     b->next_offset = 0;
-    b->last_seen = 0;
-    b->doubts = 0;
+    b->outside = 0;
     b->played = 0;
     for (int i = 0; i < HALVES; i++) {
         struct stream_half *h = &b->halves[i];
@@ -304,6 +303,11 @@ static void piece_sent(struct transfer *t)
     int half = half_index(first);
 
     disc_notice_break();
+    if (stream_is_ending(lead->file->stream)) {
+        free_row(first);
+        stream_work_ended(lead->file);
+        return;
+    }
     for (struct stream_buffer *b = lead; b; b = next_in_row(b)) {
         struct stream_half *h = &b->halves[half];
         bool first_load = !h->in_chip;
@@ -319,8 +323,6 @@ static void piece_sent(struct transfer *t)
         b->halves[half].state = HALF_FREE;
     read_if_free(lead, half);
     stream_piece_arrived(lead->file);
-    if (stream_is_ending(lead->file->stream))
-        stream_work_ended(lead->file);
 }
 
 static void send_piece(struct stream_half *h)

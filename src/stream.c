@@ -15,8 +15,7 @@ enum { FILE_HEAD = 48, BLOCK = 16, BLOCK_SAMPLES = 28 };
 enum { SMALLEST_HALF = 4096, HALF_UNIT = 2048 };
 enum { QUEUED_FILES = 64 };
 enum { CHANGE_TICKS = 10 };             /* a voice that changes halves sooner is not believed */
-enum { MOST_DOUBTS = 4 };
-enum { MOST_APART = 2048 };             /* bytes between the voices of a stream */
+enum { MOST_DOUBTS = 8 };
 
 struct stream_memory stream_memory;
 static void *data_buffer;
@@ -129,20 +128,16 @@ static void write_pitch(const struct stream *s)
 
 /* Playing a file */
 
-/* For a file that begins and in the count of those left, a stop does not end a pause. */
-static bool is_paused(const struct stream *s) { return s->sound.paused || s->stopped_in_pause; }
-
 static void start_voice(const struct stream *s, const struct stream_buffer *b, struct voice *v)
 {
     u16 entry = voice_entry(v);
-    bool paused = is_paused(s);
 
-    if (paused)
+    if (s->sound.paused)
         voice_write_volume_pair(v, 0, 0);
     else
         voice_write_volume(v);
     voice_join_dry_mix(v);
-    voice_write_pitch_value(v, paused ? 0 : stream_pitch(s));
+    voice_write_pitch_value(v, s->sound.paused ? 0 : stream_pitch(s));
     sceSdSetAddr(SD_SSA | entry, b->halves[0].chip + b->head);
     sceSdSetParam(SD_ADSR1 | entry, STEADY_ADSR1);
     sceSdSetParam(SD_ADSR2 | entry, STEADY_ADSR2);
@@ -173,8 +168,8 @@ static bool start_file(struct stream *s)
     struct stream_file *f = present_file(s);
     int i = 0;
 
-    /* There is nothing in the only group of an empty VPK. */
-    if (f->interleaved && !f->size) {
+    /* There is nothing in the only group of an empty VPK, and the only block of a file never sounds. */
+    if (f->interleaved ? !f->size : f->size == BLOCK) {
         f->state = FILE_ENDED;
         s->has_begun = true;
         return true;
@@ -189,11 +184,11 @@ static bool start_file(struct stream *s)
         compute_pair(s, b, v);
         start_voice(s, b, v);
         b->playing_half = 0;
-        b->last_place = b->halves[0].chip + b->head;
+        b->last_place = b->head;
         b->played = 0;
         b->changed_at = 0;
         b->watched = false;
-        b->doubts = 0;
+        b->outside = 0;
         b->seen_incomplete = false;
     }
     s->has_begun = true;
@@ -202,13 +197,12 @@ static bool start_file(struct stream *s)
     return true;
 }
 
-/* A stream that waits for a file need not wait for the tick as well. One that has been stopped while its last
- * piece was on the way to the chip still begins, without a sound, until the tick ends it. */
+/* A stream that waits for a file need not wait for the tick as well. */
 void stream_piece_arrived(struct stream_file *f)
 {
     struct stream *s = f->stream;
 
-    if (f->state != FILE_LOADING || !sound_plays(&s->sound))
+    if (f->state != FILE_LOADING || stream_is_ending(s))
         return;
     /* So the original says, though the present file has not begun. Of a pair the left one decides. */
     if (f != present_file(s))
@@ -217,36 +211,17 @@ void stream_piece_arrived(struct stream_file *f)
         f->failed = true;
 }
 
-/* Ends a stream whose voices are not where they should be, with the files that wait. */
-static bool give_up(struct stream *s, enum snd_error cause)
-{
-    report_error(cause);
-    s->sound.stopping = true;
-    return false;
-}
-
-/* Counts how far a voice is, now at `place` in the half given. From the end of a half to the other one it is
- * only a step. That goes wrong, as in the original, in a change that is not believed and between the halves,
- * and the voice seems to be far from the others. */
-static void count_played(struct stream_buffer *b, u32 place, int half)
-{
-    u32 half_bytes = stream_memory.half_bytes, between = b->halves[1].chip - b->halves[0].chip;
-    int last_half = b->last_place - b->halves[0].chip >= half_bytes;
-
-    b->played += place - b->last_place;
-    if (half != last_half)
-        b->played += half_bytes + (half ? -between : between);
-    b->last_place = place;
-}
-
 /* Notes how far the voice of a buffer is, and has the half it has left filled again. False when the file has
  * come to its end, or can not go on. */
 static bool watch_voice(struct stream *s, struct stream_buffer *b)
 {
     u16 entry = voice_entry(voice_of_buffer(b));
-    u32 place = sceSdGetAddr(SD_NAX | entry);
+    u32 half_bytes = stream_memory.half_bytes, place = sceSdGetAddr(SD_NAX | entry);
+    /* The first look at a later channel of a VPK is enough for the original to believe that it plays. */
+    bool plays = b->played || (b->watched && b->file->interleaved && b != b->file->buffers);
     int half;
 
+    b->seen_incomplete |= !b->last_in_chip;
     if (!b->watched) {
         b->watched = true;
         set_loop_address(voice_of_buffer(b), b->halves[1].chip);
@@ -254,68 +229,40 @@ static bool watch_voice(struct stream *s, struct stream_buffer *b)
     /* Ticks that are made up for at once leave the voice no time to begin: it would seem to have ended. */
     if (b->last_in_chip && (s32)(tick_first_owed - s->file_begun_at) >= 2 && !sceSdGetParam(SD_ENVX | entry))
         return false;
-    if (place < b->halves[0].chip || place > b->halves[1].chip + stream_memory.half_bytes) {
-        if (b->seen_incomplete && b->played) {
-            report_error(ERR_STREAM_OUTSIDE);
-            return false;
-        }
-        if (++b->doubts > MOST_DOUBTS)
-            return give_up(s, ERR_STREAM_OUTSIDE_AT_START);
-        if (!b->last_in_chip)
-            place = b->halves[0].chip;
-        b->last_seen = place;
-        count_played(b, min_u32(place, b->halves[1].chip + stream_memory.half_bytes), 0);
-        return true;
-    }
     /* At the end of the second half the voice can be seen just behind it, before it goes to the loop address.
      * What lies between the two are first halves of other buffers. A voice that runs through them, as no jump
      * was at the end of its own, counts as in its first half. */
     half = place >= b->halves[1].chip;
-    if (b->last_in_chip) {
-        count_played(b, place, half);
+    if (place < b->halves[0].chip || place > b->halves[1].chip + half_bytes) {
+        if (plays && b->seen_incomplete) {
+            report_error_with(ERR_STREAM_OUTSIDE, s->sound.handle, 0, 0, 0);
+            return false;
+        }
+        /* The original goes by the right voice of a pair alone. */
+        if (b == b->file->buffers || ++b->outside <= MOST_DOUBTS)
+            return true;
+        report_error_with(ERR_STREAM_OUTSIDE_AT_START, s->sound.handle, 0, 0, 0);
+        s->sound.stopping = true;
+        return false;
+    }
+    place = min_u32(place - b->halves[half].chip, half_bytes);
+    if (half == b->playing_half) {
+        b->played += place - b->last_place;
+        b->last_place = place;
         return true;
     }
-    b->seen_incomplete = true;
-    if (place < b->last_seen && half == b->playing_half)
-        return give_up(s, ERR_STREAM_GOES_BACK);
-    b->last_seen = place;
-    if (half != b->playing_half && b->changed_at && tick_count - b->changed_at <= CHANGE_TICKS) {
-        if (++b->doubts > MOST_DOUBTS)
-            return give_up(s, ERR_STREAM_TOO_FAST);
-        half = b->playing_half;
-    }
-    count_played(b, place, half);
-    if (half == b->playing_half)
+    if (b->changed_at && tick_count - b->changed_at <= CHANGE_TICKS)
         return true;
     b->changed_at = tick_count;
+    b->played += half_bytes - b->last_place + place;
+    b->last_place = place;
     b->playing_half = half;
-    return file_refill(b, half ^ 1) || give_up(s, ERR_STREAM_LATE);
-}
-
-/* The voices of a file start together and play equally fast. */
-static bool are_together(const struct stream_file *f)
-{
-    u32 played = f->buffers->played;
-
-    /* A count below 0 is a very large one, and far from all others. */
-    for (const struct stream_buffer *b = f->buffers->next; b; b = b->next)
-        if ((b->played > played ? b->played - played : played - b->played) > MOST_APART)
-            return false;
-    return true;
-}
-
-/* Whether more of a file of a pair has been read than its voice can be behind. As counts below 0 are very
- * large ones, this is so only when both voices have fallen below it together. */
-static bool are_too_far_behind(const struct stream_file *f)
-{
-    const u32 most = stream_memory.half_bytes / 512 + 1;
-
-    if (f->interleaved || f->channel_count < 2)
+    if (!file_refill(b, half ^ 1)) {
+        report_error(ERR_STREAM_LATE);
+        s->sound.stopping = true;
         return false;
-    for (const struct stream_buffer *b = f->buffers; b; b = b->next)
-        if ((b->next_offset + SECTOR_BYTES - 1) / SECTOR_BYTES - b->played / SECTOR_BYTES > most)
-            return true;
-    return false;
+    }
+    return true;
 }
 
 static void watch_file(struct stream *s)
@@ -331,13 +278,6 @@ static void watch_file(struct stream *s)
             f->state = FILE_ENDED;
             return;
         }
-    if (!are_together(f)) {
-        give_up(s, ERR_STREAM_APART);
-        f->state = FILE_ENDED;
-    } else if (are_too_far_behind(f)) {
-        give_up(s, ERR_STREAM_BEHIND);
-        f->state = FILE_ENDED;
-    }
 }
 
 /* The files that wait */
@@ -497,24 +437,6 @@ static void set_volume_pan(struct sound *sound, s32 volume, s32 pan)
     voices_unlock();
 }
 
-/* Puts all voices to the block where the first one is, so that they go on together. */
-static void line_up_voices(struct stream *s)
-{
-    struct stream_buffer *first = present_file(s)->buffers;
-    u32 place;
-    int half, i = 0;
-
-    if (!first || !s->voice_count)
-        return;
-    place = sceSdGetAddr(SD_NAX | voice_entry(stream_voice(s, 0)));
-    half = place >= first->halves[1].chip;
-    place = (place - first->halves[half].chip) & ~(BLOCK - 1u);
-    for (struct stream_buffer *b = first; b && i < s->voice_count; b = b->next, i++) {
-        b->last_seen = b->halves[half].chip + place;
-        sceSdSetAddr(SD_NAX | voice_entry(stream_voice(s, i)), b->last_seen);
-    }
-}
-
 static void pause(struct sound *sound)
 {
     struct stream *s = stream_of(sound);
@@ -525,7 +447,6 @@ static void pause(struct sound *sound)
     sound->paused = true;
     for (int i = 0; i < s->voice_count; i++)
         voice_write_silence(stream_voice(s, i));
-    line_up_voices(s);
     voices_unlock();
 }
 
@@ -550,8 +471,6 @@ static void stop(struct sound *sound, bool silence)
 {
     (void)silence;
     set_volume_pan(sound, 0, 0);
-    stream_of(sound)->stopped_in_pause |= sound->paused;
-    sound->paused = false;
     sound->stopping = true;
     cancel_reads(stream_of(sound));
     cancel_transfers(stream_of(sound));
@@ -897,7 +816,7 @@ s32 snd_stream_files_left(u32 handle)
     s = find_stream(handle);
     if (s) {
         /* A file counts as playing from the tick after the one it was started in. */
-        count = !plays(s) || is_paused(s) || s->file_begun_at == tick_count;
+        count = !plays(s) || s->sound.paused || s->file_begun_at == tick_count;
         count += next_file(s)->state != FILE_NONE;
         for (const struct queued_file *q = s->queue; q; q = q->next)
             count++;
