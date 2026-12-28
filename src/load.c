@@ -16,14 +16,22 @@ enum { SECTOR = 2048 };
 /* The driver's own reasons for a failed load; smaller numbers are those of the disc library. */
 enum load_error {
     LOAD_OK = 0, LOAD_NOT_STARTED = 0x30, LOAD_NOT_OPENED = 0x100, LOAD_TOO_SHORT, LOAD_NO_MEMORY,
-    LOAD_NO_SPU_MEMORY, LOAD_TRANSFER_BUSY, LOAD_TRANSFER_FAILED
+    LOAD_NO_SPU_MEMORY, LOAD_TRANSFER_BUSY, LOAD_TRANSFER_FAILED, LOAD_NOT_A_BANK = 0x107
 };
 static s32 load_error;
 
 /* Only one load at a time, whichever thread serves it. */
 static int load_lock;
 
-void load_init(void) { load_lock = sema_make(1); }
+bool load_init(void)
+{
+    if (load_lock <= 0)
+        load_lock = sema_make(1);
+    if (load_lock <= 0)
+        report_error(ERR_NO_LOAD_SEMAPHORE);
+    return load_lock > 0;
+}
+
 s32 snd_load_error(void) { return load_error; }
 
 /* A place to read from. Offsets count from its beginning. */
@@ -338,6 +346,7 @@ static struct bank *load_bank(const struct source *from, u32 spu_address, u32 sp
         return NULL;
     }
     if (c.kind != 1 && c.kind != 3) {
+        load_error = LOAD_NOT_A_BANK;
         report_error(ERR_NOT_A_BANK);
         return NULL;
     }

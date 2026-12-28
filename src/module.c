@@ -82,7 +82,6 @@ int module_start(int count, char **arguments)
     for (int i = 1; i < count; i++)
         read_argument(arguments[i]);
     random_init();
-    load_init();
     snd_register_library();
     print_banner();
     if (!sceSifCheckInit())
@@ -107,7 +106,7 @@ s32 snd_register_library(void)
 
 s32 snd_start(u32 flags)
 {
-    if (started)
+    if (started || !load_init())
         return -1;
     messages_on = !(flags & SND_START_QUIET);
     name_messages_on = messages_on && !(flags & SND_START_QUIET_NAMES);
@@ -140,9 +139,9 @@ s32 snd_stop(void)
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
     ring_close();
     snd_end_streaming();
-    snd_stop_ticks();
     for (int core = 0; core < CORES; core++)
         sceSdSetSwitch(SD_KOFF | core, 0xFFFFFF);
+    snd_stop_ticks();
     for (int core = 0; core < CORES; core++) {
         sceSdSetSwitch(SD_VMIXL | core, 0);
         sceSdSetSwitch(SD_VMIXR | core, 0);

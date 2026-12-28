@@ -84,7 +84,7 @@ def disc():
     return _image
 
 
-@scenario(versions=FROM_13)
+@scenario(versions=("2.9.13",))
 def tones_do_not_play(d):
     """A music bank without sequences loads; its records start nothing."""
     d.start()
@@ -95,3 +95,21 @@ def tones_do_not_play(d):
     d.check("first bank", d.cmd(0x11, -1, 0, 0x400, 0, 0, 0), 0)
     d.cmd(6, bank)
     d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+
+
+@scenario(versions=("2.9.13",))
+def waits_for_a_channel(d):
+    """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""
+    d.start()
+    data = effects(1)
+    at = d.ee_data(data)
+    d.check("channels", [export(d, 88) for _ in range(2)], [0, 1])
+    call = d.sim.rpc_start(harness.LOADS, 0x57, [at], 4)
+    d.ticks(20)
+    d.check("waits", d.sim.rpc_poll(call) is None, True)
+    export(d, 89, 1)
+    before = d.sim.time
+    d.sim.rpc_result(call)
+    d.check("within 34 ms", d.sim.time - before < 0.034, True)
+    d.check("transfer", [(r.channel, r.size) for r in d.sim.trace("voice_trans")],
+            [(1, len(data) - struct.unpack_from("<6I", data)[4])])

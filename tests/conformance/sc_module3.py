@@ -50,6 +50,53 @@ def flag_4_leaves_the_chip_alone(d):
     d.check("plays", (d.cmd(0x19, h) != 0, d.playing()), (True, [0]))
 
 
+@scenario(versions=SINCE_2913)
+def shutdown(d):
+    """The order of the end, with a sound and reverb on; the driver starts again."""
+    d.start()
+    bank = d.bank(effects(1))
+    d.cmd(0x50, 2, 1, 0x1000, 0, 0)
+    d.ticks(20)
+    play(d, bank)
+    d.ticks(3)
+    since = d.sim.time + 1e-6
+    d.cmd(1)
+    d.check("order", registers(d, since)[-19:])
+    ends = {r.register: r.time for r in d.sim.trace("set_switch", "set_param") if r.time >= since}
+    d.check("33 ms between KOFF and VMIXL", ends["VMIXL"] - ends["KOFF"] > 0.0329, True)
+    d.run(0.01)
+    d.check("silence", d.playing(), [])
+    d.check("threads", sorted(t.priority for t in d.sim.threads()), [58, 59])
+    since = d.sim.time + 1e-6
+    d.start()
+    d.check("once more", registers(d, since)[:len(CHIP)], CHIP)
+    h = play(d, d.bank(effects(1)))
+    d.ticks(2)
+    d.check("plays", d.cmd(0x19, h) != 0, True)
+
+
+def shutdown_with(command, silenced):
+    def run(d):
+        """Whether the shutdown writes 0 to the volumes of a sound that plays, is paused, or is being stopped."""
+        d.start()
+        handle = play(d, d.bank(effects(1)))
+        d.ticks(4)
+        if command:
+            d.cmd(command, handle)
+        since = d.sim.time + 1e-6
+        d.cmd(1)
+        d.check("volumes", [(r.register, r.where, r.value) for r in d.sim.trace()
+                            if r.time >= since and r.register in ("VOLL", "VOLR")],
+                [("VOLL", 0, 0), ("VOLR", 0, 0)] if d.version in silenced else [])
+    return run
+
+
+SILENT = ("2.9.13",)
+for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
+                                   ("is being stopped", 0x15, ())):
+    scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
+
+
 @scenario(versions=("2.9.13",))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
@@ -82,6 +129,24 @@ def commands_gone(d):
 
 
 @scenario(versions=SINCE_2913)
+def global_registers(d):
+    """0x66 and 0x67, exports 124 and 125: 32 registers, from 1 on. The reply of 0x66 is a byte in the word that was there."""
+    d.start()
+    d.check("at the start", [export(d, 124, i) for i in range(34)], [0] * 34)
+    for number, value in ((1, 100), (32, -7), (16, 0x155), (0, 1), (33, 2), (-1, 3)):
+        d.cmd(0x67, number, value)
+    d.check("all", [export(d, 124, i) for i in (0, 1, 16, 32, 33, -1)], [0, 100, 0x55, -7, 0, 0])
+    export(d, 125, 2, 0x1FF)
+    d.check("by export", export(d, 124, 2), -1)
+    d.cmd(9, 3, 0x155)
+    d.cmd(0x0A, 3)
+    d.check("replies", [d.cmd(0x66, i) for i in (1, 32, 99)], [0x164, 0x1F9, 0x100])
+    d.cmd(1)
+    d.start()
+    d.check("kept over a shutdown", export(d, 124, 1), 100)
+
+
+@scenario(versions=SINCE_2913)
 def batch_with_new_commands(d):
     """They take their places in a batch like the others."""
     d.start()
@@ -100,7 +165,7 @@ def exports_gone(d):
     d.check("results", {n: export(d, n, 0, 0, 0) for n in gone}, gone)
     for number in (44, 81, 82, 83, 85, 86):
         export(d, number, 0, 0, 0)
-    errors(d, "errors", 0x6C)
+    errors(d, "errors", *[0x6C] * True)
     d.check("one more", len(d.sim.exports("snd989")), 126)
 
 

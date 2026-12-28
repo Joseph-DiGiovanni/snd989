@@ -352,8 +352,9 @@ sets the channel's interrupt handler and calls `sceSdVoiceTrans(channel, 0, buff
 0 is a write by DMA. The size is that of the piece, not rounded. A result below the size is error 0x105.
 
 The end of the transfer is waited for in a loop, without sleeping. Threads with a lower priority stand still as
-long: in the simulator 8 ms for 144 KB and 58 ms for 1 MB. While a piece is read they run. A replacement has to
-do the same, because a game can notice it: what other modules answer comes later during a load.
+long: in the simulator 8 ms for 144 KB and 58 ms for 1 MB. While a piece is read they run. A replacement has to do
+the same, because a game can notice it: what other modules answer comes later during a load. This is so up to
+2.9.8.
 
 ### Reading from the disc
 
@@ -611,5 +612,16 @@ Differences from PAL. The scenarios are those of `sc_banks.py` that name the ver
 
 **Music banks and sequences** load by all commands, are linked by command 0x08 and unload as in PAL, with the group
 blocks that PAL takes. None of their records can be started ([50-midi.md](50-midi.md)).
+
+**Loading.** Commands, results, reads and transfers are those of PAL, but:
+
+- After a wrong container kind (error 0x54) command 0x52 gives 0x107, which is new. It was left at 0.
+- **0x59 says when it has failed.** If there is not enough SPU memory for the samples, or they can not be sent,
+  error 0x12 follows the reports that PAL makes, too, the result is 0, and the bank's memory is freed. The reason,
+  0x103 or 0x105, is what 0x52 gives.
+- With both DMA channels taken, a load sleeps for 33,000 µs and looks again, so it gets a channel up to so much
+  later than it is given back. PAL looks in a loop.
+- The end of a transfer is waited for asleep, on a semaphore that the transfer's interrupt signals, and not in a
+  loop: threads with a lower priority go on running.
 
 **Unloading** a bank does not run release parts any more ([30-sounds.md](30-sounds.md)).

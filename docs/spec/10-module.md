@@ -1230,3 +1230,4 @@ New are:
 | Code | Meaning | Page |
 |---|---|---|
 | `70` | ring: there is one already | 80 |
+| `73` | a semaphore for loading could not be made at startup; the driver then hangs *(read, not run)*. A replacement gives up the startup with -1 | this |

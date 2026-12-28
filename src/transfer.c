@@ -61,11 +61,31 @@ void transfers_wait_until_free(void)
         WaitSema(channel_free);
 }
 
+/* A thread that waits for an interrupt. Other wakeups may come before it and are of no harm. */
+struct arrival {
+    int thread;
+    volatile bool arrived;
+};
+
+static void arrival_interrupt(void *arg)
+{
+    struct arrival *a = arg;
+
+    a->arrived = true;
+    iWakeupThread(a->thread);
+}
+
+static void wait_for_arrival(const struct arrival *a)
+{
+    while (!a->arrived)
+        SleepThread();
+}
+
 static int transfer_arrived(int channel, void *arg)
 {
     channel_taken[channel] = false;
     iSignalSema(channel_free);
-    *(volatile bool *)arg = true;
+    arrival_interrupt(arg);
     if (queue)
         iWakeupThread(queue_thread);
     return 0;
@@ -73,20 +93,18 @@ static int transfer_arrived(int channel, void *arg)
 
 bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 {
-    volatile bool arrived = false;
-    int channel = transfer_take_channel_and_wait();
+    struct arrival arrival = {.thread = GetThreadId()};
+    int channel;
 
-    sceSdSetTransIntrHandler(channel, transfer_arrived, (void *)&arrived);
+    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
+        DelayThread(SLOW_POLL);
+    sceSdSetTransIntrHandler(channel, transfer_arrived, &arrival);
     if (sceSdVoiceTrans(channel, SD_TRANS_WRITE, from, spu_address, size) < (int)size) {
         sceSdSetTransIntrHandler(channel, NULL, NULL);
         snd_give_transfer_channel(channel);
         return false;
     }
-    /* The original does not sleep here either. Threads and modules of a lower priority stand still for so
-     * long, and a game that asks one of them in each picture goes slower. One shows a text for a count of
-     * these. */
-    while (!arrived)
-        ;
+    wait_for_arrival(&arrival);
     return true;
 }
 
