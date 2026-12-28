@@ -2,8 +2,8 @@
 """The ring of samples in version 2.9.13 (docs/spec/80-ring.md, the sections at its end)."""
 from harness import scenario
 from sc_ring import CHANNEL, SIZE, SLOT, VOICE, open_ring, start_pcm
-from sc_streams import call
-from sc_streams3 import SINCE_2913, mark, since, writes
+from sc_streams import call, errors
+from sc_streams3 import SINCE_2913, causes, mark, since, writes
 
 
 def new_scenario(**options):
@@ -17,6 +17,54 @@ def level(volume, pan):
         return 0, a
     assert i < 180
     return a * (16383 if i <= 90 else 182 * (180 - i)) // 16383, a * (182 * i if i < 90 else 16383) // 16383
+
+
+@new_scenario(versions=SINCE_2913)
+def ring_opened_twice(d):
+    """The second 0x3B is refused, and the first ring plays on."""
+    d.start()
+    errors(d)
+    ring = open_ring(d)
+    start_pcm(d, ring)
+    d.check("again", d.cmd(0x3B, 0x1000, 0, 1024, 0, CHANNEL, 2), 0)
+    d.check("cause", causes(d), [(0x70, 0)])
+    d.ticks(4)
+    d.check("position", (d.cmd(0x40) & 0xFFFFFF) - ring)
+    d.cmd(0x3C)
+    d.check("after closing", d.cmd(0x3B, 0x1000, 0, 1024, 0, CHANNEL, 2) != 0, True)
+    d.cmd(0x3C)
+    d.cmd(0x3C)
+    d.check("no other cause", len(causes(d)), 1)
+
+
+@new_scenario(versions=SINCE_2913)
+def ring_refused(d):
+    """After a refusal for want of voices or sound memory the ring counts as open until 0x3C."""
+    d.start()
+    errors(d)
+    free = d.cmd(0x4A)
+
+    def opens(name, expected):
+        d.check(name, d.cmd(0x3B, 0x1000, 0, 0x400, 0, CHANNEL, 2) != 0, expected)
+        if expected:
+            d.cmd(0x3C)
+    d.check("size 6", d.cmd(0x3B, 6, 0, 0x400, 0, CHANNEL, 2), 0)
+    d.check("no IOP memory", d.cmd(0x3B, 0x400000, 0, 0x400, 0, CHANNEL, 2), 0)
+    d.check("causes", causes(d), [(0x1E, 0), (0x1F, 0x400000)])
+    opens("then it can be opened", True)
+    before = mark(d)
+    d.check("no sound memory", d.cmd(0x3B, 0x40000, 0, 0x400, 0, CHANNEL, VOICE), 0)
+    opens("not at once", False)
+    d.check("causes then", causes(d, before)[-2:], [(0x67, 0x200000), (0x70, 0)])
+    d.cmd(0x3C)
+    opens("after 0x3C", True)
+    before = mark(d)
+    d.cmd(0x4E, CHANNEL, 5, 5)
+    d.check("one voice", d.cmd(0x3B, SLOT, 0, 0x400, 0, CHANNEL, VOICE), 0)
+    opens("nor now", False)
+    d.check("causes at last", causes(d, before), [(0x68, 0), (0x70, 0)])
+    d.cmd(0x3C)
+    d.check("nothing is kept", (d.cmd(0x4A), d.cmd(0x42, 0), d.cmd(0x42, 1)), (free, 0, 0))
 
 
 def ring_on_a_core(first, last, free_core):

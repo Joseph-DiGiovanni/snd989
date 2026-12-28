@@ -303,3 +303,17 @@ In block mode the word is not looked at. All else is as in US; the ring's voices
 - The ring's voices are taken out of the reverb at each start: their bits in `VMIXEL` and `VMIXER` are 0 when
   their key-on is sent.
 - Everything else is the same, the defects of closing included.
+
+## 2.9.13
+
+As in PAL, with these differences. The checks are those of `sc_ring.py` and `sc_ring3.py` that name the version.
+
+- **One ring only.** 0x3B while a ring is open reports error 0x70 with no value, the result is 0, and the open
+  ring is left as it is. 0x3C makes room for the next one.
+- **After a failed open.** The ring counts as open from the moment its buffer has been allocated. After errors
+  0x67 and 0x68 the buffer and the voices have been given back, but the next 0x3B is refused with 0x70, until
+  0x3C has been sent. So after a result of 0 in voice mode, a program has to send 0x3C. A replacement has to do
+  the same. The original's 0x3C then frees the buffer's address a second time; a new driver must not.
+- A second 0x3C does not free the buffer again. The defect with the sound memory is still there: once a ring in
+  voice mode has been open, each later close frees its place again, and 0x4A reports so much more each time. A
+  new driver must free it once.

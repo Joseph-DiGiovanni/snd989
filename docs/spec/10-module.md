@@ -1219,3 +1219,7 @@ New are:
 
 **Errors.** `4F`, `51`, `59` and `5C` are not used any more *(read)*, nor do those of music occur: `1C`, `1D`, `4E`,
 `60` to `62`, and `68` for music ([50](50-midi.md)). New:
+
+| Code | Meaning | Page |
+|---|---|---|
+| `70` | ring: there is one already | 80 |

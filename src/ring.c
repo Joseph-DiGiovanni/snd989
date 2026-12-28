@@ -13,6 +13,8 @@ enum { MIX_BLOCK_INPUT = 0xC0 };        /* the block input, dry, both sides */
 enum { RING_VOICES = 2 };
 
 static struct {
+    bool taken;                         /* from the allocation of its memory to the command that closes it,
+                                         * also when it could not be opened */
     bool open, started, by_voices;
     int transfer_channel;               /* and the core whose block input plays the ring */
     void *memory;
@@ -106,13 +108,16 @@ u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 
         report_error(ERR_RING_SIZE);
         return 0;
     }
-    if (ring.open)
-        ring_close();
+    if (ring.taken) {
+        report_error(ERR_RING_OPEN);
+        return 0;
+    }
     ring.memory = memory_alloc(size, MEMORY_RING, NULL);
     if (!ring.memory) {
         report_error_with(ERR_NO_RING_MEMORY, size, 0, 0, 0);
         return 0;
     }
+    ring.taken = true;
     ring.volume = volume;
     ring.pan = pan;
     ring.channel = channel;
@@ -133,6 +138,7 @@ u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 
 
 void ring_close(void)
 {
+    ring.taken = false;
     if (!ring.open)
         return;
     ring_stop();
