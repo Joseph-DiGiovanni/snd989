@@ -85,6 +85,7 @@ def trunc(a, b):
 CURVE = [(math.floor(16383 * math.cos(math.radians(i / 2))), math.floor(16383 * math.sin(math.radians(i / 2))))
          for i in range(180)]
 CURVE[1] = (16382, 182)
+LINES = [(16383 if i <= 90 else 182 * (180 - i), 16383 if i >= 90 else 182 * i) for i in range(180)]
 
 
 def pan_pair(a, pan, table=CURVE, mode=0, before=(0, 0)):
@@ -182,6 +183,24 @@ def ranges(d):
     expect(d, "channel 4", [d.cmd(0x44, 4, 126) for _ in range(3)], [46, 47, -1])
     expect(d, "channel 5", [d.cmd(0x44, 5, 126) for _ in range(2)], [5, -1])
     expect(d, "channel 0", [d.cmd(0x44, 0, 126) for _ in range(4)], [2, 3, 4, 6])
+
+
+@scenario(versions=("2.8.2",))
+def split(d):
+    """Command 0x0D: channel 1 on the first core and the rest on the second, or all everywhere; the second word is
+    the way of the first core into the second's reverb."""
+    d.start()
+    d.cmd(0x4E, 0, 3, 3)
+    m = mark(d)
+    d.cmd(0x0D, 1, 1)
+    expect(d, "mixer on", [w[2] for w in writes(d, m)], [0xF0F])
+    expect(d, "split", [d.cmd(0x44, c, 126) for c in (0, 1, 2, 7, 1)], [24, 0, 25, 26, 1])
+    expect(d, "channel 1 full", [d.cmd(0x44, 1, 126) for _ in range(23)], [*range(2, 24), -1])
+    d.cmd(0x0D, 0, 0)
+    expect(d, "mixer off", [w[2] for w in writes(d, m)], [0xF0F, 0xF0C])
+    expect(d, "whole", [d.cmd(0x44, c, 126) for c in (1, 0)], [27, 28])
+    d.cmd(0x0D, 2, 5)
+    expect(d, "another number", (d.cmd(0x44, 1, 126), writes(d, m)[-1][2]), (29, 0xF0F))
 
 
 @scenario()
@@ -636,6 +655,26 @@ def sweep(d, handle, voice, steps, mode, table, volume_of, before):
     return got, wanted, before
 
 
+@scenario(versions=("2.8.2",))
+def pan_circle(d):
+    """All angles around the listener, both ways, in all modes and with both tables: the values, and which side is
+    inverted behind the listener."""
+    d.start()
+    bank = d.bank(effect_bank(plain()))
+    for table, number in ((CURVE, 0), (LINES, 1), (CURVE, 7)):
+        d.cmd(0x53, number)
+        for mode in (0, 1, 2, 3):
+            d.cmd(0x0B, mode)
+            expect(d, "mode", d.cmd(0x0C), mode)
+            h = play(d, bank)
+            before = pan_pair(FACTOR * 127, 0, table, mode)
+            angles = [*range(0, 360, 1 if mode == 0 else 7), *range(359, -1, -5), 180, 90, 270, 185, 175, 180]
+            got, wanted, _ = sweep(d, h, 0, [(0x400, a) for a in angles], mode, table, lambda v: 127, before)
+            expect(d, f"table {number}, mode {mode}", got, wanted)
+            d.cmd(0x15, h)
+            d.ticks(3)
+
+
 @scenario()
 def pan_jumps(d):
     """Jumps between front and rear in every order keep the signs by the rule; volume 0 forgets them."""
@@ -649,6 +688,30 @@ def pan_jumps(d):
     d.cmd(0x0B, 2)
     d.cmd(0x1B, h, KEEP, 20)
     d.check("front in mode 2", registers(d, 0)[:2])
+
+
+@scenario(versions=("2.8.2",))
+def own_pan_table(d):
+    """Export 92: a table of the caller's, used where it lies; command 0x53 goes back to the driver's."""
+    d.start()
+    bank = d.bank(effect_bank(plain()))
+    table = [(16383 - 50 * i, 91 * i) for i in range(180)]
+    at = d.sim.alloc(720)
+    d.sim.write(at, b"".join(struct.pack("<hh", *x) for x in table))
+    h = play(d, bank)
+    d.sim.call("snd989", 92, at)
+    before = registers(d, 0)
+    steps = [(0x400, a) for a in range(11, 360, 11)]
+    got, wanted, pair = sweep(d, h, 0, steps, 0, table, lambda v: 127, pan_pair(FACTOR * 127, 0))
+    expect(d, "pairs", got, wanted)
+    table = [(8000, 4000)] * 180
+    d.sim.write(at, b"".join(struct.pack("<hh", *x) for x in table))
+    got, wanted, pair = sweep(d, h, 0, steps[:3], 0, table, lambda v: 127, pair)
+    expect(d, "changed in place", got, wanted)
+    d.cmd(0x53, 0)
+    got, wanted, pair = sweep(d, h, 0, steps, 0, CURVE, lambda v: 127, pair)
+    expect(d, "the driver's again", got, wanted)
+    d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
 @scenario()

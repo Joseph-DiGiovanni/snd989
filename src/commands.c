@@ -70,8 +70,9 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_GET_CHANNEL_VOLUME: *result = snd_get_channel_volume(a[0]); break;
     case CMD_SET_OUTPUT_MODE: snd_set_output_mode(a[0]); break;
     case CMD_GET_OUTPUT_MODE: *result = snd_get_output_mode(); break;
+    case CMD_CHOOSE_PAN_TABLE: volume_choose_pan_table(a[0] == 1); break;
 
-    case CMD_SPLIT_CORES: snd_split_cores(a[0]); break;
+    case CMD_SPLIT_CORES: snd_split_cores(a[0], a[1]); break;
     case CMD_SET_REVERB_TYPE: snd_set_reverb_type(a[0], a[1]); break;
     case CMD_SET_REVERB_DEPTH: snd_set_reverb_depth(a[0], a[1], a[2]); break;
     case CMD_FADE_REVERB_DEPTH: snd_fade_reverb_depth(a[0], a[1], a[2], a[3]); break;

@@ -93,7 +93,8 @@ enum snd_command {
     CMD_HAS_STREAM_BEGUN,
     CMD_SET_REVERB = 0x50,
     CMD_RESERVE_REVERB,
-    CMD_LOAD_ERROR
+    CMD_LOAD_ERROR,
+    CMD_CHOOSE_PAN_TABLE
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -187,7 +188,7 @@ void snd_set_channel_volume(s32 channel, s32 volume);
 s32 snd_get_channel_volume(s32 channel);
 void snd_set_output_mode(s32 mode);
 s32 snd_get_output_mode(void);
-void snd_split_cores(s32 split);                                                                    /* 20 */
+void snd_split_cores(s32 split, s32 feed_reverb);                                                   /* 20 */
 void snd_set_reverb_type(u32 cores, s32 type);
 void snd_set_reverb_depth(u32 cores, s32 left, s32 right);
 void snd_fade_reverb_depth(u32 cores, s32 depth, s32 ticks, s32 sides);

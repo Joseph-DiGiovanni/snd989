@@ -42,7 +42,7 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x0A | 17 | channel | reply: a channel's volume |
 | 0x0B | 18 | mode | sets the output mode: 0 stereo with inverted rear, 1 mono, 2 plain stereo |
 | 0x0C | 19 | | reply: the output mode |
-| 0x0D | 20 | split | voice ranges for all channels |
+| 0x0D | 20 | split, send | voice ranges for all channels; core 0 into core 1's reverb |
 | 0x0E | 21 | cores, type | reverb type |
 | 0x0F | 22 | cores, left, right | reverb depth |
 | 0x10 | 23 | cores, depth, time, sides | reverb depth reached over time |
@@ -55,6 +55,7 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 | 0x4E | 96 | channel, first, last | voice range of a channel |
 | 0x50 | 101 | cores, type, depth, delay, feedback | reverb type and depth together |
 | 0x51 | 102 | cores, type | reserves reverb memory |
+| 0x53 | | table | chooses the pan table: 1 linear, anything else constant power |
 | | 84 | s8 MIDI pan | returns the pan angle (below) |
 | | 90, 91 | core, bit | requests key on, key off for one voice |
 | | 92 | pointer | sets a pan table of the caller's |
@@ -69,7 +70,7 @@ Command arguments are 32-bit words. "Reply" is the word the command returns; the
 |---|---|
 | 0 | free |
 | 1 | playing: keyed on for a tone, or releasing after its key off |
-| 2 | allocated. A tone's voice is in this state only until it is started, under the same lock. Voice 0 stays in it when 0x44 reserves it |
+| 2 | allocated. A tone's voice is in this state only until it is started, under the same lock |
 | 3 | reserved from outside with command 0x44 |
 | 4 | held by a stream |
 
@@ -91,8 +92,9 @@ the table *(read, not run)*; a replacement should ignore it.)
 Command 0x0D with a first word of 1 gives channel 1 the voices 0 to 23 and every other channel 24 to 47. With
 any other first word all channels get 0 to 47. Either way ranges set earlier with 0x4E are lost.
 
-Command 0x0D's second word does nothing: `MMIX` of core 1 is neither read nor written, and stays as it was after
-the start, 0xF0C, with the bits 0 and 1 off that would feed core 0's output into core 1's reverb.
+Command 0x0D's second word reads `MMIX` of core 1 (0x0801) and writes it back with bits 0 and 1 cleared when
+the word is 0 and set otherwise: the bits that feed core 0's output into core 1's reverb. This is done before
+the ranges are set. The start-up value of that register is 0xF0C, so the bits are off.
 
 ### Choosing a voice
 
@@ -122,18 +124,16 @@ The voice taken gets state 2, the current tick as its start tick, the priority (
 
 ### Reserving voices from outside
 
-Command 0x44 chooses a voice as above and puts it in state 3, but voice 0 in state 2, which is as good. Nothing
-is written to the chip. The driver never checks whether the voice has ended, and gives it to no one else unless
-it is stolen; a priority of 126 or 127 prevents that. Command 0x45 makes a reserved voice free again, without a
-key off. *Defect:* when 0x44 finds no voice, the state is written in front of the table, and the result is -1
-all the same. A replacement leaves that out.
+Command 0x44 chooses a voice as above and puts it in state 3. Nothing is written to the chip. The driver never
+checks whether the voice has ended, and gives it to no one else unless it is stolen; a priority of 126 or 127
+prevents that. Command 0x45 makes a reserved voice free again, without a key off.
 
 Command 0x45 looks neither at the voice's state nor at its number. A voice that is no longer reserved, because
-it was stolen or because command 0x18 has freed it, may play for a sound by then: the original frees it all the
-same, the next sound can get it, and both sounds count it as theirs. A replacement should do nothing unless the
-voice is in state 3, or 2 for voice 0, and ignore a number that is not 0 to 47. (The original's use of such a
-number was *read, not run*.) A voice that has been reserved a second time cannot be told from the first time;
-the game has to forget a voice that it lost.
+it was stolen or because command 0x18 has freed it, may play for a sound by then: the original frees it all
+the same, the next sound can get it, and both sounds count it as theirs. A replacement should do nothing
+unless the voice is in state 3, and ignore a number that is not 0 to 47. (The original's use of such a number
+was *read, not run*.) A voice that has been reserved a second time cannot be told from the first time; the
+game has to forget a voice that it lost.
 
 Only command 0x18 (stop everything, [30-sounds.md](30-sounds.md)) touches reserved voices: it silences all 48,
 as described below, so it writes volume 0 and a key off for them and frees those whose priority is not 127.
@@ -303,10 +303,7 @@ its unscaled volume pair, the channel's present volume, its note, bend and pitch
 
 Consequences to keep:
 
-- **What is set in a pause is written at once.** `0x1B`, `0x1E`, `0x1F`, `0x20`, `0x21`, ramps, oscillators and
-  bends of a sequence do not look whether the sound is paused: they write `VOLL` and `VOLR`, or `PITCH`, of its
-  voices as if it played. The pause had set them to 0, so a volume alone is not heard, but volume and pitch
-  together bring the sound back while it counts as paused. Continuing it then writes all three, as always.
+- Volume, pan, bend and pitch modifier set during the pause are remembered and are in effect afterwards.
 - The note is remembered by the voice from its start. A note set later for a tone sound or an effect (command
   0x1E) is written to `PITCH` at once but is not remembered by the voice: after a pause, or after a note set
   during one, the voice comes back with the note it was started with, until the next change of the sound's
@@ -350,16 +347,18 @@ Otherwise the pan angles are added, in degrees: 0 is in front, 90 right, 180 beh
 
 ```
 tone sound   pan = sound + program + tone
-effect       pan = sound + tone
+effect       pan = sound + tone        (the tone's pan may be narrowed: 60-blocks.md)
 music        pan = MIDI channel + sound + program + tone
 stream       pan = sound + channel
 ring         pan = its own
 ```
 
 The sum is brought into 0 to 359 by adding or subtracting 360, and `i = (pan + 90) mod 360`. (*Defect:* one that
-is negative is not. Down to -90 this makes no difference. Below, the original reads outside its table, and any
-loudness can come out, for all kinds of sounds and for the ring. A replacement brings every sum into the range.)
-With the pan table P (180 entries of a left and a right value, below):
+is negative only for music and streams. Down to -90 this makes no difference. Below, the original reads outside its
+table, and any loudness can come out: for a tone sound whose pan is below 0, for an effect whose tone takes its pan
+from a register below 0 ([60-blocks.md](60-blocks.md)), and for a ring opened with such a pan. A replacement brings
+every sum into the range.) With the pan
+table P (180 entries of a left and a right value, below):
 
 ```
 i < 180, left through front to right:    L = trunc(A * P[i].left / 16383)
@@ -430,12 +429,13 @@ Examples, mode 0, the voice newly started, *c* = 1024 unless given:
 | 127, 127, 127 | 180 | constant power | 32512 | -22988, 22988 | 0x6041, 0x1FBE |
 | 127, 127, 127 | 225 | constant power | 32512 | 30035, -12440 | 0x3631, 0x76B4 |
 | 100, 110, 127; c = 512 | 320 | constant power | 22173 | 20095, 9369 | 0x0610, 0x0151 |
+| 100, 110, 127; c = 512 | 320 | linear | 22173 | 22173, 12316 | 0x0762, 0x0247 |
 
-### The pan table
+### Pan tables
 
 Entry *i*, 0 to 179, stands for i / 2 degrees of a quarter circle; 0 is left, 90 the middle.
 
-The table is one of *constant power*:
+*Constant power*, used from start-up:
 
 ```
 left(i) = floor(16383 * cos(i / 2 degrees)),  right(i) = floor(16383 * sin(i / 2 degrees))
@@ -443,7 +443,14 @@ left(i) = floor(16383 * cos(i / 2 degrees)),  right(i) = floor(16383 * sin(i / 2
 
 except entry 1, whose right value is 182 where the formula gives 142.
 
-Export 92 takes the address of a table of the caller's: 180 pairs of s16,
+*Linear*:
+
+```
+left(i)  = 16383 for i <= 90, 182 * (180 - i) for i > 90
+right(i) = 182 * i for i < 90, 16383 for i >= 90
+```
+
+Command 0x53 chooses between them. Export 92 takes the address of a table of the caller's: 180 pairs of s16,
 left first, on the same scale; it is used in place, not copied. The ring uses the table that is in use, too. A
 change of table or of mode writes nothing: it is used the next time a pair is computed, that is at a new tone
 or at the next volume or pan command of a sound. (For an effect only if that command changes its volume or its
@@ -491,7 +498,8 @@ the result; its low 16 bits are written.
 
 Example: center note 60, fine 0, played at note 60 with nothing else: 4096 * 44100 / 48000 = 3763.
 
-A pitch modifier of 1524 for one octave is 12/128 of a semitone short of it (a factor of 1.989).
+The pitch modifier of 1524 that the game takes for one octave is 12/128 of a semitone short of it (a factor of
+1.989).
 
 Streams do not use this. Their `PITCH` is `trunc(rate * 4096 / 48000)`.
 
@@ -509,11 +517,9 @@ Start:
    arithmetic shift by 10, and at most 127. A pan of -1 or -2 is the record's pan.
 3. The program's tones whose key range contains the record's note (both ends included) are taken in the file's
    order; only the first 32 tones of a program are looked at.
-4. For each: a voice is chosen with the record's channel and the tone's priority. If there is none, this tone is
-   left out. Otherwise it is started as above. With few voices, later tones of the same sound can steal those of
-   earlier ones. *Defect:* if all the voices it has got so far are taken so, the original forgets which record
-   it plays: 0x1B then reads low memory and makes it silent, and other commands can hang the driver. A
-   replacement remembers it.
+4. For each: a voice is chosen with the record's channel and the tone's priority. If there is none, this tone
+   is left out. Otherwise it is started as above. With few voices, later tones of the same sound can steal
+   those of earlier ones.
 5. If at least one tone got a voice, the reply is the sound's handle, otherwise 0.
 
 Volume and pan (command 0x1B):
@@ -524,11 +530,11 @@ Volume and pan (command 0x1B):
 - more than 127 becomes 127
 - pan -1: the record's pan; -2: unchanged; otherwise the value itself, kept as s16
 
-The pairs of all its voices are computed again. `VOLL` and `VOLR` are written, voices in rising order, also if
+The pairs of all its voices are computed again. `VOLL` and `VOLR` are written, voices in rising order, unless
 the sound is paused.
 
 Note (0x1E): the value is note * 128 + fine, split with truncation. Bend (0x1F) and pitch modifier (0x20) are
-s16. Each writes `PITCH` for all voices of the sound, also if it is paused.
+s16. Each writes `PITCH` for all voices of the sound, unless it is paused.
 
 The sound ends when it has no voice left. There is no message.
 
@@ -645,5 +651,32 @@ the block's end. The chip uses only the upper bits, so the area still ends at th
 
 ### What goes into it
 
-A core's reverb gets the voices of that core whose reverb mark is set (`VMIXEL`, `VMIXER`). Tones have the mark
-from their flag bit 0; streams have it from the stream's own flag.
+A core's reverb gets the voices of that core whose reverb mark is set (`VMIXEL`, `VMIXER`), and for core 1
+also core 0's whole output if command 0x0D's second word was not 0. Tones have the mark from their flag bit 0;
+streams have it from the stream's own flag.
+
+## 2.6.8
+
+The differences from 2.8.2, which the rest of this page describes. The volumes, their constants, the choice of
+voices, the ring's pan table, the kept depths of the reverb and `0x10` for both sides are as said there.
+
+**What is set in a pause is written at once.** 2.8.2 keeps changes of a paused sound back until it goes on.
+2.6.8 does not look whether the sound is paused: `0x1B`, `0x1E`, `0x1F`, `0x20`, `0x21`, ramps, oscillators and
+bends of a sequence write `VOLL` and `VOLR`, or `PITCH`, of its voices as if it played. The pause had set them
+to 0, so a volume alone is not heard, but volume and pitch together bring the sound back while it counts as
+paused. Continuing it then writes all three, as always. What a change of a channel's volume writes is as in
+2.8.2.
+
+**`0x0D`** sets the ranges of the voices only. Its second word does nothing: `MMIX` of core 1 is neither read
+nor written, and stays as it was after the start.
+
+**Reserving.** When `0x44` gives voice 0, its state (export 69) is 2 and not 3, which is that of a voice that is
+just being started. It is as good as the other one: the voice is not given to others but by theft, and `0x45`
+frees it. *Defect:* when `0x44` finds no voice, the state is written in front of the table, and the result is -1
+all the same. A replacement leaves that out.
+
+**Pan below 0.** Music and streams do not bring a negative pan sum into the range either. So what 2.8.2 says of
+tone sounds, effects and the ring holds for all sounds: down to -90 it makes no difference, below that the
+original reads outside its table, and a replacement brings the sum into 0 to 359.
+
+**Pan tables.** There is no `0x53`. Export 92 is there.

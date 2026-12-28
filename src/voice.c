@@ -274,10 +274,19 @@ void snd_set_voice_range(s32 channel, s32 first, s32 last)
     ranges[channel].last = min_s32(last, VOICES - 1);
 }
 
-void snd_split_cores(s32 split)
+void snd_feed_reverb(s32 on)
+{
+    enum { CORE_0_TO_REVERB = 3 };
+    u16 mix = sceSdGetParam(SD_MMIX | 1);
+
+    sceSdSetParam(SD_MMIX | 1, on ? mix | CORE_0_TO_REVERB : mix & ~CORE_0_TO_REVERB);
+}
+
+void snd_split_cores(s32 split, s32 feed_reverb)
 {
     enum { MUSIC_CHANNEL = 1 };
 
+    snd_feed_reverb(feed_reverb);
     if (split == 1) {
         set_all_ranges(CORE_VOICES, VOICES - 1);
         snd_set_voice_range(MUSIC_CHANNEL, 0, CORE_VOICES - 1);

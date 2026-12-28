@@ -30,6 +30,7 @@ struct pan_entry {
 };
 
 void volume_start(void);
+void volume_choose_pan_table(bool linear);
 
 /* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
