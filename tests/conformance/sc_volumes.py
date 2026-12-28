@@ -5,6 +5,8 @@ from grains import KEEP_VOLUME, bank, lfo, play, release_part, sound, tone, wait
 from harness import scenario
 from sc_sounds import left_volumes
 
+OLD = ("2.8.2",)
+
 
 def levels(d):
     """The volume from 0 to 127 of each sound that plays, told from its one full tone in the middle; 1 is as silent as 0."""
@@ -88,6 +90,41 @@ def priorities_do_not_follow_the_volume(d):
         d.cmd(0x18)
         d.cmd(6, b)
         d.ticks(2)
+
+
+@scenario(versions=OLD)
+def narrow_pan_by_the_record(d):
+    """Flag 4 of the record: the bounds are a sixth and five sixths of the record's volume."""
+    d.start()
+    for base in 127, 60, 7, 1:
+        low = base // 6
+        high = base - low
+        for pan in 100, 300:
+            b = d.bank(bank(sound([tone(pan=pan), wait()], volume=base, flags=4)))
+            h = play(d, b, 0)
+            d.ticks()
+            for volume in sorted({1, low, low + 1, (low + high) // 2, high - 1, high, base} - {0}):
+                d.cmd(0x1B, h, -volume, 0)
+                got = d.voice(d.playing()[0])
+                if volume >= high:
+                    narrow = pan
+                elif volume <= low:
+                    narrow = 0
+                elif pan <= 180:
+                    narrow = pan * (volume - low) // (high - low)
+                else:
+                    narrow = 360 - (360 - pan) * (volume - low) // (high - low)
+                plain = d.bank(bank(sound([tone(pan=narrow), wait()])))
+                other = play(d, plain, 0)
+                d.ticks()
+                d.cmd(0x1B, other, -volume, 0)
+                want = d.voice(d.playing()[1])
+                d.check(f"volume {volume} of {base}, pan {pan}", (got["volume_left"], got["volume_right"]),
+                        (want["volume_left"], want["volume_right"]))
+                d.cmd(0x15, other)
+                d.ticks(3)
+            d.cmd(0x18)
+            d.ticks(2)
 
 
 @scenario()

@@ -34,7 +34,7 @@ struct block_record {
     u16 flags;
     struct grain *grains;
 };
-enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2 };
+enum block_record_flags { BLOCK_LOOPS = 1, BLOCK_EXCLUSIVE = 2, BLOCK_NARROWS = 4 };
 
 struct block_bank {
     struct bank head;

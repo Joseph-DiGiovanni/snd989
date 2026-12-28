@@ -4,6 +4,7 @@
 #include "block_sound.h"
 
 #include "iop.h"
+#include "random.h"
 #include "tick.h"
 
 static struct block_sound block_sounds[BLOCK_SOUNDS];
@@ -16,10 +17,26 @@ void blocks_reset(void)
 
 /* Volume and pan */
 
+/* The pan of a tone draws in to the front as the volume falls, in records that want it: from five sixths of
+ * the record's volume, down to one sixth. */
+static s32 narrowed_pan(const struct block_sound *b, s32 pan)
+{
+    s32 none_at = block_record(b)->volume / 6, all_at = block_record(b)->volume - none_at;
+    s32 volume = b->own_volume;
+
+    if (!(block_record(b)->flags & BLOCK_NARROWS) || volume >= all_at)
+        return pan;
+    if (volume <= none_at)
+        return 0;
+    if (pan <= 180)
+        return pan * (volume - none_at) / (all_at - none_at);
+    return 360 - (360 - pan) * (volume - none_at) / (all_at - none_at);
+}
+
 static void set_level(const struct block_sound *b, struct voice *v)
 {
     s32 level = LEVEL_UNIT * v->tone_volume * b->sound.volume / FULL_VOLUME;
-    volume_set_pair(&v->pair, level, b->sound.pan + v->tone_pan);
+    volume_set_pair(&v->pair, level, b->sound.pan + narrowed_pan(b, v->tone_pan));
 }
 
 /* Returns whether volume or pan are not what they were. */
@@ -130,6 +147,21 @@ static s32 get_bend(const struct sound *s) { return ((const struct block_sound *
 
 /* Voices */
 
+/* Volumes and pans from -1 to -4 stand for a register, lower ones for chance. */
+static s32 tone_volume(const struct block_sound *b, s32 volume)
+{
+    if (volume >= 0)
+        return volume;
+    return volume >= -BLOCK_REGISTERS ? block_register(b, -1 - volume) : (s32)(random_next() & 127);
+}
+
+static s32 tone_pan(const struct block_sound *b, s32 pan)
+{
+    if (pan >= 0)
+        return pan;
+    return pan >= -BLOCK_REGISTERS ? block_register(b, -1 - pan) * 360 / 127 : (s32)(random_next() % 360);
+}
+
 void block_play_tone(struct block_sound *b, const struct tone *tone)
 {
     struct voice *v;
@@ -139,6 +171,8 @@ void block_play_tone(struct block_sound *b, const struct tone *tone)
     v = voice_allocate(b->sound.channel, tone->priority);
     if (v) {
         voice_set_tone(v, tone);
+        v->tone_volume = tone_volume(b, tone->volume);
+        v->tone_pan = tone_pan(b, tone->pan);
         v->note = b->note;
         v->fine = b->fine;
         v->bend = b->bend;
@@ -278,13 +312,12 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
         b->game_pan = record->pan;
     b->game_bend = start->bend;
+    b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
     /* Both are brought into range at the first tone. A ramp from before that can tell. */
     b->sound.volume = b->own_volume;
     b->sound.pan = b->game_pan;
-    b->bend = start->bend;
-    /* As in the original it is not kept: it is gone when the pitch is computed for the first time. */
-    b->sound.modifier = start->modifier;
+    compute_pitch(b);
     sound_new_handle(&b->sound);
     return b;
 }
