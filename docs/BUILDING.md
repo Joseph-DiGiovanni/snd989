@@ -56,15 +56,15 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2768 | 1328 | a sound has ended; then grains, see below |
-| commands | 4096 | 3352 | 744 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 3104 | 992 | the load of a bank over another; then grains |
+| tick | 4096 | 2760 | 1336 | a sound has ended; then grains, see below |
+| commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 416 | 1120 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 184 | 1864 | the start of a read |
 | disc results | 2048 | 592 | 1456 | the header of a file whose voices are taken from others |
 
-With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3088 bytes. The rest is the same.
+With `MUSIC=1` a script of music can stop a sound in the tick, which then takes 3080 bytes. The rest is the same.
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 296

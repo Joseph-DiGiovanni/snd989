@@ -211,6 +211,10 @@ s32 grain_run(struct block_sound *b, struct grain *g)
     case GRAIN_TONE:
         block_play_tone(b, tone, b->bank->spu_address + tone->sample);
         return 0;
+    case GRAIN_NOISE:
+        /* Without the flag for noise it plays what lies at the offset itself, as in the original. */
+        block_play_tone(b, tone, tone->sample);
+        return 0;
     case GRAIN_OSCILLATOR:
         oscillator_set_up(b, data);
         return 0;

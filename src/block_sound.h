@@ -18,6 +18,7 @@ enum grain_type {
     GRAIN_STOP_CHILD,
     GRAIN_EXTENSION,
     GRAIN_BRANCH,
+    GRAIN_NOISE,
     GRAIN_WAIT = 0x14,
     GRAIN_LOOP_START,
     GRAIN_LOOP_END,

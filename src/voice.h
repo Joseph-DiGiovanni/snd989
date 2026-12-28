@@ -9,6 +9,7 @@ enum { CORES = 2, BOTH_CORES = 3, CORE_VOICES = 24, VOICES = CORES * CORE_VOICES
 
 /* Voices with these priorities are safe from others. Those of the ring, of streams and of the game with the
  * higher one even keep their voice when all are silenced. */
+enum { FIRST_LOOP_ADDRESS = 0x5000 };   /* below all of the driver's samples, while there is no other */
 enum { PRIORITY_SAFE = 126, PRIORITY_KEPT = 127 };
 
 enum voice_state { VOICE_FREE, VOICE_PLAYING, VOICE_ALLOCATED, VOICE_RESERVED, VOICE_STREAM };
@@ -31,7 +32,7 @@ struct tone {
     u32 sample;             /* offset among the bank's samples */
     u32 number;
 };
-enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6 };
+enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6, TONE_NOISE = 8 };
 _Static_assert(sizeof(struct tone) == 24, "as in the file");
 
 /* The envelope of sounds that bring their own: full at once, and silent at once when keyed off */
@@ -99,6 +100,9 @@ bool voices_are_mine(void);
 struct voice *voice_allocate(s32 channel, s32 priority);
 void voice_free(struct voice *v);
 
+/* The same for a tone, whose flags may protect it from others, or want the noise of a core. */
+struct voice *voice_allocate_tone(s32 channel, s32 priority, u32 flags);
+
 /* Copies the tone's part, and sets the levels' to the tone's own. */
 void voice_set_tone(struct voice *v, const struct tone *tone);
 /* Writes all of the voice's registers and queues its key-on. The sample is an address in the chip's memory.
@@ -120,6 +124,8 @@ void voice_queue_key_off(struct voice *v);
 
 void voice_write_volume(const struct voice *v);
 void voice_write_pitch_at(const struct voice *v, s8 note, s8 fine);
+/* What noise has in place of a pitch: the clock of its core, moved by the bend. */
+void voice_write_noise_clock(const struct voice *v);
 static inline void voice_write_pitch(const struct voice *v) { voice_write_pitch_at(v, v->note, v->fine); }
 void voice_write_pitch_value(const struct voice *v, u16 pitch);
 void voice_write_silence(const struct voice *v);

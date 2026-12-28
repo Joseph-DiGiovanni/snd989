@@ -16,6 +16,8 @@ struct voice voices[VOICES];
 static struct voice *first_playing, *last_playing;
 static u32 pending_on[CORES], pending_off[CORES];
 static u32 reverb_marks[CORES];
+static struct voice *noises[CORES];     /* the last voice of each core that noise has got, until it is free */
+static s8 noise_priorities[CORES];      /* and the priority it was started with */
 
 /* The voices each channel may use, both included */
 enum { RANGED_CHANNELS = NO_CHANNEL + 1 };
@@ -196,6 +198,7 @@ void voices_reset(void)
     for (struct voice *v = voices; v < voices + VOICES; v++)
         *v = (struct voice){.pair = v->pair};
     first_playing = last_playing = NULL;
+    noises[0] = noises[1] = NULL;
     for (int core = 0; core < CORES; core++)
         pending_on[core] = pending_off[core] = reverb_marks[core] = 0;
     set_all_ranges(0, VOICES - 1);
@@ -267,6 +270,8 @@ void voice_free(struct voice *v)
 {
     if (v->state == VOICE_PLAYING)
         list_remove(v);
+    if (noises[voice_core(v)] == v)
+        noises[voice_core(v)] = NULL;
     v->state = VOICE_FREE;
     v->owner = NULL;                /* the memory of streams goes away with them */
 }
@@ -280,19 +285,25 @@ static void leave_owner(struct voice *v)
         sound_voice_lost(v->owner, v);
 }
 
-/* The voice that is the least loss, by priority and age, or NULL if all are too important. */
+static bool is_protected(const struct voice *v)
+{
+    return v->state == VOICE_RESERVED;
+}
+
+/* The voice that is the least loss, by priority and age, or NULL if all are too important. A protected one at
+ * the beginning is the measure for the others too, as in the original. */
 static struct voice *find_victim(s32 first, s32 last, s32 priority)
 {
     struct voice *best = &voices[first];
 
     for (struct voice *v = best + 1; v <= &voices[last]; v++) {
-        if (v->state == VOICE_RESERVED)
+        if (is_protected(v))
             continue;
         if (v->priority < best->priority ||
             (v->priority == best->priority && v->start_tick < best->start_tick))
             best = v;
     }
-    if (best->priority > priority || best->priority >= PRIORITY_SAFE || best->state == VOICE_RESERVED)
+    if (best->priority > priority || best->priority >= PRIORITY_SAFE || is_protected(best))
         return NULL;
     return best;
 }
@@ -308,16 +319,14 @@ static void switch_voice(u16 entry, const struct voice *v, bool on)
 }
 
 /* What a voice has played is not to be heard on until the new key-on. */
-static void quiet(const struct voice *v)
+static void quiet(const struct voice *v, bool noise)
 {
     voice_write_volume_pair(v, 0, 0);
-    switch_voice(SD_NON, v, false);
+    switch_voice(SD_NON, v, noise);
 }
 
-struct voice *voice_allocate(s32 channel, s32 priority)
+static struct voice *allocate_among(s32 first, s32 last, s32 channel, s32 priority)
 {
-    u32 place = min_u32(channel, NO_CHANNEL);
-    s32 first = ranges[place].first, last = ranges[place].last;
     struct voice *v = NULL;
 
     for (s32 i = first; i <= last; i++)
@@ -337,8 +346,48 @@ struct voice *voice_allocate(s32 channel, s32 priority)
     v->start_tick = tick_count;
     v->priority = priority;
     v->channel = channel;
-    quiet(v);
+    v->tone_flags = 0;
+    quiet(v, false);
     return v;
+}
+
+struct voice *voice_allocate(s32 channel, s32 priority)
+{
+    u32 place = min_u32(channel, NO_CHANNEL);
+    return allocate_among(ranges[place].first, ranges[place].last, channel, priority);
+}
+
+/* The clock of the noise is one for a core. So only one that is more important than the last can have it,
+ * which then goes on with the new clock. */
+static struct voice *allocate_noise(s32 channel, s32 priority)
+{
+    u32 place = min_u32(channel, NO_CHANNEL);
+
+    /* One that has fallen below 0 with the volume of its sound does not even get an empty place. */
+    if (priority < 0)
+        return NULL;
+    for (int core = 0; core < CORES; core++) {
+        s32 first = max_s32(ranges[place].first, core * CORE_VOICES);
+        s32 last = min_s32(ranges[place].last, core * CORE_VOICES + CORE_VOICES - 1);
+        const struct voice *old = noises[core];
+        struct voice *v;
+
+        if (first > last || (old && (noise_priorities[core] >= priority || is_protected(old))))
+            continue;
+        v = allocate_among(first, last, channel, priority);
+        if (v) {
+            quiet(v, true);
+            noises[core] = v;
+            noise_priorities[core] = priority;
+            return v;
+        }
+    }
+    return NULL;
+}
+
+struct voice *voice_allocate_tone(s32 channel, s32 priority, u32 flags)
+{
+    return flags & TONE_NOISE ? allocate_noise(channel, priority) : voice_allocate(channel, priority);
 }
 
 s32 snd_reserve_voice(s32 channel, s32 priority)
@@ -399,6 +448,14 @@ void voice_write_pitch_at(const struct voice *v, s8 note, s8 fine)
     voice_write_pitch_value(v, pitch);
 }
 
+void voice_write_noise_clock(const struct voice *v)
+{
+    enum { BEND_RANGE = 32, CLOCK_MAX = 63 };
+    s32 clock = v->center_note + v->bend * BEND_RANGE / 32767;
+
+    sceSdSetCoreAttr(SD_CORE_NOISE_CLOCK | voice_core(v), clamp_s32(clock, 0, CLOCK_MAX));
+}
+
 void voice_write_silence(const struct voice *v)
 {
     voice_write_volume_pair(v, 0, 0);
@@ -448,11 +505,19 @@ void voice_queue_key_off(struct voice *v)
 void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, u32 sample)
 {
     u16 entry = voice_entry(v);
+    bool noise = tone->flags & TONE_NOISE;
 
     voice_write_volume(v);
-    voice_join_dry_mix(v);
-    voice_write_pitch(v);
-    sceSdSetAddr(SD_SSA | entry, sample);
+    switch_voice(SD_VMIXL, v, true);
+    switch_voice(SD_VMIXR, v, true);
+    switch_voice(SD_NON, v, noise);
+    if (noise) {
+        voice_write_noise_clock(v);
+    } else {
+        voice_write_pitch(v);
+        sceSdSetAddr(SD_LSAX | entry, FIRST_LOOP_ADDRESS);
+        sceSdSetAddr(SD_SSA | entry, sample);
+    }
     sceSdSetParam(SD_ADSR1 | entry, tone->adsr1);
     sceSdSetParam(SD_ADSR2 | entry, tone->adsr2);
     voice_queue_key_on(v, tone->flags & TONE_REVERB);

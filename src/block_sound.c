@@ -126,7 +126,11 @@ static void write_pitch(struct block_sound *b)
         v->bend = b->bend;
         v->modifier = b->sound.modifier;
         /* The voice itself keeps the note it was started with, and has that again after a pause. */
-        if (!b->sound.paused)
+        if (b->sound.paused)
+            continue;
+        if (v->tone_flags & TONE_NOISE)
+            voice_write_noise_clock(v);
+        else
             voice_write_pitch_at(v, b->note, b->fine);
     }
     voices_unlock();
@@ -244,7 +248,7 @@ void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample)
 
     compute_level(b);
     voices_lock();
-    v = voice_allocate(b->sound.channel, tone_priority(b, tone->priority, tone->flags));
+    v = voice_allocate_tone(b->sound.channel, tone_priority(b, tone->priority, tone->flags), tone->flags);
     if (v) {
         voice_set_tone(v, tone);
         v->tone_volume = tone_volume(b, tone->volume);
