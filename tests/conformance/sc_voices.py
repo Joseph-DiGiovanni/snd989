@@ -531,6 +531,39 @@ def lock(d):
     d.check("sounds on", d.cmd(0x19, h) != 0)
 
 
+# ---- pause ----
+
+@scenario(versions=("2.8.2",))
+def pause(d):
+    """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
+    d.start()
+    bank = d.bank(effect_bank(plain()))
+    h = play(d, bank)
+    d.ticks(3)
+    d.check("playing", registers(d, 0))
+    m = mark(d)
+    d.cmd(0x13, h)
+    expect(d, "paused", [v for _, _, v in writes(d, m)], [0, 0, 0])
+    d.cmd(0x1B, h, 0x200, 90)
+    d.cmd(0x1F, h, 0x4000)
+    d.cmd(0x20, h, 100)
+    expect(d, "nothing written", len(writes(d, m)), 3)
+    d.cmd(0x09, 0, 0x300)
+    d.check("the channel's volume is written", [v for _, _, v in writes(d, m)][3:])
+    d.ticks(20)
+    m = mark(d)
+    d.cmd(0x14, h)
+    d.check("continued", [(n, v) for _, n, v in writes(d, m)])
+    d.cmd(0x1E, h, 72 << 7)
+    note = registers(d, 0)[2]
+    d.cmd(0x13, h)
+    d.cmd(0x14, h)
+    d.check("note, and after a pause", (note, registers(d, 0)[2]))
+    d.check("the first note is back", note != registers(d, 0)[2])
+    d.cmd(0x20, h, 0)
+    d.check("after a new modifier", registers(d, 0)[2])
+
+
 @scenario()
 def end_in_a_pause(d):
     """The end is looked for in a pause too: a voice whose envelope falls to 0 in its sustain ends."""

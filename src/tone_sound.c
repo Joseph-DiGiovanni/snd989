@@ -126,7 +126,8 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
     voices_lock();
     FOR_EACH_VOICE (v, t->voices) {
         set_level(t, v);
-        voice_write_volume(v);
+        if (!s->paused)
+            voice_write_volume(v);
     }
     voices_unlock();
 }
@@ -138,7 +139,8 @@ static void write_pitch(struct tone_sound *t)
     voices_lock();
     FOR_EACH_VOICE (v, t->voices) {
         set_pitch(t, v);
-        voice_write_pitch_at(v, t->note, t->fine);
+        if (!t->sound.paused)
+            voice_write_pitch_at(v, t->note, t->fine);
     }
     voices_unlock();
 }

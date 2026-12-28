@@ -108,7 +108,8 @@ static void write_volumes(struct stream *s)
     for (struct stream_buffer *b = present_file(s)->buffers; b && i < s->voice_count; b = b->next, i++) {
         struct voice *v = stream_voice(s, i);
         compute_pair(s, b, v);
-        voice_write_volume(v);
+        if (!s->sound.paused)
+            voice_write_volume(v);
     }
 }
 

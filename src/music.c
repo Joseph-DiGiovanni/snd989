@@ -452,7 +452,8 @@ static void set_sequence_volume_pan(struct sound *s, s32 volume, s32 pan)
     voices_lock();
     FOR_EACH_VOICE_OF (sequence_of(s), v) {
         set_level(sequence_of(s), v);
-        voice_write_volume(v);
+        if (!s->paused)
+            voice_write_volume(v);
     }
     voices_unlock();
 }
@@ -463,7 +464,8 @@ static void set_sequence_modifier(struct sound *s, s16 modifier)
     voices_lock();
     FOR_EACH_VOICE_OF (sequence_of(s), v) {
         v->modifier = modifier;
-        voice_write_pitch(v);
+        if (!s->paused)
+            voice_write_pitch(v);
     }
     voices_unlock();
 }

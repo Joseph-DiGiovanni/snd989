@@ -39,7 +39,8 @@ static void write_level(struct block_sound *b)
     voices_lock();
     FOR_EACH_VOICE (v, b->voices) {
         set_level(b, v);
-        voice_write_volume(v);
+        if (!b->sound.paused)
+            voice_write_volume(v);
     }
     voices_unlock();
 }
@@ -80,7 +81,8 @@ static void write_pitch(struct block_sound *b)
         v->bend = b->bend;
         v->modifier = b->sound.modifier;
         /* The voice itself keeps the note it was started with, and has that again after a pause. */
-        voice_write_pitch_at(v, b->note, b->fine);
+        if (!b->sound.paused)
+            voice_write_pitch_at(v, b->note, b->fine);
     }
     voices_unlock();
 }

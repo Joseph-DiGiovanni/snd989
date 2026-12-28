@@ -163,7 +163,7 @@ reset by a rewind. Before the first status it is 0, and a data byte there counts
 | 0xA0 | | not known, see below |
 | 0xB0 | controller, value | see "Controllers" |
 | 0xC0 | program | the channel's program for later notes |
-| 0xD0 | key | **note off**, with one data byte. This is the compact form the game's music uses for most of its note offs. It is not channel pressure |
+| 0xD0 | key | **note off**, with one data byte. This is the compact form the game's music uses for every note off. It is not channel pressure |
 | 0xE0 | low, high | pitch bend |
 | 0xF0 | | first data byte 0x75: script, see below. Otherwise everything through the next 0xF7 is passed over, without a message, and the sequence goes on |
 | 0xF1 to 0xFE | | not known, see below |
@@ -202,7 +202,8 @@ need the next rule. For a track that has no time a replacement should end the se
 **Silent parts.** The handle word that a sequence block carries in the file ([40-banks.md](40-banks.md)) gives
 the part's kind in bits 24 to 28. Ordinary parts have 3 there. A part with 0 is started, stopped, paused and
 counted as playing like any other, but its events are never read: it makes no sound, runs no script and never
-ends by itself. It keeps the group playing in silence until something stops it.
+ends by itself. It keeps the group playing in silence until something stops it. The game has such parts,
+whose events are only `00 FF 2F 00`.
 
 ### Controllers
 
@@ -395,10 +396,10 @@ Notes:
 
 ### Registers, macros and filters at the start
 
-Starting a group does **not** clear them. Each of the 4 groups the driver can play keeps what the last group in
-that place left; the first free place is taken, so usually the same one. After the driver is loaded they are 0.
-Music has to set its registers in part 0. A replacement should keep registers the same way, but must not run
-macros left by a group whose bank is gone.
+Starting a group does **not** clear them. Each of the 4 groups the driver can play keeps what the last group
+in that place left; the first free place is taken, so usually the same one. After the driver is loaded they
+are 0. Music has to set its registers in part 0, and the game's music does. A replacement should keep
+registers the same way, but must not run macros left by a group whose bank is gone.
 
 ## The level and the registers from outside
 
@@ -407,12 +408,15 @@ macros left by a group whose bank is gone.
 | 0x26 | none | the level | |
 | 0x27 | level (s32) | none | sets the level: below 0 becomes 0, above 127 becomes 127. It is 0 when the driver starts and does not change when sounds start or stop |
 | 0x28 | handle, register | the register's value, a signed byte widened to 32 bits; 0 if the handle is not of a playing group | the register number is not checked: above 15 the result is meaningless |
-| 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. The register is not checked: above 15 (as unsigned) the write is done out of bounds. A replacement does nothing for it |
+| 0x29 | handle, register, value (the low 16 bits, signed) | none | sets the register: below 0 becomes 0, above 127 becomes 127. Nothing if the handle is not of a playing group. Register above 15 (as unsigned): error 0x5C with the register and the value, and the write is still done, out of bounds; a replacement should not write |
 
 A handle of another kind of sound gives no message, and neither does one that looks like a group's with a place above
 3. The same four functions are in the
 exported library ([10-module.md](10-module.md)). None of them does anything to the sound by itself: scripts
 see the new values when they next test them.
+
+*Sly Cooper* calls 0x27 the sound level and 0x28/0x29 a voice's parameters; its game code changes music this
+way.
 
 ## Volume, pan and pitch while playing
 
@@ -424,13 +428,12 @@ These are commands 0x1B, 0x20, 0x21 and the ramps of [30-sounds.md](30-sounds.md
   to 127). Otherwise the volume is `(V * record volume) >> 10`. Above 127 becomes 127.
 - *Pan*: -2 leaves it, -1 sets the record's pan, any other value is the new pan in degrees.
 - Then for every voice of the sequence, in the order they were started, the level and angle are computed again
-  by the formulas above, with the voice's own velocity, tone and instrument and the channel's **present** volume
-  and pan. The left and right volumes are written to the chip at once, left first, also if the sound is paused
-  ([20-voices.md](20-voices.md), "Pause").
+  by the formulas above, with the voice's own velocity, tone and instrument and the channel's **present**
+  volume and pan. The left and right volumes are written to the chip at once, left first; if the sound is
+  paused they are only kept.
 
-**Pitch modifier.** The new value replaces the old one for later notes and for all voices of the sequence. Their
-pitch registers are written at once, also if the sound is paused. A sequence that is paused does not go on, so
-events write nothing then.
+**Pitch modifier.** The new value replaces the old one for later notes and for all voices of the sequence.
+Their pitch registers are written at once, unless the sound is paused.
 
 **On a group**, both set the group's own values, which part 0 took at its start and which have no sound of
 their own, and then do the same to every part that plays. The values go from part to part when scripts start
@@ -467,6 +470,7 @@ A group counts as playing (command 0x19) until its last part ends; its parts hav
 | 0x1D | part index out of range |
 | 0x4E | program number out of range |
 | 0x59 | kind 5 without data |
+| 0x5C | register number out of range (register, value) |
 
 The form of the message is in [10-module.md](10-module.md).
 
@@ -474,10 +478,21 @@ The form of the message is in [10-module.md](10-module.md).
 
 Counted in all music of the disc, reading each track once from its first byte:
 
-- Of the 21 pieces 17 are of kind 5: 16 groups of 3 parts and one of 5. The other four are sequences of kind 4.
-  `ppq` is 480, the record volume 127, pan 0 or 64, volume channel 1.
-- Events: 0x90, also with a velocity of 0, 0xD0, 0xC0, meta 0x2F and 0x51, 17 system-exclusive events that are
-  not scripts, and scripts. No 0x80, 0xB0 or 0xE0. Running status is common.
-- Script operations: 0x0B, 0x0C, 0x0F to 0x13 and 0x16.
-- Register 0, macros 0 to 3, filters 0 to 2 and 9, and filters of up to 16 triples.
-- Part 0 of a group begins with a script. Every track has a 0x2F event.
+- All music is kind 5: groups of 3 to 16 parts, `ppq` 480, record volume 127, in one bank 117, pan 0, volume channel
+  1.
+- Events: 0x90 with a velocity above 0, 0xD0, 0xC0, 0xE0, 0xB0, meta 0x2F, and scripts. No 0x80 and no change of
+  tempo. Running status is common.
+- Script operations: all the known ones but 0x01, 0x0E and 0x15.
+- Registers 0 to 7, macros 0 to 3, filters 0 to 13, and filters of up to 16 triples.
+- Part 0 is a script that sets registers, defines macros and filters, and goes to another part with 0x11. Such
+  a track has no 0x2F event.
+
+## 2.6.8
+
+As in 2.8.2, which the rest of this page describes, with these differences:
+
+- **Paused music.** A volume, bend or pitch modifier set in a pause is written to its voices at once
+  ([20-voices.md](20-voices.md)). A sequence that is paused does not go on, so events write nothing then.
+- **Command 0x29** (export 44) does not look at the number of the register, and error 0x5C does not exist.
+  *Defect:* a number above 15 writes outside the sequence's registers. A replacement does nothing for it.
+- **Pan below 0**: a sum below -90 reads outside the table, see [20-voices.md](20-voices.md).
