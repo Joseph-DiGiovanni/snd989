@@ -568,16 +568,17 @@ u32 snd_play_with(const struct snd_play_params *p)
 
     if (flags & SND_WITH_BANK_HANDLE)
         bank = bank_of_handle(p->bank.handle);
-    else
+    else if (p->bank.name[0])
         bank = &bank_of_name(p->bank.name)->head;
-    if (!bank)
+    if (!bank && (flags & (SND_WITH_BANK_HANDLE | SND_WITH_INDEX) || p->bank.name[0]))
         return 0;
     if (flags & SND_WITH_INDEX) {
         index = p->sound.index;
     } else {
         struct block_bank *named = (struct block_bank *)bank;
-        if (!is_block_bank(bank) || !bank_find_name(&named, p->sound.name, &index))
+        if ((bank && !is_block_bank(bank)) || !bank_find_name(&named, p->sound.name, &index))
             return 0;
+        bank = &named->head;
     }
     if (!is_block_bank(bank))
         return snd_play((s32)bank, index, start.volume, start.pan, start.modifier, start.bend);
