@@ -1,8 +1,8 @@
 # Banks
 
 This page was confirmed by running the original in the simulator, except where a statement is marked *(read, not
-run)*. The file format was also checked by parsing all banks of the disc: 23 different block banks with 1047
-sounds, and 21 music banks; "on the disc" below means that check.
+run)*. The file format was also checked by parsing all banks of the disc: four different block banks with 385
+sounds, and nine music banks; "on the disc" below means that check.
 
 A *bank* is one file, or one run of bytes on the disc, that holds sounds and their samples. There are two
 kinds, told apart by a tag:
@@ -44,8 +44,8 @@ start of part 1.
 | +0 | char[4] | `SBlk` | `SBv2` |
 | +4 | u32 | version, 1; not read | version, 2; not read |
 | +8 | u32 | flags | flags |
-| +0xC | u32 | bank id: any 32 bits, 0 on the disc | bank id; on the disc four letters that name the level, such as `VIL3` |
-| +0x10 | s8 | bank number, 0 on the disc | bank number, 10 on the disc |
+| +0xC | u32 | bank id: any 32 bits, 0 on the disc | bank id; on the disc four letters that name the level, such as `OMUG` |
+| +0x10 | s8 | bank number, 0 on the disc | bank number, 0 on the disc |
 | +0x11 | u8[3] | 0, not read | 0, not read |
 | +0x14 | s16 | 0, not read | number of sound records |
 | +0x16 | s16 | number of sound records | number of programs |
@@ -71,7 +71,8 @@ Flags:
 | 0x4 | 1 on the disc | 1: the driver chooses the SPU address. 0: the samples go to the SPU address of the header |
 | 0x8 | 0 | the driver's own: part 3 was loaded with the bank |
 
-The SPU address is 0x5040 in every bank on the disc, the first address after the SPU memory the chip reserves.
+The SPU address is 0x5040 in every bank on the disc but one, which has 0: the first address after the SPU memory the
+chip reserves. +0x2C (and +0x28 of a block bank) equals the size of part 2 there.
 
 On the disc the tables follow the header without gaps: sound records, then grains; or sound records,
 programs, tones.
@@ -96,12 +97,14 @@ record there. Command 0x1A answers flag 1.
 |---|---|
 | 0x01, play a tone | +8: a tone record (section 4), its sample offset at +0x18 |
 | 0x04, set up an oscillator | +8 u8, +9 u8, +0xA u8, +0xB u8, +0xC u16, +0xE u16, +0x10 u8, +0x12 u16, +0x14 s32 |
+| 0x05, start a child sound | +8 s32, +0xC s32, +0x14 s32 index of a sound in this bank |
+| 0x06, stop a child sound | +0x14 s32 index of a sound in this bank |
 | 0x19, 0x27, choose among grains | +8 s16, +0xA s16, +0xC s16 which the driver rewrites (0 on the disc) |
 | 0x1A to 0x25, 0x28 | up to three s16 at +8, +0xA, +0xC |
 | others | none |
 
 [60-blocks.md](60-blocks.md) gives the meaning of each, and of the types not listed. The disc uses the types
-0x01 and 0x19.
+0x01, 0x04, 0x05, 0x15, 0x16, 0x18 to 0x1B and 0x1F.
 
 ## 4. Music bank
 
@@ -121,11 +124,11 @@ record there. Command 0x1A answers flag 1.
 | +0x13 | s8 | volume channel |
 | +0x14 | s16 | pan, degrees |
 | +0x16 | s8 | kind 4: which part of the group; kinds 6 to 9: index of the record in the other bank |
-| +0x17 | u8 | 2 on the disc in groups, 0 in sequences; not read |
+| +0x17 | u8 | 2 on the disc, 0 in one bank; not read |
 | +0x18 | u32 | 0; the driver's own when loaded |
 
-Every music bank on the disc has one record, of kind 5 in 17 of them and of kind 4 in four, volume 127, volume
-channel 1, pan 0 or 64, and its bank id as the sequence id.
+Every music bank on the disc has one record, of kind 5, volume 127 (117 in one), volume channel 1, pan 0, and its
+bank id as the sequence id.
 
 **Program**, 8 bytes: s8 number of tones, s8 volume, s16 pan, u32 offset of its first tone (from the start of
 part 1). A program without tones is allowed. Every tone belongs to exactly one program on the disc.
@@ -135,10 +138,10 @@ part 1). A program without tones is allowed. Every tone belongs to exactly one p
 | Offset | Type | Meaning |
 |---|---|---|
 | +0 | s8 | priority, 0 to 127 |
-| +1 | s8 | volume, 0 to 127; a negative one turns the phase round |
-| +2 | s8 | center note; always negative on the disc |
+| +1 | s8 | volume, 0 to 127 (in a block bank a negative value picks a register or chance) |
+| +2 | s8 | center note; negative for most tones on the disc |
 | +3 | s8 | center fine, 1/128 of a semitone |
-| +4 | s16 | pan, degrees |
+| +4 | s16 | pan, degrees (in a block bank negative values as for the volume) |
 | +6 | s8 | lowest note |
 | +7 | s8 | highest note |
 | +8 | s8 | bend range down, semitones |
@@ -153,9 +156,10 @@ part 1). A program without tones is allowed. Every tone belongs to exactly one p
 are 0 and 1.
 
 **Samples** (part 2 of both kinds): the SPU2's ADPCM, 16-byte frames of shift and filter, flags and 28 4-bit
-samples. The driver never looks at them; how a sample ends or loops is decided by the chip from the flags in its
-frames. Samples start at multiples of 16. On the disc nearly all one-shot samples end with a frame of flags 1
-and a filler frame of flags 7, a few without the filler, and a loop ends with a frame of flags 3.
+samples. The driver never looks at them; how a sample ends or loops is decided by the chip from the flags in
+its frames. Samples start at multiples of 16. On the disc a one-shot sample ends with a frame of flags 1 and
+a filler frame of flags 7, a loop with a frame of flags 3; the samples fill the part exactly and their number
+is that of the header, though in some banks one to three of them are used by no tone.
 
 ## 5. Sequences
 
@@ -194,7 +198,7 @@ The data is one *sequence block* or one *group block* that contains sequence blo
 | +0xC | u32 | 0; the driver's own |
 | +0x10 | u32 | id of the bank with its programs |
 | +0x14 | u32 | 0; the driver's own |
-| +0x18 | u32 | offset of the event stream from the start of the block: 0xDC in all parts of groups on the disc, 0x28 in its four sequences without a group |
+| +0x18 | u32 | offset of the event stream from the start of the block: 0xDC in all parts of groups on the discs; 0x28 in a sequence without a group on the disc of *Jak and Daxter* |
 | +0x1C | u32 | 0; the driver's own |
 | +0x20 | u32 | tempo at the start, microseconds per quarter note |
 | +0x24 | s16 | pulses per quarter note; 480 on the disc |
@@ -205,9 +209,10 @@ The data is one *sequence block* or one *group block* that contains sequence blo
 The event stream is described in [50-midi.md](50-midi.md). A new driver may keep a part's state elsewhere, but
 three things of the original's way are to be kept:
 
-- **The kind in the handle word is data.** It is 3 in ordinary parts. In a part with 0 there, and 0 at +6, the
-  event stream can be empty (the bytes 00 FF 2F 00). Such a part counts as playing, but its events are never
-  read, so it does not end; see "Silent parts" in [50-midi.md](50-midi.md).
+- **The kind in the handle word is data.** It is 3 in ordinary parts. In parts whose event stream is empty
+  (the bytes 00 FF 2F 00) of some banks on the disc (`READ`, `CRAB`) it is 0, and +6 is 0 too. Such a
+  part counts as playing, but its events are never read, so it does not end; see "Silent parts" in
+  [50-midi.md](50-midi.md).
 - When a part of a group starts, the byte at +0xDC of its block is set to 0. With the event stream at 0xDC
   this is its first delta time; it is 0 in every part on the disc, so nothing changes.
 - **A sequence without a group has no such room.** From +0x28 on there may be events already, which nobody may
@@ -317,26 +322,28 @@ that remembers which sector it holds:
 2. The whole sectors that follow are read straight to their destination in one read.
 3. A rest of less than a sector goes through the buffer like the first.
 
-So the position of the reads on the disc and their number are fixed. For the music bank at sector *s* with parts
-at 0x20 (0x300 bytes), 0x320 (0x860A0) and 0x863C0 (0x3070), and enough IOP memory:
+So the position of the reads on the disc and their number are fixed. For the music bank at sector *s* with
+parts at 0x20 (0x9E8 bytes), 0xA08 (0x5A170) and 0x5AB78 (0x9C78), and enough IOP memory:
 
 | Read | Sectors | For |
 |---|---|---|
-| 1 | *s*, 1 | container, part 1, first 1248 bytes of the samples |
-| 2 | *s* + 1, 267 | samples |
-| 3 | *s* + 268, 1 | end of the samples, sequence file header, first 1072 bytes of the sequences |
-| 4 | *s* + 269, 5 | sequences |
-| 5 | *s* + 274, 1 | end of the sequences |
+| 1 | *s*, 1 | container, first 2016 bytes of part 1 |
+| 2 | *s* + 1, 1 | rest of part 1, first 1528 bytes of the samples |
+| 3 | *s* + 2, 179 | samples |
+| 4 | *s* + 181, 1 | end of the samples, sequence file header, first 1144 bytes of the sequences |
+| 5 | *s* + 182, 18 | sequences |
+| 6 | *s* + 200, 1 | end of the sequences |
 
 If the samples' buffer is smaller than part 2, each piece is a read of its own by these rules.
 
 The buffer keeps its sector between loads; a later load that starts with this sector does not read it again,
 even from another disc. A failed read of one sector empties the buffer. Before each read (each *N*, also when
-the buffer has all the bytes) the driver waits until the disc is idle and tells the main processor that the disc
-is busy, and afterwards that it is not, with the error; see [10-module.md](10-module.md). A read is not tried
-again after an error by the loader itself. If the disc access of command 0x2A is on, the reads go through its
-queue and are cut into its pieces ([70-streams.md](70-streams.md)), with 50 tries: with 0x2000 bytes of command
-0x2A no read is longer than 2 sectors. If not, they are plain `sceCdRead` calls with 100 tries.
+the buffer has all the bytes) the driver waits until the disc is idle and tells the main processor's status
+words that the disc is busy, and afterwards that it is not, with the error; see [10-module.md](10-module.md).
+A read is not tried again after an error by the loader itself. If the disc access of command 0x2A is on, the
+reads go through its queue and are cut into its pieces ([70-streams.md](70-streams.md)), with 50 tries: with
+the game's 0x2000 bytes of command 0x2A no read is longer than 2 sectors. If not, they are plain `sceCdRead`
+calls with 100 tries.
 
 Export 98 is this reading function: sector, byte offset, size, destination; result 1 or 0. It has no guard: a call
 while a load is under way, or two loads at the same time, one on each service, use the same buffer and spoil each other
@@ -417,8 +424,8 @@ unloaded in this way, in load order.
 
 ## 8. Links: command 0x08
 
-Command 0x08 (export 15; no words, no result) connects the records of all loaded music banks. A game sends it
-after loads and after unloads. Until then a record of kind 4 or 5 has no music (error 0x1C or 0x59 when
+Command 0x08 (export 15; no words, no result) connects the records of all loaded music banks. The game sends
+it after loads and after unloads. Until then a record of kind 4 or 5 has no music (error 0x1C or 0x59 when
 started), and **a tone sound must not be started from a bank loaded since the last command 0x08**: its bank
 reference is still an id, which the driver takes for an address *(read, not run)*. A new driver should start
 nothing.
@@ -448,5 +455,13 @@ first command 0x08.
 
 Music that plays goes on through this command: it changes nothing in playing sounds.
 
-The disc uses none of the links; there the command only connects each bank's one record to its group or
-sequence.
+The disc uses none of the links; there the command only connects each level's one record to its group.
+
+## 2.6.8
+
+As in 2.8.2, which the rest of this page describes, with one difference: the state and the error of the reads
+from the disc go to two registers of the main processor ([10-module.md](10-module.md)). The formats are the
+same.
+
+- The disc of *Jak and Daxter* has 23 different block banks with 1047 sounds, and 21 music banks with one
+  sequence each. All of them play the same with a second run of the original.

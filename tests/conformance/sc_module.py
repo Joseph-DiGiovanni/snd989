@@ -699,3 +699,42 @@ def error_handler(d):
     d.cmd(6, 0)
     d.check("printed", len(d.sim.printed()) > texts)
     called(d, "handler removed", ERROR, 4)
+
+
+@scenario(iso=True)
+def packet_of_a_read(d):
+    d.start()
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    for name, sector, count in (("one", 16, 1), ("some", 16, 5), ("none", 16, 0)):
+        d.sim.write(d.packet, [1, 9, 9, 9, 0, 9, 9, 9], d.sim.ee)
+        d.cmd(0x38, sector, count, 0x200000)
+        d.sim.run(0.5)
+        d.check(name, (d.packet_words()[0], d.packet_words()[4]))
+
+
+@scenario(iso=True)
+def packet_of_a_failed_read(d):
+    d.start()
+    catch_errors(d)
+    d.cmd(0x2A, 1, 0x2000, 1, 1)
+    d.sim.cd_fault(20, error=0x30)
+    d.sim.write(d.packet, [1, 0, 0, 0, 0, 0, 0, 0], d.sim.ee)
+    d.cmd(0x38, 16, 8, 0x200000)
+    d.sim.run(1)
+    d.check("packet", (d.packet_words()[0], d.packet_words()[4]))
+    d.check("over", d.cmd(0x36, 0))
+
+
+@scenario(iso=True)
+def packet_of_a_bank_load(d):
+    d.start()
+    d.sim.write(d.packet, [7, 0, 0, 0, 7, 0, 0, 0], d.sim.ee)
+    d.check("loaded", d.load(3, EFFECTS[d.version], 0) != 0)
+    d.check("packet", (d.packet_words()[0], d.packet_words()[4]))
+
+
+@scenario(iso=True)
+def no_packet_at_address_0(d):
+    d.sim.rpc(COMMANDS, 0, [0, 0], 12)
+    d.check("loaded", d.load(3, EFFECTS[d.version], 0) != 0)
+    d.check("nothing sent", len(d.sim.trace("sif_dma")))

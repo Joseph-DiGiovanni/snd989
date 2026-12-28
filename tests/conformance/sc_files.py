@@ -418,6 +418,43 @@ def second_read_for_the_iop(d):
     d.check("read", bytes(d.sim.ram[at:at + 20 * SECTOR]) == FILES["data"][1][:20 * SECTOR], True)
 
 
+@own_scenario(versions=SECOND, options={"cd_seek": 0.1})
+def refused_reads(d):
+    """The error of a refused 0x38 is in the packet, but not in export 66, nor with a later read that is broken off before its first
+    piece."""
+    def read(count):
+        d.sim.write(d.packet, [1, 0, 0, 0, 77], d.sim.ee)
+        d.cmd(0x38, FILES["data"][0] + 2000, count, 0x400000)
+        d.ticks(2)
+
+    def answers():
+        words = d.packet_words()
+        return [words[0], words[4], call(d, 66)]
+    d.start()
+    read(2)
+    d.check("not set up", answers(), [0, 0xFFFFFFFF, 0])
+    d.cmd(0x2A, 2, 2 * H, 1, 0)
+    read(2)
+    d.check("no buffer", answers(), [0, 0xFFFFFFFF, 0])
+    d.cmd(0x35)
+    d.cmd(0x2A, 2, 2 * H, 1, 1)
+    read(0)
+    d.check("no sectors", answers(), [0, 0x22, 0])
+    handle = start(d, "long")
+    d.ticks(2)
+    read(4)
+    d.cmd(0x37)
+    d.ticks(60)
+    d.check("broken off", answers(), [0, 0, 0])
+    d.cmd(0x34)
+    finish(d, handle)
+    read(4)
+    read(4)
+    d.check("under way", answers(), [0, 0x13, 0])
+    d.ticks(100)
+    d.check("done", answers(), [0, 0, 0])
+
+
 # ---- 2.6.8 ----
 
 def volumes(d, start):

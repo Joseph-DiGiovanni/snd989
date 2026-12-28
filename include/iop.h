@@ -42,7 +42,6 @@ int sceSifDmaStat(int id);          /* negative when it is over */
 int sceSifSetDma(struct sif_dma *list, int count);
 
 /* sifcmd */
-int sceSifSendCmd(u32 command, void *packet, int size, void *from, void *to, int more);
 typedef void *(*rpc_function)(int number, void *arguments, int size);
 struct rpc_queue {
     int thread, active;

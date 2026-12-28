@@ -1089,3 +1089,22 @@ def the_games_own_sounds(d):
         d.cmd(0x18)
         d.cmd(6, b)
         d.ticks(2)
+
+
+@scenario(iso=True)
+def the_games_children_and_oscillators(d):
+    """A long run of the sounds of the disc that start others, with volume, pan and bend moving."""
+    d.start()
+    of_count = {42: 12, 142: 35, 105: 91, 96: 59}
+    for sector, index in [(sector, of_count[n]) for sector, n in BLOCK_BANKS[d.version] if n in of_count]:
+        b = d.load(3, sector, 0)
+        d.check("loaded", b != 0, True)
+        d.cmd(8)
+        h = play(d, b, index)
+        for i in range(60):
+            d.ticks(10)
+            d.cmd(0x1B, h, 0x400 - 12 * i, 6 * i)
+            d.cmd(0x1F, h, 500 * i)
+        d.cmd(0x18)
+        d.cmd(6, b)
+        d.ticks(2)

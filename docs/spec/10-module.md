@@ -16,7 +16,7 @@ microseconds; and the exports 62 to 66, 87 and 98.
 
 ## The module file
 
-The IRX's module name is `989snd_Library` and its version 2.6 (`0x0206`). It exports the library `snd989`,
+The IRX's module name is `989snd_Library` and its version 2.8 (`0x0208`). It exports the library `snd989`,
 version 1.8 (`0x0108`); the export table is [below](#the-exported-library).
 
 It needs these libraries, and the versions it asks for are:
@@ -28,13 +28,13 @@ It needs these libraries, and the versions it asks for are:
 | ioman | 1.4 | open, close, read, lseek (only for banks loaded by file name) |
 | loadcore | 1.3 | RegisterLibraryEntries, FlushDcache |
 | sifman | 1.1 | sceSifInit, sceSifCheckInit, sceSifSetDma (ordinal 7), sceSifDmaStat |
-| sifcmd | 1.1 | sceSifSendCmd (ordinal 12), sceSifInitRpc, sceSifRegisterRpc, sceSifSetRpcQueue, sceSifRpcLoop |
+| sifcmd | 1.1 | sceSifInitRpc, sceSifRegisterRpc, sceSifSetRpcQueue, sceSifRpcLoop |
 | stdio | 1.3 | printf |
 | sysclib | 1.3 | memmove, memset, strncmp, strtol |
 | thbase | 1.1 | threads, sleep and wakeup, DelayThread, USec2SysClock |
 | thsemap | 1.1 | semaphores |
 | timrman | 1.2 | AllocHardTimer, SetTimerHandler, SetupHardTimer, StartHardTimer, StopHardTimer, FreeHardTimer |
-| libsd | 1.5 | the sound chip; must be loaded before this module. Several registers that are written one after another go in one call of sceSdProcBatch (ordinal 15) |
+| libsd | 1.5 | the sound chip; must be loaded before this module |
 | cdvdman | 1.1 | sceCdRead, sceCdGetError, sceCdSync, sceCdStop, sceCdCallback, sceCdBreak |
 
 It never initializes the disc drive (no sceCdInit): the game has done that.
@@ -56,15 +56,17 @@ a decimal number with strtol. So `tick_priority=9`, `tick_priority 9` and `tick_
 `=` is not required, and an argument without a number gives 0. Values are not checked. An argument that
 begins with none of the names reports error `0x07` with the string's address and is ignored.
 
+The game passes no arguments.
+
 ## Loading
 
 In order, at load:
 
 1. The arguments are read.
 2. The library `snd989` is registered. Failure is ignored.
-3. A banner is printed: a frame of `=` characters, the product name and copyright, the version (2.6.8), the SDK
-   version (2.3.0), and the priorities chosen: the tick's, the command thread's, the bank load thread's and the
-   four streaming threads'. Nothing depends on its text.
+3. A banner is printed: a frame of `=` characters, the product name and copyright, the version (2.8.2), the
+   SDK version (2.4.3), and the priorities chosen: the tick's, the command thread's, the bank load thread's
+   and the four streaming threads'. Nothing depends on its text.
 4. sceSifInit if sceSifCheckInit says it is needed, then sceSifInitRpc(0).
 5. With `do_rpc` off, loading ends here with result 0: another module then drives the library.
 6. The buffer for incoming commands (4112 bytes) is allocated, then the reply buffer (160 bytes), both from
@@ -231,10 +233,10 @@ command that waits keeps later commands waiting. The two services do not wait fo
 
 ### Commands: service 0x123456
 
-The function number of the call is the command, `0x00` to `0x52`. The bytes sent are its argument words, 32-bit
-little-endian, as in the [table](#the-commands); the call's size is not looked at. At most 4096 bytes may be
-sent. Neither the size nor the function number is checked: a number above `0x52` calls whatever lies behind the
-table and crashes the driver. A replacement does nothing for it, and the result is left alone.
+The function number of the call is the command, `0x00` to `0x53`. The bytes sent are its argument words,
+32-bit little-endian, as in the [table](#the-commands); the call's size is not looked at. At most 4096 bytes
+may be sent. Neither the size nor the function number is checked: a number above `0x53` calls whatever lies
+behind the table and crashes the driver. A replacement does nothing for it, and the result is left alone.
 
 The reply is an array of words that the caller takes as much of as it wants:
 
@@ -286,7 +288,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 
 | No. | What it does | Arguments | Result | Page |
 |---|---|---|---|---|
-| `00` | [startup](#startup-command-0x00) | an address, which is not looked at | none | this |
+| `00` | [startup](#startup-command-0x00) | main processor's address of the [status packet](#the-status-packet), or 0 | none | this |
 | `01` | [shutdown](#shutdown-command-0x01) **W** | | none | this |
 | `02` | load a bank from a file **W** | byte offset of the bank in the file; file name (zero-terminated, from word 1) | bank, or 0 | [40](40-banks.md) |
 | `03` | load a bank from disc sectors **W** | sector; byte offset from it | bank, or 0 | 40 |
@@ -299,7 +301,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `0A` | get a volume channel | channel | volume | 20 |
 | `0B` | set the output mode | 0 stereo, 1 mono, 2 stereo without phase inversion | none | 20 |
 | `0C` | get the output mode | | the mode (s16, sign-extended) | 20 |
-| `0D` | divide the cores between channels | 1 to divide; a second word does nothing | none | 20 |
+| `0D` | divide the cores between channels; send core 0 into core 1's reverb | 1 to divide; 1 to send | none | 20 |
 | `0E` | set the reverb type **W** | mask of cores (1, 2); type | none | 20 |
 | `0F` | set the reverb depth | mask of cores; left; right | none | 20 |
 | `10` | fade the reverb depth | mask of cores; depth to reach; ticks; 1 left, 3 both, any other right | none | 20 |
@@ -311,7 +313,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `16` | pause sounds by volume channel | mask, bit *n* = channel *n* | none | 30 |
 | `17` | continue sounds by volume channel | mask | none | 30 |
 | `18` | stop all sounds and wait for their end **W** | | none | 30 |
-| `19` | is a sound still there | handle | the handle, or 0 | 30 |
+| `19` | is a sound still there | handle | the handle, or 0; -1 for handle -1 | 30 |
 | `1A` | does a sound loop | bank; index | nonzero if so | 30 |
 | `1B` | set volume and pan | handle; volume; pan | none | 30 |
 | `1C` | a sound's own pitch | bank; index | note × 128 + fine | 30 |
@@ -328,7 +330,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `27` | set the global register | value, limited to 0 to 127 | none | 50 |
 | `28` | get a register of music | handle; register 0 to 15 | value, 0 if there is no such music | 50 |
 | `29` | set a register of music | handle; register; value s16, limited to 0 to 127 | none | 50 |
-| `2A` | set up streaming; the driver takes the disc **W** | number of streams; buffer bytes; drive speed; nonzero for a buffer for command `38` | none | [70](70-streams.md) |
+| `2A` | set up streaming; the driver takes the disc **W** | number of streams; buffer bytes; drive speed; nonzero for a buffer for command `38` | 1, or 0 | [70](70-streams.md) |
 | `2B` | nothing | | none | |
 | `2C` | play a stream | see [below](#packed-arguments) | handle; 1 when queued behind another; or 0 | 70 |
 | `2D` | pause a stream | handle | none | 70 |
@@ -369,6 +371,7 @@ that the reply word is left alone. **W** marks commands that may keep the comman
 | `50` | set reverb type, depth, delay and feedback **W** | mask of cores; type; depth (both sides); delay; feedback | none | 20 |
 | `51` | set memory aside for reverb | mask of cores; largest type | none | 20 |
 | `52` | the last load's error | | 0, `0x100` and up: 40 | 40 |
+| `53` | choose the pan table | 1 linear, any other constant power | none | 20 |
 
 A bank or sequence is identified by its IOP address. Commands `01`, `0E`, `3B` and `50` can also wait for
 one of the [transfer channels](#transfers-to-the-sound-chip) in a loop without sleeping.
@@ -390,7 +393,8 @@ given here (the exported function takes them):
 
 ## Startup: command 0x00
 
-If the driver has already started, nothing happens (the exported function returns -1). Otherwise, in this order:
+The status packet's address is stored first, even if the driver has already started. If it has, nothing else
+happens (the exported function returns -1). Otherwise, in this order:
 
 1. The sound chip's memory is made all free ([below](#sound-chip-memory)); the memory functions are set back
    to the driver's own; the lists of banks are emptied; all voices are free, no channel is limited to some
@@ -501,12 +505,11 @@ Addresses and sizes are in bytes. At startup one piece is free: `0x5040` to `0x2
 20,544 bytes, is never given out: the chip's own output areas and libsd's. Every size is rounded up to a
 multiple of 64; addresses given to `0x48` and `0x49` are used as they are.
 
-- **Allocate** (`0x47`): the smallest free piece that is large enough, and of several of the same size the one
-  that has had this size for the longest. If a part taken out of the middle of a free piece, by `0x48` or for
+- **Allocate** (`0x47`): the smallest free piece that is large enough, and of several of the same size the
+  one that has had this size for the longest. If a part taken out of the middle of a free piece, by `0x48` or for
   reverb, leaves two pieces of the same size, the lower one counts as the one that has had it longer. The
-  beginning of the piece is given and the rest stays free. Size 0 gives the place where a small piece would go,
-  `0x5040` after the start, and takes nothing, so that the next call gets the same place. No piece large enough
-  gives 0 with error `0x20` (rounded size).
+  beginning of the piece is given and the rest stays free.
+  Size 0 gives 0 without an error; no piece large enough gives 0 with error `0x20` (rounded size).
 - **Allocate at an address** (`0x48`): takes that part out of the free piece that contains the address,
   leaving what is before and after free. No free piece contains it: 0 with error `0x23`. *Defects:* that the
   part ends inside the piece is not checked. If the address is inside the piece, error `0x22` is reported,
@@ -514,14 +517,15 @@ multiple of 64; addresses given to `0x48` and `0x49` are used as they are.
   beginning, no error is reported and the list holds a piece of nonsensical size. If the part lies inside a
   piece and the list is full, `0x23` and 0 result, but the piece has lost its end. A replacement refuses all
   three with 0 and leaves the list as it was.
-- **Free** (`0x49`): joins the part with the free pieces directly before and after it. Size 0 does nothing,
-  without a report. Freeing what is already free is not noticed.
+- **Free** (`0x49`): joins the part with the free pieces directly before and after it. Size 0 reports `0x5D`
+  (address) and does nothing. Freeing what is already free is not noticed.
 - **Free in all** (`0x4A`) and **largest piece** (`0x4B`).
-- **For reverb** (no command of its own; [voices](20-voices.md)): a reverb area must end at a multiple of 128
-  KB. For each free piece, let *e* be its end rounded down to such a multiple; the piece serves if *e* lies
-  after its beginning and the area fits between the two. The smallest serving piece is taken, of several of the
-  same size the one in the lowest place of the list (below), and the area is given just below *e*. If none
-  serves, error `0x58` is reported, but only if the free memory in all would have been enough.
+- **For reverb** (no command of its own; [voices](20-voices.md)): a reverb area must end at a multiple of
+  128 KB. For each free piece, let *e* be its end rounded down to such a multiple; the piece serves if *e*
+  lies after its beginning and the area fits between the two. The smallest serving piece is taken, of
+  several of the same size the one in the lowest place of the list (below), and the area is given just below
+  *e*. If none serves, error `0x58` (rounded size) is reported, but only if the
+  free memory in all would have been enough.
 
 The list holds at most 129 free pieces. A freed part that would be one more reports `0x21` and is lost.
 Interrupts are disabled during the commands' and the exports' work on the list.
@@ -546,29 +550,26 @@ Exports 88 and 89 take (0, 1, or -1 if none is free) and give up a channel for o
 
 ## Data to the main processor
 
-The data goes by sceSifSetDma, one transfer at a time per thread: it is queued with interrupts suspended, and
-the thread waits in a loop that asks sceSifDmaStat, without sleeping, until it is over. Sizes are multiples of
-16 and addresses on the main processor must be too.
+Everything goes by sceSifSetDma, one transfer at a time per thread: it is queued with interrupts suspended,
+and the thread waits in a loop that asks sceSifDmaStat, without sleeping, until it is over. Sizes are multiples
+of 16 and addresses on the main processor must be too.
 
-### The status of disc reads
+### The status packet
 
-The driver tells whether it reads the disc, and with what error, in two registers of the main processor's own:
-the software registers of its interface to the IOP. **Register 8 is the state**: 1 while the driver reads the
-disc for data or a bank, 0 when it is done. **Register 9 is the read's error**: 0, a sceCdGetError code, -1, or
-one of the driver's own (`0x13` busy, `0x30` a bank's read could not be started). Each is set by a command of
-sceSifSendCmd:
+32 bytes in the main processor's memory, at the address command `0x00` gave (0: nothing is sent):
 
-| Argument | Value |
-|---|---|
-| command | `0x80000001`, the system's own for setting such a register |
-| packet | 24 bytes; behind the 16 bytes of the header come the number of the register, 8 or 9, and its value, each a word |
-| more data | none: 0, 0 and 0 |
+| Offset | Type | Meaning |
+|---|---|---|
+| 0 | s32 | 1 while the driver reads the disc for data or a bank; 0 when it is done |
+| 4 | | 0 |
+| 16 | s32 | the read's error: 0, a sceCdGetError code, -1, or one of the driver's own (`0x13` busy, `0x22` no sectors asked for, `0x30` a bank's read could not be started) |
+| 20 | | 0 |
 
-When the state is not 0 it goes first and the error second; when it is 0 the error goes first. So whoever sees
-the state become 0 finds the error in place. Each command is sent with interrupts suspended, and then waited for
-in a loop that asks sceSifDmaStat, before the next one. One that is refused is not sent again *(read, not run)*.
-When they are sent, and with which errors, is on the pages of [banks](40-banks.md) and [streams](70-streams.md).
-For command `0x38` the game sets the state itself before it sends the command; the driver only clears it.
+It is sent as two transfers of 16 bytes, each waited for. When the first word is not 0 it goes first and the
+error second; when it is 0 the error goes first. So whoever sees the first word become 0 finds the error in
+place. If a transfer can not be queued, it is not tried again *(read, not run)*. When it is sent, and with
+which errors, is on the pages of [banks](40-banks.md) and [streams](70-streams.md). For command `0x38` the
+game sets the first word itself before it sends the command; the driver only clears it.
 
 ## Extensions
 
@@ -600,7 +601,7 @@ as there unless shown; a function without a result returns nothing useful.
 |---|---|---|
 | 0 | register the library; 0, or 1 if it fails; does nothing the second time | this |
 | 1, 2, 3 | nothing | |
-| 4 | startup(); 0, or -1 if already started | this |
+| 4 | startup(), without changing the status packet's address; 0, or -1 if already started | this |
 | 5 | shutdown(); 0 | this |
 | 6 | has it started? 1 or 0 | this |
 | 7 | start the tick timer and thread; 0 (part of 4) | this |
@@ -756,9 +757,10 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `1B` | the place a bank wants in sound chip memory is not free | bytes, address | 40 |
 | `1C` | music without a sequence | | 50 |
 | `1D` | no such song in the sequence | | 50 |
-| `1E` | ring: no memory, or a size that is not a multiple of 4 | bytes, 0 for such a size | 80 |
+| `1E` | ring: size is not a multiple of 4 | | 80 |
+| `1F` | ring: no memory | bytes | 80 |
 | `20` | no sound chip memory | bytes | this |
-| `21` | list of free sound chip memory is full; the address is not told | | this |
+| `21` | list of free sound chip memory is full | | this |
 | `22` | allocation at an address goes past the free piece | | this |
 | `23` | allocation at an address: not free | | this |
 | `24` | tick released more often than held | | this |
@@ -792,6 +794,7 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `43` | multichannel file made for another buffer size | the driver's, the file's | 70 |
 | `44` | no neighboring free buffers for a multichannel file | | 70 |
 | `45` | not a stream file | sector, byte offset | 70 |
+| `46` | transfer queue: wait failed | kernel's code | 70 |
 | `47` | transfer done: wait failed | kernel's code | 70 |
 | `48` | half of a buffer queued for the sound chip before it was read | | 70 |
 | `49` | half of a buffer queued twice for the disc | | 70 |
@@ -808,10 +811,73 @@ numbers not listed here are 0. Reporting an error changes nothing else; the page
 | `55` | no sound chip memory to set aside for reverb | | 20 |
 | `56` | no sound chip memory for reverb | | 20 |
 | `57` | reverb type larger than what was set aside | | 20 |
-| `58` | enough sound chip memory for reverb, but not in the right place | | this |
+| `58` | enough sound chip memory for reverb, but not in the right place | bytes | this |
 | `59` | combined music without a sequence | | 50 |
 | `5A` | sequence a sound names is not loaded | its number | 40 |
 | `5B` | bank a sequence names is not loaded | its number | 40 |
+| `5C` | register of music above 15, whatever the handle is (if it is of music, it is written all the same; a replacement does not) | register, value | 50 |
+| `5D` | sound chip memory freed with size 0 | address | this |
+| `5E` | command `38` for no sectors | | 70 |
+| `5F` | unknown grain | | 60 |
 
-Codes `00`, `18` and `1F` are not used, and `46`, which stands for a failed wait of the transfer queue, is not
-reported.
+Codes `00` and `18` are not used.
+
+## 2.6.8
+
+The driver of *Jak and Daxter: The Precursor Legacy*, the oldest version known. It has music and streams. This
+section gives the differences from 2.8.2, which the rest of this page describes: what is not named here is as
+said there. `sc_v268.py` checks what this version alone does, `sc_v282.py` what it has in common with 2.8.2.
+
+**The module.** Module version 2.6 (`0x0206`); the library `snd989` still has version 1.8. The banner names the
+version, 2.6.8, and the libraries' revision, 2.3.0. In memory it takes 143,232 bytes. It takes two functions
+that 2.8.2 does not: sceSdProcBatch from `libsd` (ordinal 15) and sceSifSendCmd from `sifcmd` (ordinal 12). It
+asks for the same libraries as 2.8.2.
+
+**Registers written in one go.** Where several registers of a voice are written one after another, at a key-on,
+a pause, a change of volume, or for the ring, sceSdProcBatch is called once for all of them. The registers,
+their values and their order are those of 2.8.2, so a replacement may write them one by one.
+
+**Startup.** The address that command `0x00` brings is not looked at.
+
+**Commands.** There are 83, up to `0x52`. `53` does not exist, so constant power is always used unless export 92
+gives another table. For a higher number the driver crashes, as 2.8.2 does behind `0x53`; a replacement does
+nothing. These differ:
+
+| No. | What is different | Page |
+|---|---|---|
+| `0D` | leaves the mixer alone: the second word does nothing | [20](20-voices.md) |
+| `19` | 0 for -1, too | [30](30-sounds.md) |
+| `29` | the register is not checked, and there is no error `5C` | [50](50-midi.md) |
+| `2A` | no result: the reply word is left alone | [70](70-streams.md) |
+| `38` | see "The status of disc reads" | [70](70-streams.md) |
+| `47`, `49` | a size of 0, below | this |
+
+**The status of disc reads** does not go to a packet. The driver sets two registers of the main processor's own
+instead, the software registers of its interface to the IOP: **register 8 is the state**, the packet's first
+word, and **register 9 is the error**, its word at 16. Each is set by a command of sceSifSendCmd:
+
+| Argument | Value |
+|---|---|
+| command | `0x80000001`, the system's own for setting such a register |
+| packet | 24 bytes; behind the 16 bytes of the header come the number of the register, 8 or 9, and its value, each a word |
+| more data | none: 0, 0 and 0 |
+
+- When and with which values is as in 2.8.2, the order included: a state that is not 0 goes first and the error
+  second, else the error goes first and the state second. A bank load by sector sets the state to 1 and to 0
+  again for each of its reads.
+- Each command is sent with interrupts suspended, and then waited for in a loop that asks sceSifDmaStat, before
+  the next one.
+- A command that is refused is not sent again *(read, not run)*.
+- A `38` that is refused sets nothing, unless the reason is that another data read is under way
+  ([70-streams.md](70-streams.md)).
+
+**Sound chip memory.** Allocating 0 bytes (`0x47`) is no special case: it gives the place where a small piece
+would go, `0x5040` after the start, and takes nothing, so that the next call gets the same place. A replacement
+does the same. Freeing with size 0 does nothing and reports nothing.
+
+**Errors.** `5C`, `5D`, `5E` and `5F` do not exist. `1F` does not either: a ring with a size that is refused
+reports `1E` ([80-ring.md](80-ring.md)). `46` is not reported. `58` comes without its size and `21` without its
+address; both are 0.
+
+**Costs.** In instructions of the simulator: 264 in a tick without sounds (2.8.2: 267), 1102 to start an effect
+of one tone (1204), 186 for its `1B` (198).

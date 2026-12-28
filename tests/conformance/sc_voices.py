@@ -965,3 +965,23 @@ def crowd(d):
         log.append((handles[-1] != 0, busy(d)))
     d.check("log", log)
     d.check("alive", [d.cmd(0x19, h) != 0 for h in handles])
+
+
+@scenario(versions=("2.8.2",), iso=True)
+def retail_bank(d):
+    """Sounds of a bank of the disc, moved around the listener, with a reverb and a crowd."""
+    d.start()
+    bank = d.load(3, RETAIL[d.version], 0)
+    d.cmd(0x08)
+    d.cmd(0x0D, 0, 1)
+    d.cmd(0x0E, 2, 2)
+    d.cmd(0x0F, 2, 3000, 3000)
+    handles = []
+    for i in range(40):
+        handles.append(play(d, bank, i, 0x400, i * 31 % 360, i * 40 - 800, 0))
+        d.ticks(3)
+        d.cmd(0x1B, handles[i // 2], 0x300, i * 17 % 360)
+        d.cmd(0x20, handles[i // 3], i * 20)
+    d.ticks(200)
+    d.check("started", [h != 0 for h in handles])
+    d.check("alive", [d.cmd(0x19, h) != 0 if h else None for h in handles])

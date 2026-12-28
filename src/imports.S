@@ -58,7 +58,6 @@
         end_library
 
         library "sifcmd", 0x101
-        function sceSifSendCmd, 12
         function sceSifInitRpc, 14
         function sceSifRegisterRpc, 17
         function sceSifSetRpcQueue, 19

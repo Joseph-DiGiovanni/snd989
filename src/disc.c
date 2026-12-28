@@ -14,7 +14,7 @@
 enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
 
 /* Errors besides those of the disc library */
-enum { READ_ERROR = -1, READ_BUSY = 0x13 };
+enum { READ_ERROR = -1, READ_BUSY = 0x13, READ_NO_SECTORS = 0x22 };
 
 enum user { NOBODY, STREAM, DATA };
 
@@ -331,24 +331,23 @@ s32 snd_read_to_iop(u32 sector, u32 count, void *to)
     return accept_data(sector, count, to, false);
 }
 
+static s32 refuse(enum snd_error cause, s32 error)
+{
+    report_error(cause);
+    status_send(0, error);
+    return 0;
+}
+
 s32 snd_read_to_main(u32 sector, u32 count, void *to)
 {
-    if (!running) {
-        report_error(ERR_DATA_NOT_STREAMING);
-        return 0;
-    }
-    if (!data_buffer) {
-        report_error(ERR_DATA_NO_BUFFER);
-        return 0;
-    }
-    /* Only this is told to the main processor, as in the original, which does not hear of the others. */
-    if (data.active) {
-        report_error(ERR_DATA_BUSY);
-        status_send(0, READ_BUSY);
-        return 0;
-    }
+    if (!running)
+        return refuse(ERR_DATA_NOT_STREAMING, READ_ERROR);
+    if (!data_buffer)
+        return refuse(ERR_DATA_NO_BUFFER, READ_ERROR);
+    if (data.active)
+        return refuse(ERR_DATA_BUSY, READ_BUSY);
     if (!count)
-        return 1;
+        return refuse(ERR_DATA_NO_SECTORS, READ_NO_SECTORS);
     return accept_data(sector, count, to, true);
 }
 

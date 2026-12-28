@@ -58,7 +58,10 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     if (run_load(command, a, result))
         return;
     switch (command) {
-    case CMD_START: snd_start(); break;
+    case CMD_START:
+        status_set_address(a[0]);
+        snd_start();
+        break;
     case CMD_STOP: snd_stop(); break;
 
     case CMD_UNLOAD_BANK: snd_unload_bank(a[0]); break;

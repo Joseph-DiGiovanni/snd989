@@ -223,28 +223,27 @@ bool send_to_main(const void *from, void *to, int size)
     return true;
 }
 
-/* The state of reads: two of the main processor's software registers, which commands to it set. */
-static void set_main_register(u32 number, u32 value)
-{
-    enum { SET_REGISTER = 0x80000001 };
-    struct {
-        u32 header[4], number, value;
-    } packet = {.number = number, .value = value};
-    int state = interrupts_off(), queued = sceSifSendCmd(SET_REGISTER, &packet, sizeof packet, NULL, NULL, 0);
+/* The status packet: two parts of 16 bytes, each with one word of meaning. */
+static u32 status_address;
 
-    interrupts_back(state);
-    while (queued && sceSifDmaStat(queued) >= 0)
-        ;
+void status_set_address(u32 address) { status_address = address; }
+
+static void send_word(s32 value, u32 offset)
+{
+    s32 words[4] = {value};
+    send_to_main(words, (void *)(status_address + offset), sizeof words);
 }
 
 void status_send(s32 reading, s32 error)
 {
-    enum { READING = 8, ERROR = 9 };
+    enum { READING = 0, ERROR = 16 };
 
+    if (!status_address)
+        return;
     /* Whoever sees the end of the reading finds the error in place. */
     if (reading)
-        set_main_register(READING, reading);
-    set_main_register(ERROR, error);
+        send_word(reading, READING);
+    send_word(error, ERROR);
     if (!reading)
-        set_main_register(READING, reading);
+        send_word(reading, READING);
 }

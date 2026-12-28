@@ -35,6 +35,7 @@ bool transfer_cancel(struct transfer *t);
 bool send_to_main(const void *from, void *to, int size);
 
 /* The status packet: where the main processor sees whether the driver reads the disc, and the last error. */
+void status_set_address(u32 address);
 void status_send(s32 reading, s32 error);
 
 #endif
