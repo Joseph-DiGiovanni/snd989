@@ -29,21 +29,20 @@ static struct core_reverb {
     u32 memory;                         /* 0 for none */
     s32 reserved_type;                  /* the memory is kept for all up to the size of this one */
     u8 settling;                        /* ticks until it is switched on */
-} cores[CORES] = {{.type = REVERB_NONE}, {.type = REVERB_NONE}};
+} cores[CORES];
 static u8 channel_ticks[TRANSFER_CHANNELS];     /* until a channel that clears memory is given back */
 
-/* Memory that was taken or reserved belongs to the driver that has been shut down, whose list of free memory
- * is gone, and so a type that needs some is not set any more. The depths and their fades go on. */
+/* Memory that was reserved belongs to the driver that has been shut down, whose list of free memory is
+ * gone. */
 void reverb_reset(void)
 {
-    for (int core = 0; core < CORES; core++) {
-        struct core_reverb *r = &cores[core];
-        if (r->type > REVERB_OFF)
-            r->type = REVERB_NONE;
-        r->reserved_type = REVERB_OFF;
-        r->memory = 0;
-        r->settling = 0;
-    }
+    static bool restarted;
+    /* None has been set yet; at a restart they are off. */
+    s32 type = restarted ? REVERB_OFF : REVERB_NONE;
+
+    restarted = true;
+    for (int core = 0; core < CORES; core++)
+        cores[core] = (struct core_reverb){.type = type};
     memset(channel_ticks, 0, sizeof channel_ticks);
 }
 
@@ -192,15 +191,10 @@ void snd_fade_reverb_depth(u32 mask, s32 depth, s32 ticks, s32 sides)
 
     tick_hold();
     FOR_EACH_CORE (core, mask) {
-        if (sides == BOTH_SIDES) {
-            /* A slip of the original's, which takes the core's number for a mask of cores */
-            FOR_EACH_CORE (other, core) {
-                start_fade(other, LEFT, depth, ticks);
-                start_fade(other, RIGHT, depth, ticks);
-            }
-        } else {
-            start_fade(core, sides == ONLY_LEFT ? LEFT : RIGHT, depth, ticks);
-        }
+        if (sides == ONLY_LEFT || sides == BOTH_SIDES)
+            start_fade(core, LEFT, depth, ticks);
+        if (sides != ONLY_LEFT)
+            start_fade(core, RIGHT, depth, ticks);
     }
     tick_release();
 }

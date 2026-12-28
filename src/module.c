@@ -129,6 +129,8 @@ s32 snd_stop(void)
     snd_stop_streams();     /* which only the tick can end */
     tick_hold();
     banks_unload_all();
+    snd_set_reverb_depth(BOTH_CORES, 0, 0);
+    snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
     ring_close();
     snd_end_streaming();
     sceSdSetSwitch(SD_KOFF | 0, 0xFFFFFF);

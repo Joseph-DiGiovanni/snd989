@@ -220,6 +220,48 @@ def slide_changed(d):
         d.check(change, what(d, m))
 
 
+@scenario(versions=("2.9.3",))
+def slide_while_clearing(d):
+    """A slide runs on during the ten ticks without being written; the depth it has reached is written at their end."""
+    d.start()
+    d.cmd(0x0E, 2, 2)
+    m = mark(d)
+    d.cmd(0x10, 2, 3000, 30, 3)
+    d.ticks(9)
+    d.check("nothing yet", what(d, m), [])
+    d.ticks(1)
+    d.check("the tenth tick", what(d, m), on(1, 900, 900) + [("EVOLL[1]", 1000), ("EVOLR[1]", 900), ("EVOLL[1]", 1000),
+                                                             ("EVOLR[1]", 1000)])
+    d.ticks(30)
+    d.check("its end", what(d, m)[-1], ("EVOLR[1]", 3000))
+
+
+@scenario(versions=("2.9.3",))
+def ends_before_slides(d):
+    """In a tick the end of a change of type comes first, of either core, then the depths that slide, core 0 first."""
+    d.start()
+    for new, sliding in ((2, 1), (1, 2), (3, 3), (2, 3)):
+        d.cmd(0x0F, 3, 500, 600)
+        d.cmd(0x0E, new, 1 + new)
+        d.cmd(0x10, sliding, 1600, 100, 3)
+        d.ticks(9)
+        m = mark(d)
+        d.ticks(1)
+        wanted = []
+        for core in (0, 1):
+            if new >> core & 1:
+                wanted += on(core, *((599, 690) if sliding >> core & 1 else (500, 600)))
+        for core in (0, 1):
+            if sliding >> core & 1:
+                before, after = (599, 690), (610, 700)
+                wanted += [(f"EVOLL[{core}]", after[0]), (f"EVOLR[{core}]", before[1]),
+                           (f"EVOLL[{core}]", after[0]), (f"EVOLR[{core}]", after[1])]
+        d.check(f"tick {new} {sliding}", what(d, m), wanted)
+        d.ticks(100)
+        d.cmd(0x0E, 3, 0)
+        d.ticks(12)
+
+
 @scenario()
 def first_type_0_stops_a_slide(d):
     """No type yet is not type 0: the first type 0 stops a slide, the second, being the same type, does not."""
@@ -280,3 +322,20 @@ def no_memory(d):
     d.cmd(0x0E, 2, 2)
     d.ticks(12)
     d.check("a small one fits", what(d, m)[6:])
+
+
+@scenario(versions=("2.9.3",))
+def shutdown(d):
+    """Shutdown with a reverb on, and a start after it."""
+    d.start()
+    d.cmd(0x0E, 3, 1)
+    d.cmd(0x0F, 3, 500, 600)
+    d.ticks(12)
+    m = mark(d)
+    d.cmd(1)
+    d.check("writes", what(d, m))
+    d.start()
+    m = mark(d)
+    d.cmd(0x0E, 2, 1)
+    d.ticks(12)
+    d.check("again", what(d, m))
