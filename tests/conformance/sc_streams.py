@@ -1632,6 +1632,56 @@ def stream_loop_with_largest_right_offset(d):
         finish(d, handle)
 
 
+# ---- files in memory, tags, two voices ----
+
+PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
+
+
+@stream_scenario(versions=("2.9.5",))
+def pal_two_voices(d):
+    setup(d)
+    handle = play(d, "middle", flags=TWO_VOICES, pan=30)
+    d.ticks(60)
+    voices(d)
+    d.cmd(0x1B, handle, 700, 100)
+    voices(d, "moved")
+    d.cmd(0x20, handle, 200)
+    voices(d, "bent")
+    d.cmd(0x2D, handle)
+    voices(d, "paused")
+    d.cmd(0x2E, handle)
+    voices(d, "goes on")
+    finish(d, handle)
+
+
+@stream_scenario(versions=("2.9.5",))
+def pal_queue_flags(d):
+    setup(d, 2)
+    d.check("only behind", play(d, "short", behind=0x84000077, flags=ONLY_BEHIND, what="nothing to queue behind"))
+    handle = play(d, "two", flags=PRELOAD_NOT)
+    play(d, "short", behind=handle, what="queued")
+    follow(d, handle, 300, 10)
+    finish(d, handle)
+    handle = play(d, "short")
+    play(d, "two", behind=handle, flags=LOOP, what="queued loop")
+    follow(d, handle, 500, 50)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@stream_scenario(versions=("2.9.5",))
+def pal_only_behind(d):
+    """Flag 0x10 with no handle, a stale one and one of a stream that plays."""
+    setup(d, 2)
+    for behind in (0x84000077, 0x84010002, -1, 0x85000002):
+        play(d, "short", behind=behind, flags=ONLY_BEHIND, what=f"behind {behind}")
+    d.ticks(30)
+    handle = play(d, "short", behind=0, flags=ONLY_BEHIND)
+    play(d, "tiny", behind=handle, flags=ONLY_BEHIND, what="queued")
+    finish(d, handle)
+    play(d, "short", behind=handle, flags=ONLY_BEHIND, what="ended")
+
+
 @stream_scenario()
 def ragged_vpk_that_is_all_in_the_chip(d):
     """The second channel ends it when it leaves its buffer; with one channel the voice goes on, and so does the file, but not
@@ -1801,3 +1851,15 @@ def retail_stream_and_data(d):
     d.check("data", data_sum(d, 16))
     d.cmd(0x34)
     d.check("stopped", begun(d, handle))
+
+
+@stream_scenario(versions=("2.9.5",))
+def pal_vpk_with_two_voices(d):
+    """A VPK has a voice for each channel, whatever the flag says."""
+    setup(d, 2)
+    errors(d)
+    handle = play(d, "vpk", flags=TWO_VOICES)
+    d.ticks(100)
+    state(d, handle)
+    d.check("voices", len(d.playing()))
+    finish(d, handle)

@@ -974,6 +974,19 @@ held. A replacement keys both on when both pieces are there.
 
 The parts of this page that are not named here are as in US.
 
+- **0x2C still has 7 words**, with the flags in word 6, and export 49 its 9 arguments. The flags are more:
+
+  | Flag | Meaning |
+  |---|---|
+  | 1, 2, 4 | as in US; 4 now works for queued files too |
+  | 8 | do not load queued files ahead: the next one takes buffers and is read only when the present one has ended. Holds for the whole stream; also given by a queued file, and never taken back |
+  | 0x10 | if word 5 is not 0 and not the handle of a stream that plays, do nothing and return 0 (0xFFFFFFFF also reports cause 0x64). Without the flag a new stream starts, as in US. With word 5 = 0 the flag has no effect: a new stream starts |
+  | 0x20 | play a mono file on two voices, see below. Only for a new stream with word 1 = 0 |
+
+- **Two voices** (0x20): the file's voice gets the pan of the stream + 270, and a second voice plays the same
+  data with the left and right volumes exchanged, in all commands. At the start the second voice's registers
+  are written first, later the file's own voice's. A VPK gives the second voice up (cause 0x6A). If there is
+  no second voice, one plays alone with the stream's own pan.
 - **0x37**: the piece that was being read is not sent to the main processor any more, and the defect with the
   endless read is gone (the one after cause 0x42 is not).
 - **0x38** refused because a data read is under way: the packet gets the word 1, not 0, at +0, and that is sent

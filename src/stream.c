@@ -682,10 +682,8 @@ void snd_stop_streams(void) { stop_streams(); }
 
 void snd_end_streaming(void)
 {
-    if (!stream_memory.count) {
-        printf("989snd: there is no streaming to end\n");
+    if (!stream_memory.count)
         return;
-    }
     disc_end_data();
     if (!stop_streams() || !stream_memory.count)    /* another thread has done it meanwhile */
         return;
@@ -762,8 +760,8 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
         file_give_back(f);
         return 0;
     }
-    s->twin = false;
-    s->not_ahead = false;
+    s->twin = left->flags & SND_STREAM_TWO_VOICES && !left->has_right && add_voice(s);
+    s->not_ahead = left->flags & SND_STREAM_NOT_AHEAD;
     s->own_volumes = false;
     s->sound.volume = s->sound.ramp_base = volume * FULL_VOLUME >> 10;
     s->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? 0 : pan;
@@ -791,12 +789,12 @@ static u32 play_stream(const struct queued_file *left, const struct queued_file 
                        s32 channel, u32 behind)
 {
     struct stream *s = behind ? find_stream(behind) : NULL;
-    struct queued_file file = *left;
 
     if (!s)
-        return start_stream_of_call(left, right, volume, pan, channel);
-    file.flags &= ~SND_STREAM_LOOP;
-    return queue_file(s, file, *right);
+        return behind && left->flags & SND_STREAM_ONLY_QUEUE
+                   ? 0 : start_stream_of_call(left, right, volume, pan, channel);
+    s->not_ahead |= !!(left->flags & SND_STREAM_NOT_AHEAD);
+    return queue_file(s, *left, *right);
 }
 
 u32 snd_play_stream(u32 place_1, u32 place_2, s32 offset_1, s32 offset_2, s32 volume, s32 pan, s32 channel,

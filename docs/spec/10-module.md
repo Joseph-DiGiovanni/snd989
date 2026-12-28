@@ -1061,6 +1061,7 @@ must not go on with a number from 0x60 on; it may ignore it. These differ from U
 
 | No. | What it does now | Page |
 |---|---|---|
+| `2C` | play a stream; seven words as in US, with new flags | [70](70-streams.md) |
 | `37`, `38` | changed: what comes of a read that is broken off, and the packet of one that is refused | 70 |
 | `3B` | open the ring; six words: bytes; bytes for each channel in the sound chip, not 0 in voice mode; volume; pan; volume channel; format | [80](80-ring.md) |
 | `54` | nothing; 0 | [30](30-sounds.md) |

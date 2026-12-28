@@ -52,9 +52,9 @@ can not really happen. In bytes:
 | tick | 4096 | 3064 | 1032 | a script of music stops a sound; then grains, see below |
 | commands | 4096 | 3344 | 752 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3096 | 1000 | the load of a bank over another; then grains |
-| transfers | 2048 | 488 | 1560 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 648 | 1400 | the header of a file whose voices are taken from others |
-| disc results | 2048 | 632 | 1416 | the same |
+| transfers | 2048 | 480 | 1568 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 640 | 1408 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 624 | 1424 | the same |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be one at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 288
