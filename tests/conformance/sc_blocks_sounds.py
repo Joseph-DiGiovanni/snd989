@@ -952,6 +952,36 @@ def reverb_fades_cut_short(d):
     d.ticks(20)
 
 
+# ---- from 2.9.5 on ----
+
+
+@scenario(versions=("2.9.5",))
+def registers_from_outside(d):
+    """Commands 0x5C to 0x5F: registers given at the start, read and set; bad numbers and handles."""
+    d.start()
+    b = d.bank(bank(sound([tone(volume=-1), loop_start(delay=4), tone(volume=-1), tone(volume=-4), loop_end()]), sound([wait(3), end()])))
+
+    def play_with(flags, index=0, registers=0x7F402010):
+        return d.cmd(0x5C, b, 0, 0x300, 45, index, 0, 0, 0, 9000 << 16 | 64, registers, flags)
+
+    for flags in 0x7F, 0x43, 0x03, 0x3F, 0x47, 0x4B, 0x53, 0x63:
+        h = play_with(flags)
+        d.check(f"flags {flags:#x}", h != 0)
+        d.check("registers", [d.cmd(0x5D, h, n) for n in (0, 1, 2, 3, 4, -1)])
+        d.ticks(6)
+        d.cmd(0x5E, h, 0, 300)
+        d.cmd(0x5E, h, 3, -20)
+        d.cmd(0x5E, h, 4, 1)
+        d.ticks(4)
+        d.cmd(0x5F, h, 0x32640A50)
+        d.check("registers", [d.cmd(0x5D, h, n) for n in range(4)], [0x50, 0x0A, 0x64, 0x32])
+        d.ticks(5)
+        stop(d, h)
+        d.check("stale", d.cmd(0x5D, h, 0), 0)
+        d.cmd(0x5E, h, 0, 5)
+    d.check("stopped", d.reply[1], 0)
+
+
 # ---- programs at random, and the disc ----
 
 

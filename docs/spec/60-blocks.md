@@ -737,3 +737,12 @@ The version of *Ratchet & Clank*. The differences from US; the scenarios are in 
 page's files that name the version. The format is that of US. The 21 banks of the game have 5397 sounds with 10595
 grains of the types 0x01, 0x04, 0x14 to 0x16, 0x18 to 0x26, 0x28 to 0x2B, so unlike in *Sly Cooper* release parts
 are used. The records' flags are 0 and 1, once 5, and ten times 0x8000, the volume channels 0 and 4.
+
+- **Command `0x5C`** starts a sound from a structure, [30-sounds.md](30-sounds.md). For a block sound, by the
+  mask at +0x28: bit 2 volume (s32 +8), else 1024; bit 3 pan (s32 +12), else -1; bit 4 pitch offset (s16
+  +0x20), else 0; bit 5 bend (s16 +0x22), else 0; bit 6 the four registers (s8 +0x24 to +0x27), else 0. The
+  registers are set before the first grain runs.
+- **Registers from outside**, for a block sound: command `0x5D` (handle, register) returns a register, sign
+  extended; `0x5E` (handle, register, value) sets one, as s8; `0x5F` (handle, 4 bytes) sets all four. An
+  unknown handle, or a register number above 3 for the first two, does nothing and gives 0. They act on that
+  sound alone, not on its children.

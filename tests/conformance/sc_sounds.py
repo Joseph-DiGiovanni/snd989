@@ -442,6 +442,16 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
+@scenario(versions=("2.9.5",))
+def play_by_name_commands_do_nothing(d):
+    d.start()
+    named(d)
+    d.check("result", d.cmd(0x54, 0, 0, 0, 0, *words("same", 16), 900, -1, 0, 0), 0)
+    d.cmd(0x55, 0, 0, 0, 0, *words("same", 16), 900, -1, 0, 0)
+    d.ticks()
+    d.check("voices", d.playing(), [])
+
+
 @scenario(versions=("2.9.3", "2.9.5"))
 def play_by_name_export(d):
     d.start()
@@ -467,6 +477,27 @@ def sound_data(d):
         result = d.cmd(0x56, banks[bank], index, *words(bank_name, 8), *words(sound, 16), at)
         d.check(name, [result, d.sim.ee[at:at + 32].tobytes()])
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
+
+
+@scenario(versions=("2.9.5",))
+def play_from_a_packet(d):
+    d.start()
+    first, second, _ = named(d)
+
+    def packet(bank, sound, flags, volume=700, pan=45, pitch=200, bend=3000, registers=b"\1\2\3\4"):
+        bank = struct.pack("<i4x", bank) if isinstance(bank, int) else bank.ljust(8, b"\0")
+        sound = struct.pack("<h", sound) if isinstance(sound, int) else sound
+        return bank + struct.pack("<ii16shh", volume, pan, sound, pitch, bend) + registers + struct.pack("<I", flags)
+
+    cases = [("all options", packet(second, 1, 0x7F))] + [(f"flag {f}", packet(second, 1, 3 | f)) for f in (0, 4, 8, 16, 32, 64)]
+    cases += [("by names", packet(b"SECOND", b"same", 0)), ("any bank", packet(b"", b"other", 0)), ("no such bank", packet(b"X", b"same", 0)),
+              ("handle and name", packet(first, b"same", 1)), ("no such sound", packet(first, b"other", 1)), ("bad index", packet(first, 7, 3))]
+    for name, data in cases:
+        h = d.cmd(0x5C, data)
+        d.ticks()
+        d.check(name, [int(h != 0), registers(d), [d.cmd(0x5D, h, i) for i in range(4)] if h else 0])
+        d.cmd(0x15, h)
+        d.ticks()
 
 
 # ---- volume, pan, pitch ----

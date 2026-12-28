@@ -597,6 +597,47 @@ s32 bank_send_sound_data(s32 handle, const char *bank_name, s32 index, const cha
     return 1;
 }
 
+u32 snd_play_with(const struct snd_play_params *p)
+{
+    u32 flags = p->flags;
+    struct block_start start = {
+        .volume = flags & SND_WITH_VOLUME ? p->volume : SND_VOLUME_FULL,
+        .pan = flags & SND_WITH_PAN ? p->pan : SND_PAN_OF_BANK,
+        .modifier = flags & SND_WITH_MODIFIER ? p->modifier : 0,
+        .bend = flags & SND_WITH_BEND ? p->bend : 0,
+        .base_volume = -1,
+        .base_pan = -1,
+        .registers = flags & SND_WITH_REGISTERS ? p->registers : NULL,
+    };
+    struct bank *bank = NULL;
+    s32 index;
+    u32 handle = 0;
+    enum voice_call call;
+
+    if (flags & SND_WITH_BANK_HANDLE)
+        bank = bank_of_handle(p->bank.handle);
+    else
+        bank = &bank_of_name(p->bank.name)->head;
+    if (!bank)
+        return 0;
+    if (flags & SND_WITH_INDEX) {
+        index = p->sound.index;
+    } else {
+        struct block_bank *named = (struct block_bank *)bank;
+        if (!is_block_bank(bank) || !bank_find_name(&named, p->sound.name, &index))
+            return 0;
+    }
+    if (!is_block_bank(bank))
+        return snd_play((s32)bank, index, start.volume, start.pan, start.modifier, start.bend);
+    tick_hold();
+    call = voices_wait_for_lock();
+    if (call == CALL_GOES_ON || (call == CALL_HAS_WAITED && bank_is_loaded((s32)bank)))
+        handle = block_play((struct block_bank *)bank, index, &start);
+    voices_end_call(call);
+    tick_release();
+    return handle;
+}
+
 u32 snd_bank_spu_size(s32 handle)
 {
     const struct bank *bank = (const struct bank *)handle;

@@ -3,7 +3,8 @@
 shares with 2.9.3 is checked by the other files."""
 import functools
 import struct
-import harness
+import grains
+import makebank as mb
 from harness import scenario as any_scenario
 
 scenario = functools.partial(any_scenario, versions=("2.9.5",))
@@ -27,11 +28,33 @@ def export(d, ordinal, *arguments):
 
 
 @scenario()
+def commands_and_exports_end(d):
+    """The last command is 0x5F and the last export 118."""
+    d.start()
+    d.cmd(9, 3, 0x155)
+    d.check("results", [(d.cmd(0x0A, 3), d.cmd(n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))[1] for n in range(0x5C, 0x60)])
+    d.check("unsupported in later versions", (d.cmd(0x0A, 3), d.cmd(0x2B))[1])
+    d.check("exports", len(d.sim.exports("snd989")), 119)
+
+
+@scenario()
 def startup_takes_no_flags(d):
     """A second word of command 0 changes nothing: messages stay on."""
     d.start(2)
     d.cmd(0x54, 0, 0, 0)
     d.check("a name that no bank has", d.cmd(0x5C, *struct.unpack("<11I", struct.pack("<8sii16shh4sI", b"NOBODY", 0, 0, b"none", 0, 0, bytes(4), 0))))
+
+
+@scenario()
+def play_by_an_empty_name(d):
+    """No bank means none, and not any bank."""
+    d.start()
+    data = mb.block_bank([mb.sound([mb.play(mb.tone(0))])], names=[("one", 0)], name="FIRST")
+    d.bank(data)
+    packet = lambda name, sound, flags=0: struct.unpack("<11I", struct.pack("<8sii16shh4sI", name, 0, 0, sound, 0, 0, bytes(4), flags))
+    d.check("by its name", d.cmd(0x5C, *packet(b"FIRST", b"one")) != 0, True)
+    d.check("without a bank", d.cmd(0x5C, *packet(b"", b"one")), 0)
+    d.check("unknown sound", d.cmd(0x5C, *packet(b"FIRST", b"two")), 0)
 
 
 @any_scenario()
@@ -47,3 +70,19 @@ def random_registers_with_high_below_low(d):
     show_all(d, sound([goto_random(12, 9), wait(), mark(12), tone(volume=30), wait(), mark(13), tone(volume=90), wait()]),
              sound([goto_random(5, 3), wait(), mark(5), tone(volume=60), wait()]), times=12, ticks=2)
     show_all(d, sound([grain(0x1A, -5), tone(), wait()]), times=12, ticks=6)
+
+
+@any_scenario(versions=("2.9.5",))
+def the_lowest_center_note(d):
+    """-128 has no positive number in 8 bits; its pitch is not near that of -127."""
+    d.start()
+    for center in -128, -127:
+        b = d.bank(grains.bank(grains.sound([grains.tone(center=center), grains.wait()])))
+        h = d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+        d.ticks()
+        for offset in 0, -300, 3000:
+            d.cmd(0x20, h, offset)
+            d.check(f"{center} {offset}", (pitch := d.sim.voices()[-1].pitch) > 1000, center == -128)
+            d.check("pitch", pitch)
+        d.cmd(0x18)
+        d.ticks(2)

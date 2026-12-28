@@ -102,7 +102,11 @@ enum snd_command {
     CMD_SET_RING_VOLUME,
     CMD_LOAD_BANK_IOP,
     CMD_SEND_RING,
-    CMD_RING_SPU_POSITION
+    CMD_RING_SPU_POSITION,
+    CMD_PLAY_WITH,
+    CMD_GET_REGISTER,
+    CMD_SET_REGISTER,
+    CMD_SET_REGISTERS
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -132,6 +136,26 @@ enum {
     SND_STREAM_REVERB = 2,
     SND_STREAM_LOOP = 4,
     SND_STREAM_IGNORE_ERRORS = 0x1000
+};
+
+/* The argument of CMD_PLAY_WITH */
+struct snd_play_params {
+    union {
+        char name[8];
+        s32 handle;
+    } bank;
+    s32 volume, pan;
+    union {
+        char name[16];
+        s16 index;
+    } sound;
+    s16 modifier, bend;
+    s8 registers[4];
+    u32 flags;
+};
+enum {
+    SND_WITH_BANK_HANDLE = 1, SND_WITH_INDEX = 2, SND_WITH_VOLUME = 4, SND_WITH_PAN = 8,
+    SND_WITH_MODIFIER = 0x10, SND_WITH_BEND = 0x20, SND_WITH_REGISTERS = 0x40
 };
 
 /* What a module can hang into the driver */
@@ -296,6 +320,10 @@ void snd_announce_banks(void);                                                  
 s32 snd_load_bank_main(u32 address, u32 spu_address, u32 spu_size);
 void snd_set_ring_volume(s32 volume, s32 pan);
 s32 snd_load_bank_iop(u32 address, u32 spu_address, u32 spu_size);
+u32 snd_play_with(const struct snd_play_params *params);
+s32 snd_get_register(u32 handle, s32 number);                                                       /* 115 */
+void snd_set_register(u32 handle, s32 number, s32 value);
+void snd_set_registers(u32 handle, const s8 *values);
 u32 snd_bank_spu_size(s32 bank);
 
 #endif

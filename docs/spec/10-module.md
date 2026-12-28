@@ -1059,6 +1059,15 @@ for it too.
 **Commands.** There are 96, up to `0x5F`; there is nothing behind it, and nothing checks the number. A replacement
 must not go on with a number from 0x60 on; it may ignore it. These differ from US:
 
+| No. | What it does now | Page |
+|---|---|---|
+| `54` | nothing; 0 | [30](30-sounds.md) |
+| `55` | nothing | 30 |
+| `5C` | play a sound with parameters; takes the place of `54` | 30 |
+| `5D` | get a register of a block sound: handle; register, 0 to 3. The result is the s8, sign-extended | [60](60-blocks.md) |
+| `5E` | set a register: handle; register; value, low s8 of the word | 60 |
+| `5F` | set all four: handle; 4 bytes | 60 |
+
 `2B` still does nothing and gives no result.
 
 **Exports.** There are 119, 0 to 118. 4 takes no argument. 9, 10, 111 and 113 (bank loads) take two more arguments,
@@ -1068,6 +1077,8 @@ nothing. 105 and 106 still find sounds by name. New:
 
 | Ord. | Function | Page |
 |---|---|---|
+| 114 | `5C`: (pointer to its arguments) | 30 |
+| 115, 116, 117 | `5D`, `5E`, `5F` (117 takes a pointer to the values) | 60 |
 | 118 | bytes of a bank's samples in the sound chip: (bank) | [40](40-banks.md) |
 
 **Errors.** `69` (a place given for a bank's samples is too small: size given, size needed; the load goes on) and

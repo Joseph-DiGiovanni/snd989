@@ -50,14 +50,6 @@ static u32 open_ring(const u32 *a)
     return ring_open(a[0], 0, a[1], a[2], a[3], a[4]);
 }
 
-/* The names' words: 1 is not used, 2 and 3 the bank's, both 0 for none, 4 to 7 the sound's. */
-static u32 play_named(const u32 *a)
-{
-    const char *bank_name = a[2] | a[3] ? (const char *)&a[2] : NULL;
-
-    return snd_play_named(a[0], bank_name, (const char *)&a[4], a[8], a[9], a[10], a[11]);
-}
-
 static u32 find_sound_data(const u32 *a)
 {
     return bank_send_sound_data(a[0], (const char *)&a[2], a[1], (const char *)&a[4], a[8]);
@@ -101,8 +93,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
 
     case CMD_PLAY: *result = snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
     case CMD_PLAY_NO_RESULT: snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
-    case CMD_PLAY_NAMED: *result = play_named(a); break;
-    case CMD_PLAY_NAMED_NO_RESULT: play_named(a); break;
+    case CMD_PLAY_NAMED: *result = 0; break;
+    case CMD_PLAY_WITH: *result = snd_play_with((const struct snd_play_params *)a); break;
     case CMD_FIND_SOUND_DATA: *result = find_sound_data(a); break;
     case CMD_PAUSE: snd_pause(a[0]); break;
     case CMD_CONTINUE: snd_continue(a[0]); break;
@@ -130,6 +122,9 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_LEVEL: snd_set_level(a[0]); break;
     case CMD_GET_MUSIC_REGISTER: *result = snd_get_music_register(a[0], a[1]); break;
     case CMD_SET_MUSIC_REGISTER: snd_set_music_register(a[0], a[1], a[2]); break;
+    case CMD_GET_REGISTER: *result = snd_get_register(a[0], a[1]); break;
+    case CMD_SET_REGISTER: snd_set_register(a[0], a[1], (s8)a[2]); break;
+    case CMD_SET_REGISTERS: snd_set_registers(a[0], (const s8 *)&a[1]); break;
 
     case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
     case CMD_PLAY_STREAM: *result = play_stream(a); break;

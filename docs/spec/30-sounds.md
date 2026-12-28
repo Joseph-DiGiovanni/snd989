@@ -706,3 +706,28 @@ while paused 1631 / 1879, 0x1F without a voice 1160, with two children 3713, wit
 ## 2.9.5
 
 The differences from US; `sc_v295.py` and the scenarios of `sc_sounds.py` that name the version check them.
+
+- **0x5C** plays a sound by handle, name or index with only the options that are flagged, and returns the
+  handle as 0x11 does; exported function 114 is the same with the address of the argument. The argument is 44
+  bytes:
+
+  | Offset | Contents |
+  |---|---|
+  | 0x00 | bank name, 8 bytes; or the bank handle in the first 4 (flag 1) |
+  | 0x08 | volume, s32 (flag 4); otherwise 1024 |
+  | 0x0C | pan, s32 (flag 8); otherwise the bank's |
+  | 0x10 | sound name, 16 bytes; or the index as s16 in the first 2 (flag 2) |
+  | 0x20 | pitch modifier, s16 (flag 16); otherwise 0 |
+  | 0x22 | pitch bend, s16 (flag 32); otherwise 0 |
+  | 0x24 | first values of the 4 registers of a block sound (flag 64); otherwise 0 |
+  | 0x28 | flags, u32 |
+
+  An empty bank name does not mean all banks: no bank has it, and the result is 0. A bank handle of 0 with an
+  index must not be used. A line is printed when a bank or sound is not found by its name, and this cannot be
+  turned off.
+- **0x54 and 0x55 do nothing**, and 0x54 gives 0. Export 105 plays by name as in US, 0x56 and export 106 are as in
+  US.
+- **Registers from outside** for block sounds, also with their children left out: **0x5D** (handle, index) returns
+  a register, signed 8 bits; **0x5E** (handle, index, value, low 8 bits) sets one; **0x5F** (handle, then the 4
+  values, one byte each) sets all. The index must be 0 to 3, otherwise 0 is returned or nothing is set. For all
+  other sounds they do nothing and give 0.

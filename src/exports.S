@@ -123,10 +123,10 @@ exports:
         .word   snd_load_bank_main
         .word   snd_set_ring_volume
         .word   snd_load_bank_iop
-        .word   nothing
-        .word   nothing                         /* 115 */
-        .word   nothing
-        .word   nothing
+        .word   snd_play_with
+        .word   snd_get_register                /* 115 */
+        .word   snd_set_register
+        .word   snd_set_registers
         .word   snd_bank_spu_size
         .word   0
 
