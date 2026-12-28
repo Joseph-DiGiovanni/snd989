@@ -5,6 +5,7 @@
 #include "sound.h"
 
 #include "bank.h"
+#include "error.h"
 #include "iop.h"
 #include "ramp.h"
 #include "thread.h"
@@ -61,18 +62,34 @@ struct sound *sound_take_place(enum sound_type type)
     return NULL;
 }
 
-/* NULL for a handle whose sound has ended, and for a number that is none. */
-struct sound *sound_find(u32 handle)
+/* The types that a command has a use for. Handles of others, and one that is none, are looked at only by
+ * commands that do not go by the type, so that they are no errors elsewhere. */
+enum {
+    ANY_TYPE = 0xFF, ALL_TYPES = 0x3F, WITH_NOTE = 1 << SOUND_TONE | 1 << SOUND_BLOCK,
+    WITH_MODIFIER = ALL_TYPES & ~(1 << SOUND_STREAM)
+};
+
+static struct sound *find_of_types(u32 handle, u32 types)
 {
     u32 type = handle >> HANDLE_TYPE_SHIFT & HANDLE_TYPE_MASK,
         index = handle >> HANDLE_PLACE_SHIFT & HANDLE_PLACE_MASK;
     struct sound *s;
 
-    if (type >= SOUND_TYPES || type == SOUND_PART || index >= pools[type].count)
+    if (handle == SND_NO_HANDLE && types == ANY_TYPE) {
+        report_error(ERR_HANDLE);
         return NULL;
+    }
+    if (type >= SOUND_TYPES || type == SOUND_PART || !(types >> type & 1))
+        return NULL;
+    if (index >= pools[type].count) {
+        report_error_with(ERR_HANDLE_PLACE, handle, 0, 0, 0);
+        return NULL;
+    }
     s = place(type, index);
     return s->handle == handle && sound_plays(s) ? s : NULL;
 }
+
+struct sound *sound_find(u32 handle) { return find_of_types(handle, ANY_TYPE); }
 
 /* The row of playing sounds */
 
@@ -258,18 +275,20 @@ bool any_sound_plays_of(const void *from, const void *end)
 
 /* Commands */
 
-struct sound_change sound_begin_change(u32 handle)
+static struct sound_change begin_change(u32 handle, u32 types)
 {
     struct sound_change change = {.call = CALL_GOES_ON};
 
     tick_hold();
-    change.sound = sound_find(handle);
+    change.sound = find_of_types(handle, types);
     if (change.sound)
         change.call = voices_wait_for_lock();
     if (change.call != CALL_GOES_ON)
-        change.sound = change.call == CALL_REFUSED ? NULL : sound_find(handle);
+        change.sound = change.call == CALL_REFUSED ? NULL : find_of_types(handle, types);
     return change;
 }
+
+struct sound_change sound_begin_change(u32 handle) { return begin_change(handle, ANY_TYPE); }
 
 void sound_end_change(struct sound_change change)
 {
@@ -301,7 +320,7 @@ u32 snd_is_playing(u32 handle)
 
 void snd_pause(u32 handle)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, ALL_TYPES);
     struct sound *s = change.sound;
 
     if (s)
@@ -311,7 +330,7 @@ void snd_pause(u32 handle)
 
 void snd_continue(u32 handle)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, ALL_TYPES);
     struct sound *s = change.sound;
 
     if (s)
@@ -363,10 +382,10 @@ void snd_stop_sound(u32 handle)
 
 void snd_stop_all(void)
 {
-    enum { POLL = 8000 };       /* microseconds */
     static const u32 all_voices[CORES] = {0xFFFFFF, 0xFFFFFF};
     struct sound_walk walk;
     struct sound *s;
+    bool told = false;
     enum voice_call call;
 
     tick_hold();
@@ -387,8 +406,12 @@ void snd_stop_all(void)
     voices_unlock();
     voices_end_call(call);
     tick_release();
-    while (*(struct sound *volatile *)&first_sound)
-        DelayThread(POLL);
+    while (*(struct sound *volatile *)&first_sound) {
+        if (!told)
+            printf("989snd: waiting for all sounds to stop\n");
+        told = true;
+        DelayThread(SLOW_POLL);
+    }
 }
 
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)
@@ -407,7 +430,7 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 
 void snd_set_volume_pan(u32 handle, s32 volume, s32 pan)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, ALL_TYPES);
     struct sound *s = change.sound;
 
     if (s)
@@ -429,23 +452,23 @@ static void set_modifier(struct sound *s, s16 modifier)
 
 void snd_set_note(u32 handle, s32 note)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, WITH_NOTE);
     struct sound *s = change.sound;
 
-    if (s && class_of(s)->set_note)
+    if (s)
         class_of(s)->set_note(s, note);
     sound_end_change(change);
 }
 
 s32 snd_get_note(u32 handle)
 {
-    const struct sound *s = sound_find(handle);
-    return s && class_of(s)->get_note ? class_of(s)->get_note(s) : 0;
+    const struct sound *s = find_of_types(handle, WITH_NOTE);
+    return s ? class_of(s)->get_note(s) : 0;
 }
 
 void snd_set_bend(u32 handle, s32 bend)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, WITH_NOTE);
     struct sound *s = change.sound;
 
     if (s)
@@ -455,13 +478,13 @@ void snd_set_bend(u32 handle, s32 bend)
 
 s32 snd_get_bend(u32 handle)
 {
-    const struct sound *s = sound_find(handle);
-    return s && class_of(s)->get_bend ? class_of(s)->get_bend(s) : 0;
+    const struct sound *s = find_of_types(handle, WITH_NOTE);
+    return s ? class_of(s)->get_bend(s) : 0;
 }
 
 void snd_set_modifier(u32 handle, s32 modifier)
 {
-    struct sound_change change = sound_begin_change(handle);
+    struct sound_change change = begin_change(handle, WITH_MODIFIER);
     struct sound *s = change.sound;
 
     if (s)
@@ -482,9 +505,9 @@ u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s
     struct sound *s = change.sound;
 
     if (s) {
-        if (what & (SND_SET_VOLUME | SND_SET_PAN))
-            set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP,
-                           what & SND_SET_PAN ? pan : SND_PAN_KEEP);
+        bool pan_now = (what & (SND_SET_PAN | SND_SET_PAN_SMOOTHLY)) == SND_SET_PAN;
+        if (pan_now || what & SND_SET_VOLUME)
+            set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP, pan_now ? pan : SND_PAN_KEEP);
         if (what & SND_SET_PAN_SMOOTHLY)
             ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_HALF_CIRCLE);
         if (what & SND_SET_MODIFIER)

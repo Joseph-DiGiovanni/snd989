@@ -15,6 +15,9 @@ bool thread_is_own(int thread);
 
 int sema_make(int initial);
 
+/* What a thread waits a long time for is looked at this often, in microseconds. */
+enum { SLOW_POLL = 33000 };
+
 /* Waits for something that has no wakeup of its own. */
 static inline void wait_a_little(void) { DelayThread(1000); }
 

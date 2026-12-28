@@ -85,8 +85,9 @@ s32 snd_start_ticks(void)
 void snd_stop_ticks(void)
 {
     stop_timer = true;
-    while (!timer_stopped)
-        wait_a_little();
+    do {
+        DelayThread(SLOW_POLL);
+    } while (!timer_stopped);
     StopHardTimer(timer);
     FreeHardTimer(timer);
     thread_end(thread);

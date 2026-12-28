@@ -904,7 +904,7 @@ s32 snd_stream_files_left(u32 handle)
 s32 snd_has_stream_begun(u32 handle)
 {
     const struct stream *s = find_stream(handle);
-    return s && !stream_is_ending(s) && s->has_begun;
+    return s ? s->has_begun : -1;
 }
 
 /* Times in 1/1024ths of a second */

@@ -49,12 +49,12 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 2888 | 1208 | a script of music stops a sound; then grains, see below |
-| commands | 4096 | 3152 | 944 | five batches in each other, the last with the load of a bank over another; then grains |
-| bank loads | 4096 | 2904 | 1192 | the load of a bank over another; then grains |
-| transfers | 2048 | 456 | 1592 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 600 | 1448 | the header of a file whose voices are taken from others |
-| disc results | 2048 | 584 | 1464 | the same |
+| tick | 4096 | 2936 | 1160 | a script of music stops a sound; then grains, see below |
+| commands | 4096 | 3200 | 896 | five batches in each other, the last with the load of a bank over another; then grains |
+| bank loads | 4096 | 2952 | 1144 | the load of a bank over another; then grains |
+| transfers | 2048 | 504 | 1544 | a stream's first piece has arrived, and the file starts |
+| disc reads | 2048 | 648 | 1400 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 632 | 1416 | the same |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be one at a
 time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 272

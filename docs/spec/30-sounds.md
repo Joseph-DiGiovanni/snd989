@@ -20,7 +20,7 @@ a type does while it plays is on its own page. Command numbers are those of the 
 | 5 | block sound | 0x11, block bank | 64 with children | [60-blocks.md](60-blocks.md) |
 
 The ring for movies ([80-ring.md](80-ring.md)) is not a sound: it has no handle, and no command on this page
-reaches it.
+reaches it, except that 0x18 silences its voices too.
 
 ## Handles
 
@@ -57,12 +57,21 @@ not have one. Every command that takes a handle accepts it as a sound that plays
 - 0x31, 0x32 and 0x33 divide by 0 and stop the sound processor for a stream that has ended.
 
 **A replacement should treat every handle with bit 31 cleared as stale**, for all commands and without an
-error.
+error (the index is checked as below).
 
-No handle reports an error: 0xFFFFFFFF and an index beyond the pool are stale like any other wrong handle, and so is
-one of type 3, or of a type from 6 on. Handle 0 reads as type 0, index 0 and is stale. The pool sizes are 48, 32, 4,
-the number of streams set up, and 64. The original does not check the index and compares the handle with whatever memory
-lies there, for a stream before 0x2A with low memory. A replacement should check it.
+Two cases report an error through the module's error report:
+
+| Handle | Error code | First value |
+|---|---|---|
+| 0xFFFFFFFF | 100 | 0 |
+| type 0, 1, 2, 4 or 5 with an index beyond the pool | 101 | the handle |
+
+The pool sizes are 48, 32, 4, the number of streams set up, and 64. The other values are 0.
+
+After the error the handle counts as stale. A handle of type 3, or of a type from 6 on, is stale without an
+error. Handle 0 reads as type 0, index 0 and is stale. The pool is only looked at if the command has a use
+for the handle's type (the routing table below); 0x15, 0x19, 0x21 and the four ramps 0x22 to 0x25 look for
+every type.
 
 ## Playing
 
@@ -110,11 +119,11 @@ The volume at the start, on a scale of 0 to 127, is
 
     min(127, floor(volume * record volume / 1024))
 
-It has no lower limit, and a negative volume has no special meaning here, unlike in 0x1B. A block sound with a
-negative volume is silent, because its tones limit the volume to 0 ([60-blocks.md](60-blocks.md)). Music with a
-negative volume is not: it plays as loud as with the positive one, with both sides' volumes negative (the phase
-reversed). The pan is kept as given, and is brought to 0-359 where it is used (see [20-voices.md](20-voices.md)
-for a defect with that). Sequences and groups ignore the pitch bend.
+It has no lower limit, and a negative volume has no special meaning here, unlike in 0x1B. A block sound with
+a negative volume is silent, because its tones limit the volume to 0 ([60-blocks.md](60-blocks.md)). Music
+with a negative volume is not: it plays as loud as with the positive one, with both sides' volumes negative
+(the phase reversed). The pan is kept as given, and is brought to 0-359 where it is used. Sequences and
+groups ignore the pitch bend.
 
 The sound's voices are keyed on in the next tick ([20-voices.md](20-voices.md)). A block sound runs its
 first grains inside the command, up to the first grain with a delay.
@@ -126,6 +135,53 @@ tones of the program are looked at; each whose lowest and highest note enclose t
 starts one voice, in the order of the program. A program number that the bank does not have reports error 78
 and starts nothing. Tones that get no voice are left out. The sound ends when its last voice has ended, been
 stolen or been keyed off: its handle is stale from the key-off on, though the release can still be heard.
+
+### 0x54 and 0x55: by name
+
+0x54 returns the handle; 0x55 has no result. Only block banks have names.
+
+| Word | Meaning |
+|---|---|
+| 0 | bank handle, or 0 |
+| 1 | not used |
+| 2-3 | bank name, 8 bytes; all 0 for none |
+| 4-7 | sound name, 16 bytes |
+| 8-11 | volume, pan, pitch modifier, pitch bend, as words 2 to 5 of 0x11 |
+
+- With a bank handle the bank name is ignored. A bank that is not a block bank gives 0. The value -1 is not
+  special here and must not be used.
+- Without a bank handle but with a bank name, the first bank in the list whose name has the same 8 bytes is
+  used. If there is none, the driver prints that it did not find the named bank, and returns 0.
+- Without both, all block banks are searched in list order, and the first that has the sound is used.
+
+Banks without names ([40-banks.md](40-banks.md)) are passed over; one given by handle has no sound of any
+name. If the sound is not found, the driver prints that it did not find the sound, with its name, and the
+result is 0. Otherwise the sound is played as 0x11 plays it.
+
+A name matches if all 16 bytes are the same, so what follows a shorter name's end counts. The names are
+found through a table of 32 entries. The entry is the sum of the name's bytes 0, 4, 8 and 12, read as
+signed, mod 32. It is not made positive: a name whose sum is negative (it has bytes from 0x80 on) reads
+before the table, so names must be ASCII. The list a table entry leads to ends at a name whose first 4 bytes
+are 0.
+
+### 0x56: a sound's data record
+
+This copies the 16 bytes of data that a block bank can hold for each sound ([40-banks.md](40-banks.md)) to
+the main processor's memory. The driver does not use them itself.
+
+| Word | Meaning |
+|---|---|
+| 0 | bank handle, or 0 to use the bank name |
+| 1 | index of the sound, or -1 to use the sound name |
+| 2-3 | bank name, 8 bytes |
+| 4-7 | sound name, 16 bytes |
+| 8 | address in the main processor's memory for the 16 bytes |
+
+The result is 1 after the copy has finished, and 0 if the bank or the sound was not found (with the same
+messages as 0x54) or if the bank is not a block bank. If the transfer cannot be queued, error 99 is reported
+and the result is 0 *(read, not run)*. With word 0 equal to 0 the bank name is always used, also when it is
+all 0: the command cannot search every bank, though the exported function can when it gets no bank name,
+sound -1 and a sound name. Neither the index nor whether the bank has such data is checked.
 
 ## What each command does by type
 
@@ -189,22 +245,20 @@ The sound volume is limited to 127 at the top. It is kept as 16 bits. For a stre
 formula is 127. The channel volume (0x09) is not part of the sound volume: it is applied for each voice
 after this ([20-voices.md](20-voices.md)).
 
-Block sounds keep their *own volume* V, on the scale of 0 to 127, without the part of the LFOs:
+Block sounds do not keep a sound volume but a *relative volume* R, with 1024 for the bank's volume:
 
-- at the start V = min(127, floor(volume * base / 1024)), with 1024 for the volume 0x7FFFFFFF, where base is the
+- volume 0 or more: R = volume;
+- volume negative: R = floor(-volume * 1024 / 127);
+- sound volume = floor(R * base / 1024) + volume offset of the LFOs, limited to 0..127, where base is the
   record's volume (for a child, the volume its parent gave it);
-- 0x1B with a volume from 0 on: V = floor(volume * base / 1024);
-- 0x1B with a negative volume: V = -volume, whatever the base, as for the other types;
-- 0x7FFFFFFF keeps V;
-- after each of them V is at most 127. The new value is cut to 16 bits, signed, before that: -65600 gives 64, and
-  a volume of -32768 gives silence;
-- sound volume = V + volume offset of the LFOs, limited to 0..127;
 - pan = pan given + pan offset of the LFOs, brought to 0..359.
 
-If the sound is the head of a family (see below), each other member is first given the same volume and pan words
-as they came in the command, before the head, and also if nothing changes for the head. With a volume from 0 on,
-each works out V with its own base; with a negative one all get the same V, and a pan of -1 gives each its own
-pan. For the bases of children see [60-blocks.md](60-blocks.md).
+So a negative volume does include the base volume for a block sound: -127 is the bank's volume, not full
+volume. If neither the resulting volume nor the pan differs from before, R is kept but nothing is written
+and no child is changed. Otherwise, if the sound is the head of a family (see below), each other member is
+given the volume floor(R * base / 127), with R and base of the head, and the pan word as it came in the
+command, so -1 gives each its own pan. Then the head's voices are updated. The priority of its tones can
+depend on R too ([60-blocks.md](60-blocks.md)).
 
 ### 0x1E, 0x1F, 0x20: pitch
 
@@ -229,7 +283,7 @@ or 0 if it is stale (then nothing is changed).
 |---|---|
 | 1 | set the volume (values as in 0x1B) |
 | 2 | set the pan at once (values as in 0x1B) |
-| 4 | move the pan smoothly: as 0x23 with direction 0, time 30, mode 4. With flag 2 as well the pan is set at once, and the smooth move then finds nothing to do |
+| 4 | move the pan smoothly: as 0x23 with direction 0, time 30, mode 4. Wins over flag 2 |
 | 8 | set the pitch modifier |
 | 16 | set the pitch bend |
 
@@ -301,9 +355,21 @@ there. Values from 0 on are the ones to use otherwise.
   can only be raised to 63 by a ramp to 1024, while 0x1B with 1024 gives 127.
 - **Group music**: base is 0, because the driver does not set it for this type.
   Every ramp of a group's volume therefore goes to silence, whatever volume is asked for.
-- **Block sounds**: each step sets the volume n as 0x1B with the volume -n does, and that gives n, so the next step
-  starts from n (with the LFO offset, limited to 0..127). As each member of a family gets n itself, the first step
-  brings all of them to the same loudness, a quiet child up to that of the head.
+- **Block sounds**: each step sets the volume n as 0x1B with the volume -n does, so the volume the next step
+  starts from is
+
+      floor(floor(n * 1024 / 127) * base / 1024) + LFO offset, limited to 0..127
+
+  and not n. Without an offset this is less than n, except for n = 0 and for n = 127 with base 127. The
+  effect is large and a game can hear it:
+  - Fades down are much faster than asked for. From full volume to silence in "240 ticks" takes 64 ticks
+    with base 127 (a step every tick, volumes 125, 123, 121, ...) and 24 ticks with base 100 (a step every 2
+    ticks, volumes 77, 59, 45, 34, 25, 18, 13, 9, 6, 3, 1, 0).
+  - Slow rises never arrive. With base 127, a rise of 1 per step stays where it is for good (unless the
+    target is just 1 away), and one of 2 per step climbs by 1. With a smaller base the volume stops where
+    the loss equals the step. The ramp then goes on until it is replaced or the sound ends.
+  - The ramp ends when n is the target, so the last volume is too low as well. With base 100, a ramp to 512
+    has the target 50 and leaves the volume at 39.
 
 **The end of a fade to -4.** The step that arrives at 0 sets the volume to 0, ends the ramp, and the sound
 is stopped in the same tick: its voices are released, as with 0x15, but *its followers are not stopped*. For
@@ -314,14 +380,11 @@ For group music, the sequences that play go on in the same way at volume 0, thou
 ended. They still run their events, and their scripts then work on wrong memory, because there is no group
 any more *(the scripts: read, not run)*. Starting the group again gives a new handle, but no music: a
 sequence that still plays is left alone, silent, and if it is the one that the music goes to, the group ends
-at once. Only 0x18 clears this: the sequences play on from memory that is free
-when the music is unloaded, also by export 30. **A new driver should stop the group's sequences
+at once. Only 0x18 or unloading the music clears this. **A new driver should stop the group's sequences
 together with the group here**, as 0x15 does; then a new start plays. The other ways to end a group work:
 0x15, and -4 with ticks 0.
 
-With ticks 0, -4 stops the sound at once, followers included, as 0x15 does, but ends a volume ramp that is under way
-before that. If the stop leaves the sound playing with its release part, the volume stays where it is, while a ramp goes
-on after 0x15.
+With ticks 0, -4 stops the sound at once, followers included, as 0x15 does.
 
 Three cases of -4 do not stop the sound:
 
@@ -418,13 +481,14 @@ in which it has no sequence left.
   sound chip for it is under way ([70-streams.md](70-streams.md)). Until then 0x19 still returns the handle.
 
 **0x18** (no words) stops everything and waits. First it stops every sound as 0x15 does, but silences the
-voices at once instead of releasing them. Then it silences all 48 voices, those of streams and
+voices at once instead of releasing them. Then it silences all 48 voices, those of streams, the ring and
 [20-voices.md](20-voices.md)'s direct voices included. If a sound is still left (a stream being read, a
-block sound running the grains after its stop marker), it looks every 8 ms whether one is left. The command returns only
-when none is, and holds up all commands behind it.
+block sound running the grains after its stop marker), it prints that it is waiting for all sounds to stop,
+waits 33 ms at a time while printing a dot for each further round, and prints that it is done when none is
+left. The command returns only then, and holds up all commands behind it.
 
 Unloading a bank stops the sounds that play from its records, with their followers, and silences them at
-once, music that was loaded with the bank included ([40-banks.md](40-banks.md)).
+once; music that was loaded with the bank is stopped before that and released ([40-banks.md](40-banks.md)).
 Stopping a bank's sounds is also an exported function, with a word that chooses between silence (not 0) and
 release (0).
 
@@ -486,11 +550,10 @@ done for each voice found comes on top. The operations with a pass, and what a p
 
 So one value set costs about 900 instructions for its pass, and a stop about 1050.
 
-- **Values.** 0x1B makes one pass for volume and pan together; 0x1E, 0x1F and 0x20 make one each. 0x21 makes one
-  for volume and pan together, one for the modifier and one for the bend, so three with all of them: about 2700
-  instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan as before. It
-  goes to each child all the same, which makes none either if it stays as it is. The modifier, the bend and the
-  note are not compared, and always make their pass.
+- **Values.** 0x1B makes one pass for volume and pan together; 0x1E, 0x1F and 0x20 make one each. 0x21 makes
+  one for volume and pan together, one for the modifier and one for the bend, so three with all of them:
+  about 2700 instructions. A 0x1B or 0x21 that has nothing to set makes none: with the same volume and pan
+  as before. The modifier, the bend and the note are not compared, and always make their pass.
 - **Families.** Each sound that gets the value makes its own passes. With two children playing, 0x1F makes
   three, and 0x21 with volume, modifier and bend makes nine. 0x1E, which children do not get, makes one.
 - **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and
@@ -523,14 +586,14 @@ one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty 
 
 | | Instructions |
 |---|---|
-| 0x1B with a new volume | 1426 / 1896 |
-| 0x1F | 1288 / 1544 |
-| 0x21, new volume, modifier and bend | 4014 / 4996 |
-| 0x15 | 1586 / 1748 |
-| 0x15 while paused | 1631 / 1879 |
-| 0x1F, no voice | 1160 |
-| 0x1F, two children, a voice each | 3713 |
-| 0x1F, stale handle | 129 |
+| 0x1B with a new volume | 1472 / 2010 |
+| 0x1F | 1301 / 1557 |
+| 0x21, new volume, modifier and bend | 4099 / 5149 |
+| 0x15 | 1603 / 1780 |
+| 0x15 while paused | 1650 / 1898 |
+| 0x1F, no voice | 1173 |
+| 0x1F, two children, a voice each | 3748 |
+| 0x1F, stale handle | 145 |
 
 ## Exported functions
 
@@ -549,16 +612,18 @@ same order, and return the same results:
 | 31 | 0x18 | 43 | 0x25 |
 | 32 | 0x1B | 67 | 0x16 |
 | 33 | 0x1E | 68 | 0x17 |
-| 34 | 0x1C | | |
-| 35 | 0x1D | | |
+| 34 | 0x1C | 105 | 0x54 |
+| 35 | 0x1D | 106 | 0x56, see below |
 
 Function 37 returns, for tone sounds and block sounds, the bend set from outside, without the LFOs'; for
-other types and stale handles 0.
+other types and stale handles 0. Functions 105 and 106 take pointers to the names; a null bank pointer means
+no bank name. Function 105 takes (bank, bank name, sound name, volume, pan, pitch modifier, pitch bend).
+Function 106 takes (bank, bank name, index, sound name, address in IOP memory for the 16 bytes).
 
 ## 2.6.8
 
-The differences from 2.8.2, which the rest of this page describes. `sc_sounds26.py` and the scenarios that name
-the version check it.
+The differences from 2.8.2, the section behind this one. `sc_sounds26.py` and the scenarios that name the
+version check it.
 
 - **No families of block sounds.** No block sound starts another ([60-blocks.md](60-blocks.md)), so what is said
   of heads, followers and children holds for groups of music only.
@@ -567,10 +632,73 @@ the version check it.
   by a command, a ramp, a grain or an oscillator: it counts as 0 from then on. Until then it is heard. The bend
   of the start stays. 0x20 sets a modifier that stays. A replacement has to do the same.
 - **Changes in a pause are written at once** to the voices of all types, see [20-voices.md](20-voices.md).
-  Grains, events and ramps stand still as in 2.8.2.
+  Grains, events and ramps stand still as in later versions.
 - *Defect:* **tone sounds with fewer free voices than tones.** If the voices a tone sound has got so far are all
   taken by its own later tones, the original forgets which record it plays: 0x1B then reads low memory and makes
   it silent, and other commands can hang the driver. A replacement does as 2.8.2.
-- **Costs**, as in the table above, with 1 / 3 voices: 0x1B with a new volume 1401 / 1845, 0x1F 1272 / 1520,
+- **Costs**, as in the table of US, with 1 / 3 voices: 0x1B with a new volume 1401 / 1845, 0x1F 1272 / 1520,
   0x21 with new volume, modifier and bend 3957 / 4897, 0x15 1580 / 1730, 0x15 while paused 1716 / 1950, 0x1F
   without a voice 1148, with a stale handle 129.
+
+## 2.8.2
+
+The differences from US, which is 2.9.3. All else on this page up to here holds; `sc_sounds28.py` and the
+scenarios that name the version check it.
+
+- **Handles.** No handle reports an error: 0xFFFFFFFF and an index beyond the pool are stale like any other wrong
+  handle, and the codes 0x64 and 0x65 do not exist. 0x19 still answers -1 with -1. The original does not check the
+  index and compares the handle with whatever memory lies there, for a stream before 0x2A with low memory. A
+  replacement should check it.
+- **By name.** There is no 0x54, 0x55 and 0x56, and no export 105 and 106. Sounds are started by index only. For
+  what becomes of such a command see [10-module.md](10-module.md).
+- **0x21.** Flag 4 does not win over flag 2. With both the pan is set at once, and the smooth move then finds
+  nothing to do.
+- **0x22 with -4 and 0 ticks** ends a volume ramp that is under way before it stops the sound. If the stop
+  leaves the sound playing with its release part, the volume stays where it is; in US the ramp goes on. 0x15
+  leaves the ramp alone, as in US.
+- **0x18** prints nothing, and looks every 8 ms, not every 33, whether a sound is left.
+- **Pan at the start of a tone sound**, and in 0x1B and ramps for one, is not brought up into the range. If it and
+  the pans of the tone and the program add up to less than -90, the original reads its volumes outside the table,
+  and any loudness can come out. A replacement brings it into 0..359 as in US. For block sounds and
+  the ring see [20-voices.md](20-voices.md).
+- **Volumes of the voices** are a little lower, 8126 instead of 8190 for a full sound in the middle
+  ([20-voices.md](20-voices.md)).
+
+### Volume of block sounds
+
+A block sound does not keep the relative volume R, but its *own volume* V, on the scale of 0 to 127:
+
+- at the start V = min(127, floor(volume * base / 1024)), with 1024 for the volume 0x7FFFFFFF;
+- 0x1B with a volume from 0 on: V = floor(volume * base / 1024);
+- **0x1B with a negative volume: V = -volume**, whatever the base. So it means the same as for the other types:
+  -127 is full volume, and not the bank's;
+- 0x7FFFFFFF keeps V;
+- after each of them V is at most 127. The new value is cut to 16 bits, signed, before that: -65600 gives 64, and
+  a volume of -32768 gives silence;
+- sound volume = V + volume offset of the LFOs, limited to 0..127.
+
+If the sound is the head of a family, each other member is first given **the same volume and pan words as they
+came in the command**, before the head, and **also if nothing changes for the head**. With a volume from 0 on,
+each works out V with its own base; with a negative one all get the same V. For the bases of children see
+[60-blocks.md](60-blocks.md).
+
+**Ramps of the volume (0x22)** set the volume n as 0x1B with -n does, and here this gives n. So for block sounds
+the next step starts from n (with the LFO offset, limited to 0..127), nothing is lost on the way, and fades and
+rises take the time that "Stepping" gives: from 100 to 0 in 200 ticks goes down by 1 every 2 ticks. What the US
+text says of fades that are too fast, rises that never arrive and a last volume that is too low is not so here. As
+each member of a family gets n itself, the first step brings all of them to the same loudness, a quiet child up to
+that of the head.
+
+### Groups left behind by a fade
+
+The sequences of a group that go on at volume 0 after a fade to -4 are not stopped when their music is unloaded,
+nor by export 30: they play on from memory that is free, until 0x18. (A group that still plays takes its sequences
+along, as in US.) A replacement that stops the sequences together with the group, as asked above, does not meet
+this.
+
+### Costs
+
+The passes are those of US, with one more case: 0x1B and 0x21 go to each child also if nothing changes for the
+head, and make no pass for a member that stays as it is. As in the table above, with 1 / 3 voices: 0x1B with a new
+volume 1426 / 1896, 0x1F 1288 / 1544, 0x21 with new volume, modifier and bend 4014 / 4996, 0x15 1586 / 1748, 0x15
+while paused 1631 / 1879, 0x1F without a voice 1160, with two children 3713, with a stale handle 129.

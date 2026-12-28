@@ -12,7 +12,7 @@ import zlib
 
 import grains
 import makebank as mb
-from harness import SINCE_282, VERSIONS, scenario
+from harness import SINCE_282, SINCE_293, VERSIONS, scenario
 
 CUED, REVERB, LOOP = 1, 2, 4
 H = 4096
@@ -575,6 +575,16 @@ def queue(buffers):
 
 for _n in (1, 2, 3):
     stream_scenario(name=f"stream queue with {_n} buffers")(queue(_n))
+
+
+@stream_scenario(versions=SINCE_293)
+def stream_queue_of_pairs(d):
+    setup(d, 4)
+    handle = play(d, "two", "two")
+    play(d, "short", "tiny", behind=handle, what="queued")
+    play(d, "middle", "middle", behind=handle, what="queued")
+    follow(d, handle, 500, 10)
+    finish(d, handle)
 
 
 @stream_scenario()
