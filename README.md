@@ -13,21 +13,20 @@ has the rules, and [docs/spec/](docs/spec/README.md) the description.
 
 | Takes the place of | Commands | Exports | Memory when loaded | Original |
 |---|---|---|---|---|
-| version 2.8.2 | 84 | 105 | 125,776 bytes | 145,952 bytes |
+| version 2.9.3 | 92 | 114 | 135,328 bytes | 153,636 bytes |
 
 It was compared with the original in a simulator: what it writes to the sound chip in each tick, what it
 reads from the disc and when, and what it answers.
 
-- All 670 scenarios of the conformance tests agree. They reach 97 % of the code.
-- All sounds, music and streams of the disc agree: 77 minutes.
-- All 1,000 plans of some 400 random commands each agree, four of them only at another speed of the processor:
-  that depends on chance in time. One ends early, where the original has a fault that this driver has not.
+- All 652 scenarios of the conformance tests agree. They reach 96.5 % of the code.
+- All sounds, music and streams of the disc agree: 301 minutes.
+- All 1,000 plans of some 400 random commands each agree. In 10 of them something comes up to 0.4 ms sooner or
+  later, and 27 agree only at another speed of the processor: that depends on chance in time.
 - Every kind of stream was ended in every way at each tick of its start: nothing faults or stays behind.
 
-It has also run in PCSX2, on a disc image with the original replaced: through the prototype's nine levels,
-reached by the map, 15 minutes. Nothing hung. In the runs whose sound was compared with the original, none
-was missing. PCSX2 can not draw the prototype's 3D picture, so this was done without it. **It has not been
-run on a console yet.**
+It has also run in PCSX2, on a disc image with the original replaced: from the start into the first level,
+2 and a quarter minutes. Nothing hung. In the runs whose sound was compared with the original, none was
+missing. Nothing after that was played. **It has not been run on a console yet.**
 
 Some faults of the original are not in this driver: those that hang the console, write outside their memory or
 leak something. Others are kept, because a game can depend on them. The specification says at each one which
@@ -71,9 +70,15 @@ the processor's pipeline.
 
 ## Version
 
-This follows version 2.8.2, the one of a prototype of *Sly Cooper and the Thievius Raccoonus* of May 19, 2002,
-tag `v2.8.2`. Version 2.6.8, the one of *Jak and Daxter: The Precursor Legacy*, is at tag `v2.6.8`. The
-specification and the conformance tests are about both.
+This follows version 2.9.3, the one of *Sly Cooper and the Thievius Raccoonus*, tag `v2.9.3`. Earlier versions
+are at their tags:
+
+| Tag | Game |
+|---|---|
+| `v2.8.2` | a prototype of *Sly Cooper*, of May 19, 2002 |
+| `v2.6.8` | *Jak and Daxter: The Precursor Legacy* |
+
+The specification and the conformance tests are about all of them.
 
 ## License
 
