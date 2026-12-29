@@ -326,6 +326,45 @@ def pieces_to_a_place(d):
     d.check("memory", d.cmd(0x4A), whole)
 
 
+@scenario(versions=("3.1.4",), iso=disc, options=dict(root=tempfile.gettempdir()))
+def sound_memory_of_the_caller(d):
+    """The last argument of exports 9, 10, 111, 113 and 129: the sound chip's memory is the caller's, neither taken nor
+    given back."""
+    d.start()
+    catch_errors(d)
+    data = effects(1)
+    size = struct.unpack_from("<6I", data)[5]
+    main, room = d.ee_data(data), d.sim.alloc(len(data))
+    d.sim.write(room, data)
+    whole = 0x1FAFC0
+    mine = d.cmd(0x47, 0x1000)
+    for place in (mine, 0x3000):        # one that nobody could have been given
+        for ordinal, words in ((111, (main,)), (113, (room,)), (129, (room, len(data)))):
+            bank = export(d, ordinal, *words, place, 0, 1)
+            d.check(f"loaded by {ordinal}", bank != 0, True)
+            d.check("free", d.cmd(0x4A), whole - 0x1000)
+            sound_memory(d, data[-size:], at=place)
+            sounds(d, bank)
+            d.cmd(6, bank)
+            d.check("still taken", d.cmd(0x4A), whole - 0x1000)
+    with files(bank=data) as folder:
+        title = name(folder, "bank")
+        d.sim.write(at := d.sim.alloc(len(title)), title)
+        for words in (9, at, 0), (10, 20, 0):
+            bank = export(d, *words, mine, 0, 1)
+            d.check(f"loaded by {words[0]}", (bank != 0, d.cmd(0x4A)), (True, whole - 0x1000))
+            d.cmd(6, bank)
+            d.check("still taken", d.cmd(0x4A), whole - 0x1000)
+    data = effects(1, flags=0, spu=0x3000)      # the place in the header counts as well
+    d.sim.write(room, data)
+    bank = export(d, 113, room, 0, 0, 1)
+    d.check("at the header's place", (bank != 0, d.cmd(0x4A)), (True, whole - 0x1000))
+    sound_memory(d, data[-size:], at=0x3000)
+    d.cmd(6, bank)
+    d.check("still taken", d.cmd(0x4A), whole - 0x1000)
+    errors(d, "errors")
+
+
 @scenario(versions=NEW, options=dict(other_fault=harness.EE_DATA + 1000))
 def main_memory_that_can_not_be_read(d):
     """A bank whose fetch from the main processor is refused: the container, the body, the samples."""
@@ -412,6 +451,28 @@ def sequence_files(d):
         d.check("old", (d.cmd(4, 0, name(folder, "old")), d.cmd(0x52)), (0, 0x107))
         errors(d, "refused", 0x79)
     d.check("memory", d.sim.call("sysmem", 8) - free, 0)
+
+
+@scenario(versions=("3.1.4",), music=False)
+def music_banks_without_sequences(d):
+    """The third part of a bank is left out with error 0x82; the rest loads and can not be played."""
+    d.start()
+    catch_errors(d)
+    for title, data in ("single", song(single=True)), ("group", song()), ("old group", song(1)):
+        bank = d.bank(data, link=False)
+        d.check(title, bank != 0, True)
+        errors(d, "errors", 0x82)
+        d.cmd(8)
+        errors(d, "link", (0x5A, struct.unpack("<I", b"SONG")[0]))
+        d.check("starts", play(d, bank), 0)
+        d.cmd(6, bank)
+        d.check("sound memory", d.cmd(0x4A), 0x1FAFC0)
+    data = song()
+    d.check("in pieces", pieces(d, data, len(data) - 100), [0, 0])
+    errors(d, "errors", 0x82, 0x82)
+    d.check("given up", (d.load(0x6A, 0, 0, 0, 0), d.cmd(0x4A)), (0, 0x1FAFC0))
+    d.check("sequence files", (d.load(4, 0, b"x\0\0\0"), d.cmd(5, 100, 0)), (0, 0))
+    errors(d, "no errors")
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.1.3", "3.1.4"))

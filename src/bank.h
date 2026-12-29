@@ -9,11 +9,10 @@
 
 /* The offsets of the file are made into pointers at loading. */
 enum { TAG_BLOCK_BANK = TAG('S', 'B', 'l', 'k'), TAG_MUSIC_BANK = TAG('S', 'B', 'v', '2') };
-enum { TAG_SEQUENCE = TAG('M', 'I', 'D', ' '), TAG_GROUP = TAG('M', 'M', 'I', 'D') };
 
 enum bank_flags {
     BANK_CHOOSES_ADDRESS = 4,   /* the driver decides where the samples go */
-    BANK_HAS_MUSIC = 8,         /* the driver's: loaded with sequences of its own */
+    BANK_PLACE_OF_CALLER = 8,   /* the driver's: the memory for the samples is not to be given back */
     BANK_HAS_NAMES = 0x100, BANK_HAS_USER_DATA = 0x200
 };
 
@@ -71,7 +70,7 @@ struct block_bank {
 };
 _Static_assert(sizeof(struct block_bank) == 0x40, "as in the file");
 
-/* Music banks and sequences can be loaded, linked and asked about, but nothing plays them. */
+/* Music banks can be loaded, linked and asked about, but nothing plays them. */
 enum record_kind {
     RECORD_TONE_1 = 1, RECORD_TONE_EXCLUSIVE, RECORD_TONE_3, RECORD_SEQUENCE, RECORD_GROUP,
     RECORD_LINK, RECORD_PROGRAM_LINK, RECORD_LINK_BY_NUMBER, RECORD_PROGRAM_LINK_BY_NUMBER,
@@ -109,27 +108,7 @@ struct music_bank {
 };
 _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 
-/* Of a sequence or a group; after this their structures differ. */
-struct music_block {
-    u32 tag;
-    s16 version;                        /* of a group */
-    s8 unused;
-    s8 part_count;
-    u32 id;
-    struct music_block *next;
-};
-struct sequence_block {
-    struct music_block head;
-    u32 bank_id;
-};
-struct group_block {
-    struct music_block head;
-    struct sequence_block *parts[];
-};
-
 void banks_unload_all(void);
-/* Unloads a bank that has not been announced yet. */
-void bank_take_back(struct bank *bank);
 bool bank_is_loaded(const struct bank *bank);
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
@@ -137,7 +116,6 @@ u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s
 /* Entering what a load has brought into the lists, and taking it out */
 void block_bank_prepare(struct block_bank *bank);
 void music_bank_prepare(struct music_bank *bank);
-void music_prepare(struct music_block *music);
 
 /* The sound of a name, in one bank or in all: false if there is none. *bank is NULL for all. */
 bool bank_find_name(struct block_bank **bank, const char *name, s32 *index);

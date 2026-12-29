@@ -21,9 +21,9 @@ exports:
         .word   snd_load_bank_file
         .word   snd_load_bank_disc              /* 10 */
         .word   snd_unload_bank
-        .word   snd_load_music_file
-        .word   snd_load_music_disc
-        .word   snd_unload_music
+        .word   nothing
+        .word   nothing
+        .word   nothing
         .word   snd_link_banks                  /* 15 */
         .word   snd_set_channel_volume
         .word   snd_get_channel_volume

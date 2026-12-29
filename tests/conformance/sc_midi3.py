@@ -2,7 +2,7 @@
 """What is left of music and tone sounds from 2.9.13 on in builds without music (50-midi.md, "2.9.13")."""
 import makebank as mb
 from grains import bank, play, sound, tone, wait
-from sc_grains3 import FROM_13, errors, errors_so_far, scenario
+from sc_grains3 import FROM_13, NEW, errors, errors_so_far, scenario
 
 
 def music(records=None, **more):
@@ -36,6 +36,19 @@ def music_banks_load(d):
     play(d, b, 0)
     d.ticks()
     d.check("a block bank plays afterwards", d.playing(), [0])
+
+
+@scenario(NEW, music=False)
+def sequence_commands_are_gone(d):
+    """4 and 5 give 0 and read nothing; 7 does nothing."""
+    d.start()
+    errors(d)
+    d.cmd(0x19, -1)
+    errors_so_far(d)
+    before = len(d.sim.trace())
+    d.check("results", [d.cmd(4, 0, b"cdrom0:\\MUSIC.BNK;1\0"), d.cmd(5, 1000, 0), d.load(4, 0, b"cdrom0:\\MUSIC.BNK;1\0"), d.load(5, 1000, 0)], [0] * 4)
+    d.cmd(7, 0x12345678)
+    d.check("nothing", [r.kind for r in d.sim.trace()[before:] if r.kind not in ("rpc_call", "rpc_reply", "sif_dma")], [])
 
 
 def tone_records():
@@ -120,3 +133,15 @@ def functions_for_music_by_hand_do_nothing(d):
         d.sim.call("snd989", n, at)
     d.check("nothing", (len(d.sim.trace("set_param", "set_switch")) - before, d.sim.ram[at:at + 256].tobytes()), (0, b"\x5A" * 256))
     d.check("degrees", [d.sim.call("snd989", 84, v) for v in (0, 63, 64, 127)], [270, 358, 0, 90])
+
+
+@scenario(NEW, music=False)
+def exports_for_sequences_are_gone(d):
+    """12 and 13 give 0 and read nothing; 14 does nothing."""
+    d.start()
+    name = d.sim.alloc(16)
+    d.sim.write(name, b"cdrom0:\\X;1\0")
+    before = len(d.sim.trace())
+    d.check("results", [d.sim.call("snd989", 12, name, 0), d.sim.call("snd989", 13, 1000, 0)], [0, 0])
+    d.sim.call("snd989", 14, 0x12345678)
+    d.check("nothing", [r.kind for r in d.sim.trace()[before:] if r.kind in ("cd_read", "cd_command", "file", "printf")], [])

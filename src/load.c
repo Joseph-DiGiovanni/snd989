@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  *
- * Loading banks and sequences from the disc, from files, and from the memory of either processor. */
+ * Loading banks from the disc, from files, and from the memory of either processor. */
 #include "load.h"
 
 #include "callbacks.h"
@@ -151,18 +151,12 @@ static bool source_read_iop(const struct source *from, u32 offset, u32 size, voi
 static bool fetch(u32 address, void *to, u32 size)
 {
     struct sif_receive state;
-
-    if (sceSifGetOtherData(&state, (const void *)address, to, size, 0) >= 0)
-        return true;
-    load_error = LOAD_TOO_SHORT;
-    return false;
+    return sceSifGetOtherData(&state, (const void *)address, to, size, 0) >= 0;
 }
 
-static bool source_read_main(const struct source *from, u32 offset, u32 size, void *destination)
+static bool read_main(u32 address, u8 *to, u32 size)
 {
     enum { UNIT = 16, MOST = 0x3FFF0 };
-    u32 address = from->place + from->offset + offset;
-    u8 *to = destination;
 
     while (size > 0) {
         u32 skip = address % UNIT, count;
@@ -184,62 +178,20 @@ static bool source_read_main(const struct source *from, u32 offset, u32 size, vo
     return true;
 }
 
-/* Sequences, which can only be kept */
-
-struct file_part {
-    u32 offset, size;
-};
-struct music_head {
-    u32 kind, count;
-    struct file_part data;
-};
-
-static struct music_block *allocate_music(u32 size)
+static bool source_read_main(const struct source *from, u32 offset, u32 size, void *to)
 {
-    struct music_block *music = memory_alloc(size, MEMORY_MUSIC, NULL);
-
-    if (!music) {
-        load_error = LOAD_NO_MEMORY;
-        report_error_with(ERR_NO_MUSIC_MEMORY, size, 0, 0, 0);
-    }
-    return music;
-}
-
-/* Enters what has been loaded into the list. Groups must be of the later format; one that is not is freed. */
-static bool accept_music(struct music_block *music)
-{
-    enum { FIRST_GROUP_VERSION = 2 };
-
-    if (music->tag == TAG_GROUP && music->version < FIRST_GROUP_VERSION) {
-        load_error = LOAD_WRONG_FORMAT;
-        report_error(ERR_OLD_MUSIC);
-        memory_free(music);
-        return false;
-    }
-    music_prepare(music);
-    return true;
-}
-
-static struct music_block *load_music(const struct source *from, u32 offset)
-{
-    struct music_head head;
-    struct music_block *music;
-
-    if (!from->read(from, offset, sizeof head, &head))
-        return NULL;
-    music = allocate_music(head.data.size);
-    if (!music)
-        return NULL;
-    if (!from->read(from, offset + head.data.offset, head.data.size, music)) {
-        memory_free(music);
-        return NULL;
-    }
-    return accept_music(music) ? music : NULL;
+    if (read_main(from->place + from->offset + offset, to, size))
+        return true;
+    load_error = LOAD_TOO_SHORT;
+    return false;
 }
 
 /* Banks */
 
-enum { PART_BANK, PART_SAMPLES, PART_MUSIC, PARTS };
+struct file_part {
+    u32 offset, size;
+};
+enum { PART_BANK, PART_SAMPLES, PART_MUSIC, PARTS };        /* the last one is left out */
 struct container {
     u32 kind, count;
     struct file_part parts[PARTS];
@@ -262,19 +214,29 @@ static struct sample_place sample_place(struct bank *bank)
     return (struct sample_place){&m->spu_address, &m->spu_size, m->spu_size};
 }
 
-static bool allocate_sample_memory(struct bank *bank, u32 spu_address, u32 spu_size)
+/* Where the caller wants the samples: 0 for what the bank says */
+struct wanted_place {
+    u32 address, size;
+    bool of_caller;                     /* it has the memory already, and keeps it */
+};
+
+static bool allocate_sample_memory(struct bank *bank, const struct wanted_place *wanted)
 {
     struct sample_place place = sample_place(bank);
     u32 got;
 
-    if (spu_size) {
-        *place.size = spu_size;
-        if (spu_size < place.needed)
-            report_error_with(ERR_SAMPLE_PLACE_SMALL, spu_size, place.needed, 0, 0);
+    if (wanted->size) {
+        *place.size = wanted->size;
+        if (wanted->size < place.needed)
+            report_error_with(ERR_SAMPLE_PLACE_SMALL, wanted->size, place.needed, 0, 0);
     }
-    if (spu_address) {
-        *place.address = spu_address;
+    if (wanted->address) {
+        *place.address = wanted->address;
         bank->flags &= ~BANK_CHOOSES_ADDRESS;
+    }
+    if (wanted->of_caller && !(bank->flags & BANK_CHOOSES_ADDRESS)) {
+        bank->flags |= BANK_PLACE_OF_CALLER;
+        return true;
     }
     if (bank->flags & BANK_CHOOSES_ADDRESS)
         got = *place.address = snd_spu_alloc(*place.size);
@@ -293,7 +255,7 @@ static bool allocate_sample_memory(struct bank *bank, u32 spu_address, u32 spu_s
 /* The samples of a bank on their way into the chip's memory */
 struct sample_load {
     struct bank *bank;
-    u32 spu_address, spu_size;          /* the place that the caller wants, 0 for the bank's own */
+    struct wanted_place place;
     u32 sent;
     bool allocated;
 };
@@ -302,7 +264,7 @@ struct sample_load {
 static bool send_samples(struct sample_load *s, void *from, u32 size)
 {
     if (!s->allocated)
-        s->allocated = allocate_sample_memory(s->bank, s->spu_address, s->spu_size);
+        s->allocated = allocate_sample_memory(s->bank, &s->place);
     if (s->allocated) {
         if (transfer_and_wait(from, *sample_place(s->bank).address + s->sent, size)) {
             s->sent += size;
@@ -316,7 +278,7 @@ static bool send_samples(struct sample_load *s, void *from, u32 size)
 
 static void free_samples(struct sample_load *s)
 {
-    if (s->allocated)
+    if (s->allocated && !(s->bank->flags & BANK_PLACE_OF_CALLER))
         snd_spu_free(*sample_place(s->bank).address, *sample_place(s->bank).size);
     s->allocated = false;
 }
@@ -351,23 +313,16 @@ static bool accept_container(const struct container *c)
     return false;
 }
 
-/* The memory for a bank's body, with a word before it if there are sequences to come with it. */
-static u8 *allocate_bank(const struct container *c)
+static struct bank *allocate_bank(const struct container *c)
 {
     u32 size = c->parts[PART_BANK].size;
-    u32 word = c->count >= PARTS ? sizeof(struct music_block *) : 0;
-    u8 *memory = memory_alloc(size + word, MEMORY_BANK, NULL);
+    struct bank *bank = memory_alloc(size, MEMORY_BANK, NULL);
 
-    if (!memory) {
+    if (!bank) {
         load_error = LOAD_NO_MEMORY;
         report_error_with(ERR_NO_BANK_MEMORY, size, 0, 0, 0);
     }
-    return memory;
-}
-
-static struct bank *bank_in_memory(const struct container *c, u8 *memory)
-{
-    return (struct bank *)(memory + (c->count == PARTS ? sizeof(struct music_block *) : 0));
+    return bank;
 }
 
 /* Looks at a body that has just come. False if it can not be used. */
@@ -377,10 +332,7 @@ static bool accept_body(const struct container *c, struct bank *bank)
         report_error(ERR_OLD_BLOCK_BANK);
         return false;
     }
-    if (c->count == PARTS) {
-        bank->flags |= BANK_HAS_MUSIC;
-        *music_of_bank(bank) = NULL;
-    }
+    bank->flags &= ~BANK_PLACE_OF_CALLER;
     if (c->parts[PART_SAMPLES].size == 0)
         *sample_place(bank).size = 0;
     return true;
@@ -395,29 +347,26 @@ static void prepare_bank(struct bank *bank)
 }
 
 /* Fills the memory for the bank's body, and the chip's with its samples. */
-static struct bank *load_body(const struct source *from, const struct container *c, u8 *memory, u8 *buffer,
-                              u32 buffer_size, u32 spu_address, u32 spu_size)
+static bool load_body(const struct source *from, const struct container *c, struct bank *bank, u8 *buffer,
+                      u32 buffer_size, const struct wanted_place *place)
 {
     const struct file_part *body = &c->parts[PART_BANK];
-    struct bank *bank = bank_in_memory(c, memory);
-    struct sample_load samples = {.bank = bank, .spu_address = spu_address, .spu_size = spu_size};
+    struct sample_load samples = {.bank = bank, .place = *place};
 
     if (!from->read(from, body->offset, body->size, bank)) {
         report_error_with(ERR_BANK_BODY_NOT_READ, load_error, 0, 0, 0);
-        return NULL;
+        return false;
     }
-    if (!accept_body(c, bank) || !load_samples(from, &c->parts[PART_SAMPLES], &samples, buffer, buffer_size))
-        return NULL;
-    prepare_bank(bank);
-    return bank;
+    return accept_body(c, bank) && load_samples(from, &c->parts[PART_SAMPLES], &samples, buffer, buffer_size);
 }
 
-static struct bank *load_bank(const struct source *from, u32 spu_address, u32 spu_size)
+static struct bank *load_bank(const struct source *from, const struct wanted_place *place)
 {
     struct container c;
     struct bank *bank;
-    u8 *memory, *buffer = NULL;
+    u8 *buffer = NULL;
     s32 buffer_size;
+    bool loaded;
 
     load_error = LOAD_OK;
     if (!from->read(from, 0, sizeof c, &c)) {
@@ -426,8 +375,8 @@ static struct bank *load_bank(const struct source *from, u32 spu_address, u32 sp
     }
     if (!accept_container(&c))
         return NULL;
-    memory = allocate_bank(&c);
-    if (!memory)
+    bank = allocate_bank(&c);
+    if (!bank)
         return NULL;
     buffer_size = c.parts[PART_SAMPLES].size;
     if (!from->in_memory && buffer_size) {
@@ -436,109 +385,80 @@ static struct bank *load_bank(const struct source *from, u32 spu_address, u32 sp
         if (!buffer) {
             load_error = LOAD_NO_MEMORY;
             report_error(ERR_NO_TRANSFER_MEMORY);
-            memory_free(memory);
+            memory_free(bank);
             return NULL;
         }
     }
-    bank = load_body(from, &c, memory, buffer, buffer_size, spu_address, spu_size);
+    loaded = load_body(from, &c, bank, buffer, buffer_size, place);
     if (buffer)
         memory_free(buffer);
-    if (!bank)
-        memory_free(memory);
-    if (bank && c.count == PARTS) {
-        *music_of_bank(bank) = load_music(from, c.parts[PART_MUSIC].offset);
-        if (!*music_of_bank(bank)) {
-            report_error(ERR_BANK_MUSIC);
-            bank_take_back(bank);
-            return NULL;
-        }
+    if (!loaded) {
+        memory_free(bank);
+        return NULL;
     }
-    if (bank)
-        callback_bank((s32)bank, true);
+    prepare_bank(bank);
+    if (c.count == PARTS)
+        report_error(ERR_MUSIC_LEFT_OUT);
+    callback_bank((s32)bank, true);
     return bank;
 }
 
-static s32 load_bank_alone(const struct source *from, u32 spu_address, u32 spu_size)
+static s32 load_bank_alone(const struct source *from, const struct wanted_place *place)
 {
     struct bank *bank;
 
     WaitSema(load_lock);
-    bank = load_bank(from, spu_address, spu_size);
+    bank = load_bank(from, place);
     SignalSema(load_lock);
     return (s32)bank;
 }
 
-static s32 load_music_alone(const struct source *from)
-{
-    struct music_block *music;
-
-    WaitSema(load_lock);
-    music = load_music(from, 0);
-    SignalSema(load_lock);
-    return (s32)music;
-}
-
 /* Commands */
 
-s32 snd_load_bank_disc(u32 sector, s32 offset, u32 spu_address, u32 spu_size)
+s32 snd_load_bank_disc(u32 sector, s32 offset, u32 spu_address, u32 spu_size, s32 place_of_caller)
 {
     const struct source from = {source_read_disc, sector, offset, false};
-    return load_bank_alone(&from, spu_address, spu_size);
+    const struct wanted_place place = {spu_address, spu_size, place_of_caller};
+    return load_bank_alone(&from, &place);
 }
 
-s32 snd_load_bank_main(u32 address, u32 spu_address, u32 spu_size)
+s32 snd_load_bank_main(u32 address, u32 spu_address, u32 spu_size, s32 place_of_caller)
 {
     const struct source from = {source_read_main, address, 0, false};
-    return load_bank_alone(&from, spu_address, spu_size);
+    const struct wanted_place place = {spu_address, spu_size, place_of_caller};
+    return load_bank_alone(&from, &place);
 }
 
-s32 snd_load_bank_iop(u32 address, u32 spu_address, u32 spu_size)
+s32 snd_load_bank_iop(u32 address, u32 spu_address, u32 spu_size, s32 place_of_caller)
 {
     const struct source from = {source_read_iop, address, 0, true};
-    return load_bank_alone(&from, spu_address, spu_size);
+    const struct wanted_place place = {spu_address, spu_size, place_of_caller};
+    return load_bank_alone(&from, &place);
 }
 
-s32 snd_load_bank_file(const char *name, s32 offset, u32 spu_address, u32 spu_size)
+s32 snd_load_bank_file(const char *name, s32 offset, u32 spu_address, u32 spu_size, s32 place_of_caller)
 {
     int file = open(name, O_RDONLY);
     const struct source from = {source_read_file, file, offset, false};
+    const struct wanted_place place = {spu_address, spu_size, place_of_caller};
     s32 bank;
 
     if (file < 0) {
         load_error = LOAD_NOT_OPENED;
         return 0;
     }
-    bank = load_bank_alone(&from, spu_address, spu_size);
+    bank = load_bank_alone(&from, &place);
     close(file);
     return bank;
-}
-
-s32 snd_load_music_disc(u32 sector, s32 offset)
-{
-    const struct source from = {source_read_disc, sector, offset, false};
-    return load_music_alone(&from);
-}
-
-s32 snd_load_music_file(const char *name, s32 offset)
-{
-    int file = open(name, O_RDONLY);
-    const struct source from = {source_read_file, file, offset, false};
-    s32 music;
-
-    if (file < 0)
-        return 0;
-    music = load_music_alone(&from);
-    close(file);
-    return music;
 }
 
 /* A bank whose file the game hands over in pieces. There is one such load at a time, and the next piece is
  * always taken for its next. */
 
-enum { SAMPLE_UNIT = 16 };              /* pieces of samples go to the chip in multiples of this */
+enum { SAMPLE_UNIT = 16 };              /* samples go to the chip in multiples of this */
 
 /* What a piece brings about, for the game; more than this is the bank */
-enum piece_result { PIECE_FAILED, PIECE_IN_BODY, PIECE_IN_SAMPLES, PIECE_IN_MUSIC_HEAD, PIECE_IN_MUSIC };
+enum piece_result { PIECE_FAILED, PIECE_IN_BODY, PIECE_IN_SAMPLES };
 
 struct piece {
     u8 *data;
@@ -546,15 +466,12 @@ struct piece {
 };
 
 static struct {
-    enum { NO_LOAD, IN_BODY, IN_SAMPLES, IN_MUSIC_HEAD, IN_MUSIC } state;
+    enum { NO_LOAD, IN_BODY, IN_SAMPLES, WITH_MUSIC } state;
     u32 place;                          /* of the next byte in the file */
     struct container container;
-    u8 *memory;
     struct sample_load samples;
     bool samples_begun;
     u32 rest_size;                      /* of samples that wait for the rest of their unit */
-    struct music_head music_head;
-    struct music_block *music;
     u8 rest[SAMPLE_UNIT] __attribute__((aligned(16)));
 } pieces;
 
@@ -565,34 +482,77 @@ static void advance(struct piece *p, u32 count)
     p->size -= count;
 }
 
-static void go_to(struct piece *p, u32 place)
+/* Passes over what is before a part of the file. True when the piece has some of the part or what follows. */
+static bool go_to(struct piece *p, u32 place)
 {
     if (pieces.place < place)
         advance(p, min_u32(place - pieces.place, p->size));
+    return p->size;
 }
 
-/* Copies what a piece has of a part of the file. True when all of the part has come. */
-static bool take(struct piece *p, u32 begin, u32 size, void *to)
+/* Copies what a piece has of the body. True when all of it has come. */
+static bool take_body(struct piece *p)
 {
+    const struct file_part *part = &pieces.container.parts[PART_BANK];
     u32 count;
 
-    go_to(p, begin);
-    if (pieces.place < begin)
+    if (!go_to(p, part->offset))
         return false;
-    count = min_u32(begin + size - pieces.place, p->size);
-    memcpy((u8 *)to + (pieces.place - begin), p->data, count);
+    count = min_u32(part->offset + part->size - pieces.place, p->size);
+    memcpy((u8 *)pieces.samples.bank + (pieces.place - part->offset), p->data, count);
     advance(p, count);
-    return pieces.place == begin + size;
+    return pieces.place == part->offset + part->size;
+}
+
+/* Puts what a piece has into the unit that has begun. */
+static void fill_rest(struct piece *p, u32 whole)
+{
+    u32 size = min_u32(whole - pieces.rest_size, p->size);
+
+    memcpy(pieces.rest + pieces.rest_size, p->data, size);
+    pieces.rest_size += size;
+    advance(p, size);
+}
+
+/* Sends what a piece has of the samples. What does not fill a unit waits for the next one, and if that brings
+ * more than is missing, the original forgets the rest of it and wants it again: so it has to be here. */
+static bool take_samples(struct piece *p, const struct wanted_place *place)
+{
+    const struct file_part *part = &pieces.container.parts[PART_SAMPLES];
+    struct sample_load *s = &pieces.samples;
+    u32 left, size;
+
+    if (!go_to(p, part->offset))
+        return true;
+    if (!pieces.samples_begun) {
+        pieces.samples_begun = true;
+        s->place = *place;
+    }
+    if (pieces.rest_size) {
+        size = min_u32(part->size - s->sent, SAMPLE_UNIT);
+        fill_rest(p, size);
+        if (pieces.rest_size < size)
+            return true;
+        pieces.rest_size = 0;
+        p->size = 0;
+        return send_samples(s, pieces.rest, size);
+    }
+    left = part->size - s->sent;
+    size = left <= p->size ? left : p->size & ~(SAMPLE_UNIT - 1u);
+    if (size && !send_samples(s, p->data, size))
+        return false;
+    advance(p, size);
+    if (size < left)
+        fill_rest(p, SAMPLE_UNIT);
+    return true;
 }
 
 static void give_up_pieces(void)
 {
     if (pieces.state == NO_LOAD)
         return;
-    if (pieces.music)
-        memory_free(pieces.music);
     free_samples(&pieces.samples);
-    memory_free(pieces.memory);
+    memory_free(pieces.samples.bank);
     pieces.state = NO_LOAD;
 }
 
@@ -608,132 +568,65 @@ static bool begin_pieces(const struct piece *p)
         c->kind = 0;
     if (!accept_container(c))
         return false;
-    pieces.memory = allocate_bank(c);
-    if (!pieces.memory)
+    pieces.samples.bank = allocate_bank(c);
+    if (!pieces.samples.bank)
         return false;
-    pieces.samples.bank = bank_in_memory(c, pieces.memory);
     pieces.state = IN_BODY;
     return true;
 }
 
-/* Sends what a piece has of the samples. What does not fill a unit waits for the next piece, and if that
- * brings more than is missing, the original forgets the rest of it and wants it again: so it has to be here.
- * */
-static bool take_samples(struct piece *p, u32 spu_address, u32 spu_size)
-{
-    const struct file_part *part = &pieces.container.parts[PART_SAMPLES];
-    struct sample_load *s = &pieces.samples;
-    u32 left = part->size - s->sent, size, whole;
-
-    go_to(p, part->offset);
-    if (!p->size)
-        return true;
-    if (!pieces.samples_begun) {
-        pieces.samples_begun = true;
-        s->spu_address = spu_address;
-        s->spu_size = spu_size;
-    }
-    if (pieces.rest_size) {
-        whole = min_u32(left, SAMPLE_UNIT);
-        size = min_u32(whole - pieces.rest_size, p->size);
-        memcpy(pieces.rest + pieces.rest_size, p->data, size);
-        advance(p, size);
-        pieces.rest_size += size;
-        if (pieces.rest_size < whole)
-            return true;
-        pieces.rest_size = 0;
-        p->size = 0;
-        return send_samples(s, pieces.rest, whole);
-    }
-    size = min_u32(left, p->size);
-    whole = size == left ? size : size & ~(SAMPLE_UNIT - 1u);
-    if (whole && !send_samples(s, p->data, whole))
-        return false;
-    advance(p, whole);
-    pieces.rest_size = size - whole;
-    memcpy(pieces.rest, p->data, pieces.rest_size);
-    advance(p, pieces.rest_size);
-    return true;
-}
-
-/* All has come. */
-static s32 finish_pieces(void)
-{
-    struct bank *bank = pieces.samples.bank;
-
-    pieces.state = NO_LOAD;
-    prepare_bank(bank);
-    if (pieces.music) {
-        if (!accept_music(pieces.music)) {
-            bank_take_back(bank);
-            return PIECE_FAILED;
-        }
-        *music_of_bank(bank) = pieces.music;
-    }
-    return (s32)bank;
-}
-
-/* Goes on with a load as far as a piece allows. When it fails the caller gives it up. */
-static s32 load_piece(struct piece *p, u32 spu_address, u32 spu_size)
+/* Goes on with a load as far as a piece allows. One that has failed is given up here. */
+static s32 load_piece(struct piece *p, const struct wanted_place *place)
 {
     const struct container *c = &pieces.container;
-    const struct file_part *part;
 
-    switch (pieces.state) {
-    case NO_LOAD:
-        if (!begin_pieces(p))
-            return PIECE_FAILED;
-        /* fall through */
-    case IN_BODY:
-        part = &c->parts[PART_BANK];
-        if (!take(p, part->offset, part->size, pieces.samples.bank))
+    if (pieces.state == NO_LOAD && !begin_pieces(p))
+        return PIECE_FAILED;
+    if (pieces.state == IN_BODY) {
+        if (!take_body(p))
             return PIECE_IN_BODY;
-        if (!accept_body(c, pieces.samples.bank))
+        if (!accept_body(c, pieces.samples.bank)) {
+            give_up_pieces();
             return PIECE_FAILED;
+        }
         pieces.state = IN_SAMPLES;
         if (!c->parts[PART_SAMPLES].size)
             return PIECE_IN_BODY;       /* and is done with the next piece, as in the original */
-        /* fall through */
-    case IN_SAMPLES:
-        if (!take_samples(p, spu_address, spu_size))
-            return PIECE_FAILED;
-        if (pieces.samples.sent < c->parts[PART_SAMPLES].size)
-            return pieces.samples_begun ? PIECE_IN_SAMPLES : PIECE_IN_BODY;
-        if (c->count != PARTS)
-            return finish_pieces();
-        pieces.state = IN_MUSIC_HEAD;
-        /* fall through */
-    case IN_MUSIC_HEAD:
-        part = &c->parts[PART_MUSIC];
-        if (!take(p, part->offset, sizeof pieces.music_head, &pieces.music_head))
-            return pieces.place > part->offset ? PIECE_IN_MUSIC_HEAD : PIECE_IN_SAMPLES;
-        pieces.music = allocate_music(pieces.music_head.data.size);
-        if (!pieces.music) {
-            report_error(ERR_BANK_MUSIC);
+    }
+    if (pieces.state == IN_SAMPLES) {
+        if (!take_samples(p, place)) {
+            give_up_pieces();
             return PIECE_FAILED;
         }
-        pieces.state = IN_MUSIC;
-        /* fall through */
-    default:
-        part = &pieces.music_head.data;
-        if (!take(p, c->parts[PART_MUSIC].offset + part->offset, part->size, pieces.music))
-            return PIECE_IN_MUSIC;
-        return finish_pieces();
+        if (pieces.samples.sent < c->parts[PART_SAMPLES].size)
+            return pieces.samples_begun ? PIECE_IN_SAMPLES : PIECE_IN_BODY;
+        if (c->count != PARTS) {
+            pieces.state = NO_LOAD;
+            prepare_bank(pieces.samples.bank);
+            return (s32)pieces.samples.bank;
+        }
+        if (!go_to(p, c->parts[PART_MUSIC].offset))
+            return PIECE_IN_SAMPLES;
+        pieces.state = WITH_MUSIC;
     }
+    /* A bank with sequences can not come in pieces. The load stays until the game gives it up. */
+    report_error(ERR_MUSIC_LEFT_OUT);
+    return PIECE_FAILED;
 }
 
-void load_give_up(void) { snd_load_bank_piece(0, 0, 0, 0); }
-
-s32 snd_load_bank_piece(u32 address, u32 size, u32 spu_address, u32 spu_size)
+s32 snd_load_bank_piece(u32 address, u32 size, u32 spu_address, u32 spu_size, s32 place_of_caller)
 {
+    const struct wanted_place place = {spu_address, spu_size, place_of_caller};
     struct piece p = {(u8 *)address, size};
     s32 result = PIECE_FAILED;
 
     WaitSema(load_lock);
     if (address)
-        result = load_piece(&p, spu_address, spu_size);
-    if (result == PIECE_FAILED)
+        result = load_piece(&p, &place);
+    else
         give_up_pieces();
     SignalSema(load_lock);
     return result;
 }
+
+void load_give_up(void) { snd_load_bank_piece(0, 0, 0, 0, 0); }

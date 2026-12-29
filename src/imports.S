@@ -26,7 +26,7 @@
         .word   0, 0
         .endm
 
-        library "sysmem", 0x102
+        library "sysmem", 0x101
         function AllocSysMemory, 4
         function FreeSysMemory, 5
         function QueryMaxFreeMemSize, 7

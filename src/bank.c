@@ -15,7 +15,6 @@
 
 static struct block_bank *first_block_bank;
 static struct music_bank *first_music_bank;
-static struct music_block *first_music;
 
 static bool is_block_bank(const struct bank *bank) { return bank->tag == TAG_BLOCK_BANK; }
 
@@ -74,84 +73,19 @@ void music_bank_prepare(struct music_bank *bank)
     LIST_APPEND(first_music_bank, bank);
 }
 
-/* A sequence names the bank of its instruments, which has to be there first. */
-static void sequence_block_prepare(struct sequence_block *q)
-{
-    const struct music_bank *m = first_music_bank;
-
-    while (m && m->head.id != q->bank_id)
-        m = m->next;
-    if (!m)
-        report_error_with(ERR_MUSIC_BANK_NOT_LOADED, q->bank_id, 0, 0, 0);
-    LIST_APPEND(first_music, &q->head);
-}
-
-void music_prepare(struct music_block *music)
-{
-    struct group_block *g = (struct group_block *)music;
-
-    if (music->tag == TAG_SEQUENCE) {
-        sequence_block_prepare((struct sequence_block *)music);
-        return;
-    }
-    /* Anything else than the two is kept, too, but no record finds it. */
-    LIST_APPEND(first_music, music);
-    if (music->tag != TAG_GROUP)
-        return;
-    for (s32 i = 0; i < music->part_count; i++) {
-        RELOCATE(g->parts[i], g);
-        sequence_block_prepare(g->parts[i]);
-    }
-}
-
-/* Links. Nothing plays music, but the game is told when a record's is missing. */
-
-static void find_music(u32 id)
-{
-    const struct music_block *music = first_music;
-
-    while (music && !(music->id == id && (music->tag == TAG_SEQUENCE || music->tag == TAG_GROUP)))
-        music = music->next;
-    if (!music)
-        report_error_with(ERR_MUSIC_NOT_LOADED, id, 0, 0, 0);
-}
-
+/* There are no sequences any more, and the game is told so for each record that wants one. */
 void snd_link_banks(void)
 {
-    tick_hold();
     for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
         for (s32 i = 0; i < bank->sound_count; i++) {
             struct music_record *r = &bank->sounds[i];
             r->program_bank.bank = bank;
             if (r->kind == RECORD_SEQUENCE || r->kind == RECORD_GROUP)
-                find_music(r->music_id);
+                report_error_with(ERR_MUSIC_NOT_LOADED, r->music_id, 0, 0, 0);
         }
-    tick_release();
 }
 
 /* Unloading */
-
-static void unload_music(struct music_block *music)
-{
-    struct group_block *g = (struct group_block *)music;
-
-    tick_hold();
-    LIST_REMOVE(first_music, music);
-    if (music->tag == TAG_GROUP)
-        for (s32 i = 0; i < music->part_count; i++)
-            LIST_REMOVE(first_music, &g->parts[i]->head);
-    tick_release();
-    memory_free(music);
-}
-
-void snd_unload_music(s32 handle)
-{
-    for (struct music_block *m = first_music; m; m = m->next)
-        if (m == (void *)handle) {
-            unload_music(m);
-            return;
-        }
-}
 
 static void stop_sounds_of_bank(const struct bank *bank, bool silence)
 {
@@ -226,8 +160,7 @@ static void unload_bank(struct bank *bank)
     bool is_block = is_block_bank(bank);
     u32 spu_size = is_block ? b->spu_size : m->spu_size;
 
-    if (bank->flags & BANK_HAS_MUSIC && *music_of_bank(bank))
-        unload_music(*music_of_bank(bank));
+    callback_bank((s32)bank, false);
     snd_stop_bank_sounds((s32)bank, true);
     if (is_block) {
         tick_let_go();
@@ -238,22 +171,9 @@ static void unload_bank(struct bank *bank)
     } else {
         LIST_REMOVE(first_music_bank, m);
     }
-    if (spu_size)
+    if (spu_size && !(bank->flags & BANK_PLACE_OF_CALLER))
         snd_spu_free(is_block ? b->spu_address : m->spu_address, spu_size);
-    memory_free(memory_of_bank(bank));
-}
-
-static void announce_and_unload(struct bank *bank)
-{
-    callback_bank((s32)bank, false);
-    unload_bank(bank);
-}
-
-void bank_take_back(struct bank *bank)
-{
-    tick_hold_inside();
-    unload_bank(bank);
-    tick_release();
+    memory_free(bank);
 }
 
 s32 snd_unload_bank(s32 handle)
@@ -271,7 +191,7 @@ s32 snd_unload_bank(s32 handle)
         return 0;
     }
     if (bank_is_loaded(bank))
-        announce_and_unload(bank);
+        unload_bank(bank);
     else
         report_error(handle % 4 == 0 && is_block_bank(bank) ? ERR_UNLOAD_BLOCK_BANK : ERR_UNLOAD_MUSIC_BANK);
     tick_release();
@@ -281,11 +201,9 @@ s32 snd_unload_bank(s32 handle)
 void banks_unload_all(void)
 {
     while (first_music_bank)
-        announce_and_unload(&first_music_bank->head);
+        unload_bank(&first_music_bank->head);
     while (first_block_bank)
-        announce_and_unload(&first_block_bank->head);
-    while (first_music)
-        unload_music(first_music);
+        unload_bank(&first_block_bank->head);
 }
 
 void snd_announce_banks(void)
