@@ -267,14 +267,9 @@ void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample)
 
 void block_stop_voices(struct block_sound *b)
 {
-    const bool had_voices = block_has_voices(b);
-
+    voices_lock();
     voices_stop(b->voices);
-    /* As in the original, this only touches the lock of the game when there was nothing to stop. */
-    if (!had_voices) {
-        voices_lock();
-        voices_unlock();
-    }
+    voices_unlock();
 }
 
 void block_end_voices(struct block_sound *b, bool silence)

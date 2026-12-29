@@ -133,7 +133,7 @@ s32 snd_stop(void)
     if (!started)
         return 0;
     printf("989snd: the driver stops\n");
-    voices_close();         /* whoever had it: only the tick can end sounds and streams */
+    voices_close();         /* only the tick can end sounds and streams */
     banks_unload_all();
     snd_set_reverb_depth(BOTH_CORES, 0, 0);
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);

@@ -68,8 +68,7 @@ void voices_find_ended(void);
 void voices_send_key_offs(void);
 void voices_send_key_ons(void);
 
-/* For the time of a change, against the tick and other threads. The end of it also gives back the lock that a
- * game can take, if it was this thread that did so. */
+/* For the time of a change, against the tick and other threads */
 void voices_lock(void);
 void voices_unlock(void);
 /* Whether another thread has the lock that a game can take. Then nothing of the tick happens. */

@@ -531,6 +531,28 @@ def pair_by_export(d):
             expect(d, f"mode {mode}, quiet {quiet}", wrong[:3], [])
 
 
+@scenario(versions=("3.1.7",), skip=("callback",))
+def lock_from_interrupts(d):
+    """An interrupt handler can not release the lock, nor can anybody release a free one: error 0x84."""
+    d.start()
+    library.catch_errors(d)
+    d.cmd(0x46)
+    library.errors(d, "free", [[0x84, 0, 0, 0]])
+    d.cmd(0x43)
+    thread = library.wait_for_lock(d)
+    d.ticks(2)
+    before = d.cmd(0x41)
+    library.in_an_interrupt(d, d.sim.function("snd989", library.UNLOCK))
+    library.errors(d, "refused", [[0x84, 0, 0, 0]])
+    d.ticks(3)
+    expect(d, "no tick", d.cmd(0x41), before)
+    expect(d, "waits", library.returned(d, thread), None)
+    d.cmd(0x46)
+    expect(d, "has it", library.returned(d, thread), 1)
+    library.errors(d, "errors", [])
+    expect(d, "the command does not", d.cmd(0x43), 0)
+
+
 CHANGES = ((0x09, 3, 0x200), (0x11, "bank", 1, 0x400, 0, 0, 0), (0x13, "sound"), (0x14, "sound"), (0x15, "sound"), (0x16, 1),
            (0x18,), (0x1B, "sound", 0x300, 0), (0x1E, "sound", 5), (0x1F, "sound", 5), (0x20, "sound", 5),
            (0x21, "sound", 1, 100, 0, 0, 0), (0x22, "sound", 0, 0, 0), (0x24, "sound", 10, 0), (0x25, "sound", 10, 0),

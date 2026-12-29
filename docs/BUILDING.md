@@ -56,10 +56,10 @@ can not really happen. In bytes:
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 648 | 1400 | the header of a VPK from a ring, whose first round begins |
 
-"Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
-time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes 344
-bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
-`grain_run`, `block_start`, `give_way`, `sound_stop_new`, `stop_below` and `stop`.
+"Then grains" is a sound effect whose release part starts another one of which there can only be so many at
+a time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes
+344 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through
+`run_grain`, `grain_run`, `block_start`, `give_way`, `sound_stop_new`, `stop_below` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,
 loaded banks, volumes and grains), and its threads that call the driver's exported functions.

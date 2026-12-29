@@ -25,8 +25,9 @@ static struct {
     s8 first, last;
 } ranges[RANGED_CHANNELS];
 
-/* The lock of the game and of other modules. It belongs to a thread. */
-static volatile bool locked;
+/* The lock of the game and of other modules. It belongs to a thread, which has to release it as often as it
+ * has taken it. */
+static volatile s32 lock_depth;
 static volatile int lock_thread;        /* 0 on its way to one that waits for it */
 static volatile s32 lock_waiters;
 static volatile s32 waiting_calls;      /* for it, the driver's functions and export 71 */
@@ -36,17 +37,11 @@ static int turn_semaphore;              /* of the driver's functions that wait f
 
 /* The lock */
 
-static bool have_lock(void) { return locked && lock_thread == GetThreadId(); }
-bool voices_are_locked(void) { return locked && lock_thread != GetThreadId(); }
+static bool have_lock(void) { return lock_depth > 0 && lock_thread == GetThreadId(); }
+bool voices_are_locked(void) { return lock_depth > 0 && lock_thread != GetThreadId(); }
 
 void voices_lock(void) { tick_hold_inside(); }
-
-void voices_unlock(void)
-{
-    if (have_lock())
-        snd_unlock_voices();
-    tick_release();
-}
+void voices_unlock(void) { tick_release(); }
 
 static void count_waiting_call(s32 change)
 {
@@ -57,14 +52,13 @@ static void count_waiting_call(s32 change)
     CpuResumeIntr(state);
 }
 
-/* Taking it again in the same thread does not count: one release is enough. */
 s32 snd_lock_voices(s32 wait, u32 mark)
 {
     int state, error, self = GetThreadId();
-    bool interrupts_were_off = CpuSuspendIntr(&state) == KE_CPUDI, taken = !locked || lock_thread == self;
+    bool interrupts_were_off = CpuSuspendIntr(&state) == KE_CPUDI, taken = !lock_depth || lock_thread == self;
 
     if (taken) {
-        locked = true;
+        lock_depth++;
         lock_thread = self;
     } else if (wait && !interrupts_were_off) {
         lock_waiters++;
@@ -120,7 +114,8 @@ void voices_close(void)
         SignalSema(turn_semaphore);
     }
     closing = true;
-    snd_unlock_voices();
+    while (have_lock())         /* it counts */
+        snd_unlock_voices();
     while (waiting_calls)
         DelayThread(SLOW_POLL);
     closing = false;
@@ -131,21 +126,27 @@ void snd_unlock_voices(void)
     int state;
     bool hand_over;
 
+    if (!have_lock()) {
+        report_error(ERR_LOCK_NOT_TAKEN);
+        return;
+    }
+    if (lock_depth > 1) {
+        lock_depth--;
+        return;
+    }
     CpuSuspendIntr(&state);
     hand_over = lock_waiters > 0;
     if (hand_over)
         lock_waiters--;
-    locked = hand_over;
+    lock_depth = hand_over;
     lock_thread = 0;
     CpuResumeIntr(state);
-    if (!hand_over)
-        return;
-    /* In an interrupt handler only the second call works, elsewhere only the first. In a thread that has
-     * interrupts off neither does: the lock is free then, and who waits is woken by the next release. */
-    if (SignalSema(lock_semaphore) && iSignalSema(lock_semaphore)) {
+    /* This does not work with interrupts off. The lock is free then, and who waits is woken by the next
+     * release. */
+    if (hand_over && SignalSema(lock_semaphore)) {
         CpuSuspendIntr(&state);
         lock_waiters++;
-        locked = false;
+        lock_depth = 0;
         CpuResumeIntr(state);
     }
 }
@@ -199,7 +200,7 @@ void voices_reset(void)
     for (int core = 0; core < CORES; core++)
         pending_on[core] = pending_off[core] = reverb_marks[core] = 0;
     set_all_ranges(0, VOICES - 1);
-    locked = false;
+    lock_depth = 0;
     lock_waiters = 0;
 }
 

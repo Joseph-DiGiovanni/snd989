@@ -76,8 +76,6 @@ void sound_end(struct sound *s);
 void sound_stop(struct sound *s, bool silence);
 /* The same with release, but for those that are being stopped already and what is below them. */
 void sound_stop_new(struct sound *s);
-/* Whether that needs the lock of the game: not the first stop of a block sound that has voices. */
-bool sound_stop_uses_lock(struct sound *top);
 /* Whether s, or one above it that is not above top, is being stopped. */
 bool sound_is_stopping_below(const struct sound *top, const struct sound *s);
 

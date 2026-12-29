@@ -5,7 +5,6 @@
 #include "sound.h"
 
 #include "bank.h"
-#include "block_sound.h"
 #include "error.h"
 #include "iop.h"
 #include "ramp.h"
@@ -316,14 +315,6 @@ static void stop_below(struct sound *top, bool silence, bool only_new)
     }
 }
 
-bool sound_stop_uses_lock(struct sound *top)
-{
-    FOR_EACH_BELOW (s, top)
-        if (s->type != SOUND_BLOCK || s->stopping || !block_has_voices(block_of(s)))
-            return true;
-    return false;
-}
-
 void sound_stop(struct sound *s, bool silence) { stop_below(s, silence, false); }
 void sound_stop_new(struct sound *s) { stop_below(s, false, true); }
 
@@ -446,6 +437,7 @@ static void set_channels_paused(u32 channels, bool paused)
 void snd_pause_channels(u32 channels) { set_channels_paused(channels, true); }
 void snd_continue_channels(u32 channels) { set_channels_paused(channels, false); }
 
+/* A block sound keeps its voices when it is stopped, so there is nothing to wait for. */
 void snd_stop_sound(u32 handle)
 {
     struct sound *s;
@@ -453,7 +445,7 @@ void snd_stop_sound(u32 handle)
     if (!tick_hold())
         return;
     s = sound_find(handle);
-    if (s && sound_stop_uses_lock(s) && voices_wait_for_lock())
+    if (s && s->type == SOUND_STREAM && voices_wait_for_lock())
         s = voices_closing() ? NULL : sound_find(handle);
     if (s)
         sound_stop(s, false);
@@ -467,7 +459,7 @@ void sounds_stop_channels(u32 channels)
 
     if (!tick_hold())
         return;
-    while (s && !(channels >> s->channel & 1 && sound_stop_uses_lock(s)))
+    while (s && (s->type != SOUND_STREAM || !(channels >> s->channel & 1)))
         s = s->next;
     if (s && !voices_get_ready()) {
         tick_release();
@@ -506,10 +498,7 @@ void snd_stop_all(void)
 
     if (!tick_hold())
         return;
-    s = first_sound;
-    while (s && !sound_stop_uses_lock(s))
-        s = s->next;
-    if (s && !voices_get_ready()) {
+    if (!voices_get_ready()) {
         tick_release();
         return;
     }
@@ -518,7 +507,9 @@ void snd_stop_all(void)
         if (!s->parent && !s->stopping)
             sound_stop(s, true);
     sound_walk_end(&walk);
+    voices_lock();
     voices_silence(all_voices);
+    voices_unlock();
     tick_release();
     while (*(struct sound *volatile *)&first_sound) {
         DelayThread(SLOW_POLL);
