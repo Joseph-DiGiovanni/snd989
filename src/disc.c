@@ -14,6 +14,7 @@
 
 enum { WATCH_TICKS = 2400 };            /* the most a read may take */
 enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
+enum { AFTER_SMALL_READ = 1000 };       /* microseconds */
 
 /* Errors besides those of the disc library */
 enum { READ_ERROR = -1, READ_BROKEN_OFF = 1, READ_BUSY = 0x13, READ_NO_SECTORS = 0x22 };
@@ -25,7 +26,7 @@ enum user { NOBODY, STREAM, BOOKED, DATA, SEARCH };
 static bool running;                    /* there is streaming */
 static int start_thread, done_thread, idle_semaphore;
 static struct cd_mode mode;
-static u8 last_spin = 1;                /* also for reads after streaming has ended */
+static u8 last_spin;                    /* also for reads after streaming has ended */
 static u32 piece_sectors;
 
 static struct disc_request *volatile queue;
@@ -38,6 +39,8 @@ static volatile bool start_works, done_works;   /* the threads are not asleep */
 static volatile bool read_over;
 static volatile s32 over_reason;
 static s32 watched_ticks;
+static bool last_was_small = true;      /* the drive's last read; before the first one this counts as well */
+static u32 last_done_at;                /* the tick in which the last read of any kind was over */
 
 /* The data that is being read, or the search for a file */
 static struct {
@@ -69,6 +72,10 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
     s32 error;
 
     user = BOOKED;
+    /* The original gives the drive a pause after a single sector. */
+    if (last_was_small && last_done_at == tick_count)
+        DelayThread(AFTER_SMALL_READ);
+    last_was_small = count == 1;
     sceCdSync(CD_SYNC_WAIT_COMMAND);
     read_over = false;
     watched_ticks = 0;
@@ -338,6 +345,7 @@ static void done_loop(void *arg)
         while (!read_over)
             SleepThread();
         done_works = true;
+        last_done_at = tick_count;
         read_over = false;
         if (user == BOOKED) {
             request_done(stream_read, over_reason);
