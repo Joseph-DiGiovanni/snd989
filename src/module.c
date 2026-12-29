@@ -27,14 +27,14 @@ extern const struct module_id Module;
 const struct module_id {
     const char *name;
     u16 version;
-} Module = {"989snd_Library", 0x0300};
+} Module = {"989snd_Library", 0x0301};
 
 extern struct export_table exports;
 
 struct module_options module_options = {
     .tick_priority = 9, .command_priority = 58, .stream_priority = 60, .serve_commands = 1};
 
-#define VERSION "3.0.1, pre-release 1"
+#define VERSION "3.1.3"
 
 static bool started;
 
