@@ -431,6 +431,20 @@ def broken_off_read_has_an_error(d):
     d.check("then right", (words[0], words[4]), (0, 0))
 
 
+@new_scenario(versions=(LAST,))
+def pause_after_a_small_read(d):
+    """A read that follows in the same tick on one of a single sector waits for 1 ms; after longer ones it does not."""
+    setup(d)
+    handle = play(d, "long")
+    d.ticks(40)
+    records = [r for r in d.sim.trace() if r.kind in ("cd_read", "cd_done")]
+    gaps = [round(1000 * (b.time - a.time), 1) for a, b in zip(records, records[1:]) if a.kind == "cd_done"]
+    d.check("milliseconds from a read's end to the next read", gaps[:3], [1.0, gaps[1], gaps[2]])
+    d.check("no pause", max(gaps[1:3]) < 0.5, True)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
 @new_scenario(versions=SINCE_2913)
 def drive_speed_before_streaming(d):
     """Exports 62 and 64 without streaming: spindlctrl is 1, in 3.1.7 0, until 0x2A has set it."""
@@ -1401,6 +1415,31 @@ def passed_over_while_the_drive_is_busy(d):
     finish(d, handle)
 
 
+@new_scenario(versions=(LAST,))
+def pause_after_a_piece_from_memory(d):
+    """The end of any read counts, the size is that of the last one from the disc; 0x35 does not forget it."""
+    setup(d, 3)
+    contents = FILES["long"][1]
+    at = d.sim.alloc(len(contents))
+    d.sim.write(at, contents)
+    for sectors, again in ((None, False), (1, False), (1, True), (2, False), (2, True)):
+        if sectors:
+            read_data(d, 0, sectors)
+            d.ticks(40)
+        if again:
+            d.cmd(0x35)
+            d.check("set up again", d.cmd(0x2A, 3, 2 * H, 1, 1), 1)
+        d.ticks(1)
+        start, begin = mark(d), d.sim.time
+        handle = play(d, at, flags=IN_IOP)
+        read_data(d, 20, 2)
+        d.ticks(20)
+        wait = next(r.time for r in since(d, start) if r.kind == "cd_read") - begin
+        d.check(f"last {sectors}, {again}", wait > 0.001, sectors != 2)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
 # ---- files in the IOP's memory ----
 
 @new_scenario(versions=SINCE_2913)
@@ -1920,6 +1959,21 @@ def read_errors_left_alone(d):
         finish(d, play(d, "middle"))        # so that no fault is left over
 
 
+# ---- meetings ----
+
+@new_scenario(versions=(LAST,))
+def pair_from_iop_memory_and_the_ring(d):
+    """The ring is opened while both channels carry pieces: in 3.1.7 the streams go on."""
+    setup(d, 2)
+    left, right = old.in_memory(d, "middle", IN_IOP), old.in_memory(d, "middle", IN_IOP)
+    handle = d.cmd(0x2C, left, right, 1024 << 16, 0, 2, 0, 0, IN_IOP)
+    d.check("ring", d.cmd(0x3B, 0x6000, 0, 1024, 0, 2, 2) != 0, True)
+    d.ticks(30)
+    d.check("plays", d.cmd(0x4F, handle), 1)
+    finish(d, handle)
+    d.cmd(0x3C)
+
+
 # ---- files of the games' discs ----
 
 # A VAG and a VPK with two channels. The disc of 3.1.4, the European Sly 2, has only VAGs of its demo.
@@ -2122,6 +2176,26 @@ def range_set_while_a_vpk_plays(d):
         d.check("causes", causes(d, start), [])
         d.cmd(0x18)
         d.ticks(20)
+        d.cmd(0x35)
+
+
+@new_scenario(versions=(LAST,))
+def queued_vpk_answers_for_the_first(d):
+    """0x4F is 1 with the silent key-on of a VPK that fits in one half, before the one in front of it is keyed on; not for a
+    longer one. All have three channels, for the original reads a queued VPK in groups of the present one's number."""
+    for queued, early in (("vpk three short", True), ("vpk three two", False)):
+        setup(d, 10)
+        handle, start = play(d, "vpk three"), mark(d)
+        while not d.cmd(0x33, handle):
+            d.run(5e-4)
+        play(d, queued, behind=handle, what="queued")
+        while not d.cmd(0x4F, handle):
+            d.ticks(1)
+        d.check(f"{queued}: keyed on by then", [w[2] for w in writes(d, start, "KON") if w[2]], [0x38] if early else [7])
+        d.ticks(20)
+        d.check("both", [w[2] for w in writes(d, start, "KON") if w[2]], [0x38, 7] if early else [7, 0x38])
+        d.cmd(0x34)
+        d.ticks(40)
         d.cmd(0x35)
 
 

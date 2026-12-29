@@ -13,7 +13,7 @@
 #include "tick.h"
 
 enum { FILE_HEAD = 48, BLOCK = 16, BLOCK_SAMPLES = 28 };
-enum { STREAM_ADSR1 = 0x080F };         /* an attack of a few samples, not to click */
+enum { STREAM_ADSR1 = 0x88FF, STREAM_ADSR2 = 0x9FC6 };   /* a short attack and release, not to click */
 enum { FIRST_LOOP_ADDRESS = 0x5000 };   /* below all of the driver's samples, while there is no other */
 enum { SMALLEST_HALF = 4096, HALF_UNIT = 2048 };
 enum { QUEUED_FILES = 64 };
@@ -237,7 +237,7 @@ static void start_voice(const struct stream_buffer *b, struct voice *v, bool sil
     write_loop_address(v, FIRST_LOOP_ADDRESS);
     sceSdSetAddr(SD_SSA | entry, b->halves[0].chip + b->head);
     sceSdSetParam(SD_ADSR1 | entry, STREAM_ADSR1);
-    sceSdSetParam(SD_ADSR2 | entry, STEADY_ADSR2);
+    sceSdSetParam(SD_ADSR2 | entry, STREAM_ADSR2);
     voice_queue_key_on(v, b->file->reverb);
 }
 
@@ -535,8 +535,6 @@ static void watch_file(struct stream *s)
     enum voice_news news = VOICE_GOES_ON;
     for (struct stream_buffer *b = f->buffers; b && news == VOICE_GOES_ON; b = b->next)
         news = watch_end(b);
-    if (news == VOICE_HAS_ENDED)
-        lead_on(s, f->buffers);         /* as the original does; it matters only to voices just started again */
     for (struct stream_buffer *b = f->buffers; b && news == VOICE_GOES_ON; b = b->next) {
         bool has_played = b->played > PLAYED_BYTES;
         news = watch_place(s, b);
