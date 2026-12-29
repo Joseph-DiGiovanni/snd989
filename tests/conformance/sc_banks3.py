@@ -265,6 +265,22 @@ def pieces_with_sequences(d):
         d.check("memory", (d.cmd(0x4A), free - d.sim.call("sysmem", 8)), (0x1FAFC0, 0))
 
 
+@scenario(versions=("3.1.4p24",))
+def pieces_of_any_size(d):
+    """Pre-release 24 of 3.1.4 takes pieces that end anywhere among the samples, if each brings the bytes that the last
+    one lacks of 16."""
+    d.start()
+    data = effects(3)
+    samples = struct.unpack_from("<6I", data)[4]
+    for cuts in ((samples + 17,), (samples + 1, samples + 30, samples + 45), (samples + 100, samples + 201)):
+        got = pieces(d, data, *cuts)
+        d.check(f"pieces to {cuts}", got[:-1], [1] * len(cuts))
+        sound_memory(d, data[samples:])
+        sounds(d, got[-1])
+        d.cmd(6, got[-1])
+        d.ticks(3)
+
+
 @scenario(versions=NEW)
 def pieces_given_up(d):
     """An address of 0 ends a load at any point and gives back all it had."""

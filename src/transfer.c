@@ -99,8 +99,10 @@ static int transfer_arrived(int channel, void *arg)
 
 bool transfer_and_wait(void *from, u32 spu_address, u32 size)
 {
-    int channel = take_channel_and_wait(false);
+    int channel;
 
+    while ((channel = take_channel(false)) == NO_TRANSFER_CHANNEL)
+        DelayThread(SLOW_POLL);
     while (PollSema(arrived) == 0)
         ;
     sceSdSetTransIntrHandler(channel, transfer_arrived, NULL);

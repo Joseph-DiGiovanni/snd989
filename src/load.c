@@ -458,7 +458,7 @@ s32 snd_load_bank_file(const char *name, s32 offset, u32 spu_address, u32 spu_si
 enum { SAMPLE_UNIT = 16 };              /* samples go to the chip in multiples of this */
 
 /* What a piece brings about, for the game; more than this is the bank */
-enum piece_result { PIECE_FAILED, PIECE_IN_BODY, PIECE_IN_SAMPLES };
+enum piece_result { PIECE_FAILED, PIECE_WANTS_MORE };
 
 struct piece {
     u8 *data;
@@ -514,8 +514,7 @@ static void fill_rest(struct piece *p, u32 whole)
     advance(p, size);
 }
 
-/* Sends what a piece has of the samples. What does not fill a unit waits for the next one, and if that brings
- * more than is missing, the original forgets the rest of it and wants it again: so it has to be here. */
+/* Sends what a piece has of the samples. What does not fill a unit waits for the next one. */
 static bool take_samples(struct piece *p, const struct wanted_place *place)
 {
     const struct file_part *part = &pieces.container.parts[PART_SAMPLES];
@@ -534,8 +533,8 @@ static bool take_samples(struct piece *p, const struct wanted_place *place)
         if (pieces.rest_size < size)
             return true;
         pieces.rest_size = 0;
-        p->size = 0;
-        return send_samples(s, pieces.rest, size);
+        if (!send_samples(s, pieces.rest, size))
+            return false;
     }
     left = part->size - s->sent;
     size = left <= p->size ? left : p->size & ~(SAMPLE_UNIT - 1u);
@@ -584,14 +583,12 @@ static s32 load_piece(struct piece *p, const struct wanted_place *place)
         return PIECE_FAILED;
     if (pieces.state == IN_BODY) {
         if (!take_body(p))
-            return PIECE_IN_BODY;
+            return PIECE_WANTS_MORE;
         if (!accept_body(c, pieces.samples.bank)) {
             give_up_pieces();
             return PIECE_FAILED;
         }
         pieces.state = IN_SAMPLES;
-        if (!c->parts[PART_SAMPLES].size)
-            return PIECE_IN_BODY;       /* and is done with the next piece, as in the original */
     }
     if (pieces.state == IN_SAMPLES) {
         if (!take_samples(p, place)) {
@@ -599,14 +596,14 @@ static s32 load_piece(struct piece *p, const struct wanted_place *place)
             return PIECE_FAILED;
         }
         if (pieces.samples.sent < c->parts[PART_SAMPLES].size)
-            return pieces.samples_begun ? PIECE_IN_SAMPLES : PIECE_IN_BODY;
+            return PIECE_WANTS_MORE;
         if (c->count != PARTS) {
             pieces.state = NO_LOAD;
             prepare_bank(pieces.samples.bank);
             return (s32)pieces.samples.bank;
         }
         if (!go_to(p, c->parts[PART_MUSIC].offset))
-            return PIECE_IN_SAMPLES;
+            return PIECE_WANTS_MORE;
         pieces.state = WITH_MUSIC;
     }
     /* A bank with sequences can not come in pieces. The load stays until the game gives it up. */
