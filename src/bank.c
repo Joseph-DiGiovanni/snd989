@@ -166,7 +166,6 @@ static void unload_bank(struct bank *bank)
         if (!bank_is_loaded(bank))
             return;
         stop_new_sounds(b);
-        blocks_leave_bank(b);
         LIST_REMOVE(first_block_bank, b);
     } else {
         LIST_REMOVE(first_music_bank, m);

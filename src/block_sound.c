@@ -14,10 +14,7 @@ static struct block_sound block_sounds[BLOCK_SOUNDS];
 void blocks_reset(void)
 {
     sound_pool_set(SOUND_BLOCK, block_sounds, BLOCK_SOUNDS, sizeof block_sounds[0]);
-    /* The oscillators of what played at a shutdown go on, for nobody, until their sound's place is taken again.
-     * That is heard: they count among those that can run, and draw random numbers. The original does it, too. */
-    for (int i = 0; i < BLOCK_SOUNDS; i++)
-        block_sounds[i].voices[0] = block_sounds[i].voices[1] = 0;
+    oscillators_reset();
 }
 
 /* Volume and pan */
@@ -440,17 +437,16 @@ static bool run_release_part(struct block_sound *b, s32 position)
 }
 
 /* Ends the grains and keys the voices off. The sound waits for their releases, for what its release part
- * starts, and for its children. A second stop cuts that short; silence only leaves out the release part. */
+ * starts, and for its children. A second stop cuts that short. */
 static void stop(struct sound *s, bool silence)
 {
     struct block_sound *b = block_of(s);
     const bool again = s->stopped_again, cut = silence || s->paused;
-    s32 release_part;
+    s32 release_part = find_release_part(block_record(b));
 
     s->stopping = true;
     b->position = NO_POSITION;
-    if (!again) {
-        release_part = silence ? NO_POSITION : find_release_part(block_record(b));
+    if (!silence && !again) {
         block_stop_voices(b);
         if (release_part != NO_POSITION && !grains_are_nested_deep() && !run_release_part(b, release_part))
             return;
@@ -462,24 +458,6 @@ static void stop(struct sound *s, bool silence)
         end(b);
     } else if (!lose_voices(b, cut)) {
         end(b);
-    }
-}
-
-void blocks_leave_bank(const struct block_bank *bank)
-{
-    const struct block_record *begin = bank->sounds, *end = begin + bank->sound_count;
-
-    for (struct sound *s = sound_first(); s; s = s->next) {
-        struct block_sound *b = block_of(s);
-        if (s->type != SOUND_BLOCK)
-            continue;
-        if (b->first_record >= begin && b->first_record < end)
-            b->first_record = NULL;
-        if (block_record(b) >= begin && block_record(b) < end) {
-            b->own_record = *block_record(b);
-            s->record = &b->own_record;
-            b->bank = NULL;
-        }
     }
 }
 
@@ -547,7 +525,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     if (!b)
         return NULL;
     sound_clear(&b->sound);
-    memset((u8 *)b + head, 0, offsetof(struct block_sound, oscillators) - head);
+    memset((u8 *)b + head, 0, sizeof *b - head);
     b->sound.record = b->first_record = record;
     b->sound.channel = record->channel;
     b->bank = bank;
@@ -590,7 +568,6 @@ struct block_sound *block_start(struct block_bank *bank, s32 index, const struct
     b = take_block(bank, record, start);
     if (!b)
         return NULL;
-    oscillators_stop(b);        /* which may still be there from before a shutdown */
     b->countdown = record->grains[0].delay;
     b->lfo_level = FULL_VOLUME;
     turn = run_grains(b, true);
@@ -747,7 +724,7 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
         if (grain + 1 < record->grain_count)
             b->countdown += record->grains[grain + 1].delay;
         if (b->countdown == 0 && !block_has_voices(b)) {
-            sound_end(&b->sound);       /* oscillators from before a shutdown go on */
+            end(b);
         } else {
             b->starting = false;
             sound_enter(&b->sound);

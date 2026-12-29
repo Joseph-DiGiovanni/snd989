@@ -83,7 +83,6 @@ struct block_sound {
     struct block_bank *bank;
     const struct block_record *first_record;    /* the one it was started from; it can go over to others */
     u32 start_tick;
-    struct block_record own_record; /* for one whose bank is gone: a copy, but for its grains */
     s16 base_volume;                /* the record's, or what the sound that started it wants */
     s16 game_bend, game_modifier;
     s16 bend;                       /* with the oscillators' */
@@ -103,9 +102,6 @@ struct block_sound {
     struct oscillator oscillators[OSCILLATORS];
 };
 enum { NO_POSITION = -1 };
-
-/* Lets what still plays of a bank go on without it: nothing is read from there any more, nor found by it. */
-void blocks_leave_bank(const struct block_bank *bank);
 
 struct block_start {
     s32 volume, pan;
