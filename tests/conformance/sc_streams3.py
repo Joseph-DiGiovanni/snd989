@@ -1852,6 +1852,30 @@ def as_the_games_set_up(d):
     d.check("gone", [call(d, 25, h) for h in handles], [0, 0, 0])
 
 
+# ---- from 3.1.4 on: files without an end ----
+
+@new_scenario(versions=FROM_MID)
+def endless_files(d):
+    """Flag 0x40000: the size in the header does not count, from the disc and from a ring; no length and no time left."""
+    setup(d, 2)
+    errors(d)
+    first = FILES["vpk"][0]
+    for name, flags in (("two", ENDLESS), ("two", ENDLESS | LOOP), ("vpk short", ENDLESS)):
+        start = mark(d)
+        handle = play(d, name, flags=flags)
+        d.check("while it loads", d.cmd(0x32, handle), -1 if flags & LOOP else 0)
+        d.ticks(150)
+        d.check("times", [d.cmd(n, handle) for n in (0x32, 0x33)], [-1, -1])
+        state(d, handle)
+        reads = disc_reads(d, start)
+        step = reads[1][1]
+        d.check("reads go on", all(b[0] == a[0] + step for a, b in zip(reads[1:], reads[2:])) and len(reads) > 5, True)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    d.check("somewhere else", first > 0)
+    d.check("no errors", causes(d), [])
+
+
 @new_scenario(versions=FROM_MID)
 def endless_does_not_hold_in_a_queue(d):
     """A queued file ends as its header says."""
@@ -1859,6 +1883,24 @@ def endless_does_not_hold_in_a_queue(d):
     handle = play(d, "short")
     play(d, "short", behind=handle, flags=ENDLESS, what="queued")
     finish(d, handle, 200)
+
+
+@new_scenario(versions=FROM_MID, **CALLS)
+def endless_from_a_ring(d):
+    """Neither the size in the header nor flag 4 leads back to the file's beginning."""
+    setup(d)
+    errors(d)
+    for flags in (ENDLESS, ENDLESS | LOOP):
+        data = FILES["short"][1][:HEADER] + FILES["long"][1][HEADER:]
+        source = Source(d, data, after=d.sim.callback(6, 0, 3))
+        start = mark(d)
+        handle = start_source(d, source, RING_IOP | flags)
+        source.play(handle, 200)
+        d.check("times", [call(d, n, handle) for n in (59, 60)], [-1, -1])
+        d.check("taken", {r.a2 for r in since(d, start) if r.kind == "callback" and r.id == 6}, {H})
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    d.check("no errors", causes(d), [])
 
 
 @new_scenario(versions=SINCE_2913)

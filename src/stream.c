@@ -325,12 +325,6 @@ static bool start_file(struct stream_file *f)
 {
     struct stream *s = f->stream;
 
-    /* Nothing was given to a file that came to be loaded before it was known that the one before it was a
-     * VPK, and now it has no way to get any. The original leaves the stream silent, too. */
-    if (!f->voice_count) {
-        f->state = FILE_SPENT;
-        return true;
-    }
     if (!stream_take_voices(f))
         return false;
     set_own_volume(s, f);
@@ -594,7 +588,8 @@ static void set_file(struct stream_file *f, const struct queued_file *q, u8 medi
 
     f->loop = q->flags & SND_STREAM_LOOP;
     f->reverb = q->flags & SND_STREAM_REVERB;
-    f->ignore_errors = q->flags & SND_STREAM_IGNORE_ERRORS;
+    f->ignore_errors = q->flags & (SND_STREAM_IGNORE_ERRORS | SND_STREAM_IGNORE_ERRORS_2);
+    f->endless = false;
     f->medium = medium;
     f->channel_count = q->has_right ? 2 : 1;
     f->tag = q->tag;
@@ -735,7 +730,7 @@ static bool step(struct sound *sound)
     }
     if (f->state == FILE_NONE)
         has_voice = load_queued(s, f, !f->voice_count);
-    else if (next->state == FILE_NONE && !s->not_ahead)
+    else if (next->state == FILE_NONE && !s->not_ahead && !f->reads_header)
         load_queued(s, next, f->interleaved);
     if (!has_voice || (f->state == FILE_LOADING && file_is_loaded(f) && !start_file(f)))
         end_stream(s);
@@ -951,6 +946,8 @@ void snd_stop_streams(void)
         if (round == ROUNDS - 1)
             disc_break_off();
     }
+    if (any_stream_plays())
+        printf("989snd: some streams do not come to an end\n");
 }
 
 void snd_end_streaming(void)
@@ -1064,6 +1061,7 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     s->sound.paused = left->flags & SND_STREAM_CUED;
     set_file(f, left, medium_of_flags(left->flags));
     f->buffers->file_pan = s->sound.pan;
+    f->endless = left->flags & SND_STREAM_ENDLESS;      /* which only the first file can be */
     if (left->has_right)
         set_channel(f->buffers->next, right);
     sound_new_handle(&s->sound);
@@ -1217,9 +1215,14 @@ static u32 time_of_samples(u32 samples, u32 rate)
     return rate ? samples / rate * 1024 + samples % rate * 1024 / rate : 0;
 }
 
+enum { NO_TIME = 0xFFFFFFFF };          /* for what does not come to an end */
+
 static u32 length_of(struct stream *s)
 {
     const struct stream_file *f = present_file(s);
+
+    if (f->endless && f->state != FILE_NONE && f->rate)     /* its header is known */
+        return NO_TIME;
     return time_of_samples(f->size / BLOCK * BLOCK_SAMPLES, f->rate);
 }
 
@@ -1260,8 +1263,11 @@ u32 snd_stream_time_left(u32 handle)
     if (!tick_hold())
         return 0;
     s = find_stream(handle);
-    if (s && !present_file(s)->loop)
-        left = length_of(s) - position_of(s);
+    if (s) {
+        left = present_file(s)->loop ? NO_TIME : length_of(s);
+        if (left != NO_TIME)
+            left -= position_of(s);
+    }
     tick_release();
     return left;
 }

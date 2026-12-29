@@ -53,7 +53,7 @@ can not really happen. In bytes:
 | commands | 4096 | 3608 | 488 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 2048 | 496 | 1552 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
-| transfer results | 1536 | 408 | 1128 | a stream's first piece has arrived, and the file starts |
+| transfer results | 1536 | 416 | 1120 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 656 | 1392 | the header of a file whose voices are taken from others |
 

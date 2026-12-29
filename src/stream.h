@@ -83,6 +83,7 @@ struct stream_file {
     bool row_moved;                     /* a VPK whose header was read into another buffer than its first */
     bool interleaved;                   /* a VPK, whose channels are read together */
     bool loop, joined;                  /* joined: the end goes on into the start */
+    bool endless;                       /* it goes on in the same way, whatever its header says */
     bool reverb;
     bool ignore_errors;
     u8 medium;

@@ -155,7 +155,9 @@ enum {
     SND_STREAM_IN_MAIN = 0x2000,
     SND_STREAM_RING_IN_MAIN = 0x4000,           /* a ring that the game fills, and its control block */
     SND_STREAM_RING_MAIN_CONTROL = 0x8000,      /* the ring in the IOP's memory */
-    SND_STREAM_RING_IN_IOP = 0x10000            /* both there */
+    SND_STREAM_RING_IN_IOP = 0x10000,           /* both there */
+    SND_STREAM_IGNORE_ERRORS_2 = 0x20000,       /* the same as the first one */
+    SND_STREAM_ENDLESS = 0x40000
 };
 
 /* What the start takes */

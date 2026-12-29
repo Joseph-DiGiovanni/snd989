@@ -10,6 +10,7 @@
 #include "iop.h"
 
 enum { BLOCK = 16, FILE_HEAD = 48 };            /* bytes of an ADPCM block, and of a file's header */
+enum { NO_END = 0xFFFFFFFF };
 enum { TWO_SECTORS_FROM = 2000 }; /* an offset beyond which the header may cross a sector's end */
 
 enum { TAG_VAG = TAG('V', 'A', 'G', 'p'), TAG_VAG_LITTLE = TAG('p', 'G', 'A', 'V') };
@@ -215,7 +216,16 @@ static void queue_read(struct stream_half *h, u32 offset, u32 bytes, u8 *to,
         disc_queue(&h->read);
 }
 
-static bool has_more(const struct stream_buffer *b) { return b->file->joined || b->next_offset < b->total; }
+/* Up to the end of the sound. Of a file without an end it is always more than a piece. */
+static u32 bytes_left(const struct stream_buffer *b)
+{
+    return b->file->endless ? NO_END : b->total - b->next_offset;
+}
+
+static bool has_more(const struct stream_buffer *b)
+{
+    return b->file->joined || b->file->endless || b->next_offset < b->total;
+}
 
 /* A file in the IOP's memory is sent to the chip from where it is, with the driver's flags in it for as long
  * as that takes. The copy is for what more than flags is changed of: the ends of a loop, and a last block
@@ -234,7 +244,7 @@ static void read_piece(struct stream_half *h)
 {
     struct stream_buffer *b = h->buffer;
     const struct stream_file *f = b->file;
-    u32 left = b->total - b->next_offset, offset = b->next_offset;
+    u32 left = bytes_left(b), offset = b->next_offset;
     u32 size = min_u32(left, half_bytes());
     bool in_place;
 
@@ -273,7 +283,7 @@ static void read_row(struct stream_half *first)
 {
     struct stream_buffer *lead = first->buffer;
     struct stream_file *f = lead->file;
-    u32 left = lead->total - lead->next_offset, row = f->channel_count * half_bytes();
+    u32 left = bytes_left(lead), row = f->channel_count * half_bytes();
     u32 offset = lead->next_offset * f->channel_count;
     int half = half_index(first);
     bool in_place = false;
@@ -704,12 +714,12 @@ static bool start_vag(struct stream_file *f, const struct vag_head *head)
     f->rate = big_endian ? swap_bytes(head->rate) : head->rate;
     f->interleaved = false;
     for (struct stream_buffer *b = f->buffers; b; b = b->next) {
-        b->total = b->head + f->size;
+        b->total = f->endless ? NO_END : b->head + f->size;
         b->volume = FULL_VOLUME;
         b->part = 0;
         b->pan = f->channel_count == 1 ? 0 : b == f->buffers ? LEFT_PAN : RIGHT_PAN;
     }
-    f->joined = f->loop && f->buffers->total > half_bytes();
+    f->joined = f->loop && !f->endless && f->buffers->total > half_bytes();
     return true;
 }
 
@@ -739,7 +749,7 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
     for (struct stream_buffer *b = f->buffers; b; b = b->next, i++) {
         b->place = place + (f->medium == MEDIUM_DISC ? 1 : SECTOR_BYTES);
         b->head = 0;
-        b->total = size;
+        b->total = f->endless ? NO_END : size;
         b->volume = channels[i].volume;
         b->part = channels[i].part % STREAM_PARTS;
         b->pan = channels[i].pan;
@@ -789,7 +799,7 @@ static void header_read(struct disc_request *r, s32 error)
         not_a_stream(b);
     if (!good)
         fail(f->stream);
-    else if (f->interleaved && !f->size)
+    else if (f->interleaved && !f->size && !f->endless)
         f->state = FILE_ENDED;          /* there is nothing to play */
     else
         ask_for_start(f);

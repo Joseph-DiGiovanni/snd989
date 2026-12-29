@@ -443,6 +443,10 @@ static bool accept_data(u32 sector, u32 count, void *to, bool to_main)
 s32 snd_read_to_iop(u32 sector, u32 count, void *to)
 {
     if (!running) {
+        if (!count) {
+            printf("989snd: a read of no sectors\n");
+            return 0;
+        }
         struct cd_mode direct = {.tries = DIRECT_TRIES, .spin = last_spin};
         return sceCdRead(sector, count, to, &direct);
     }
