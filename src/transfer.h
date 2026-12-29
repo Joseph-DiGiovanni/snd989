@@ -9,7 +9,6 @@
 enum { TRANSFER_CHANNELS = 2, NO_TRANSFER_CHANNEL = -1 };
 
 void transfers_reset(void);
-int transfer_take_channel_and_wait(void);
 void transfers_wait_until_free(void);
 
 /* Writes to the chip's memory and returns when it is done; false if the transfer did not start. Only for

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """The ring of samples in versions 3.1.3 to 3.1.7 (docs/spec/80-ring.md, the sections at its end)."""
 from harness import scenario
-from sc_ring import CHANNEL, SLOT, VOICE, open_ring, open_voices, start_pcm, start_voices
+from sc_ring import CHANNEL, SIZE, SLOT, VOICE, open_ring, open_voices, start_pcm, start_voices
 from sc_streams import call, errors
-from sc_streams3 import LAST, NEW, causes, mark, writes
+from sc_streams3 import LAST, NEW, causes, mark, since, writes
 
 SINCE_300 = ("3.0.0", "3.0.1", *NEW)
 SINCE_2913 = ("2.9.13", *SINCE_300)
@@ -109,6 +109,26 @@ for _first, _last, _core in ((0, 23, 0), (24, 47, 1), (0, 47, 0), (20, 30, 0)):
     new_scenario(name=f"ring for voices {_first} to {_last}", versions=SINCE_2913)(ring_on_a_core(_first, _last, _core))
 
 
+@new_scenario(versions=(LAST,))
+def ring_waits_for_its_channel(d):
+    """With voices of core 1 it takes channel 1 only, holds what else it gets while it waits, and gives it back."""
+    d.start()
+    d.cmd(0x4E, CHANNEL, 24, 47)
+    d.check("both taken", [call(d, 88), call(d, 88)], [0, 1])
+    opening = d.sim.rpc_start(0x123456, 0x3B, [SIZE, 0, 1024, 0, CHANNEL, 2], 12)
+    d.ticks(3)
+    call(d, 89, 0)
+    d.ticks(3)
+    d.check("not with channel 0", d.sim.rpc_poll(opening) is None, True)
+    d.check("which it holds", call(d, 88), -1)
+    call(d, 89, 1)
+    d.ticks(3)
+    d.check("open", d.sim.rpc_poll(opening) is not None, True)
+    d.check("cleared by channel", [r.channel for r in since(d) if r.kind == "block_trans"], [1])
+    d.check("the other is free", call(d, 88), 0)
+    d.cmd(0x3C)
+
+
 @new_scenario(versions=SINCE_2913)
 def ring_voices_wait_for_any_channel(d):
     """In voice mode either channel will do."""
@@ -123,6 +143,21 @@ def ring_voices_wait_for_any_channel(d):
     d.check("open", d.sim.rpc_poll(opening) is not None, True)
     d.cmd(0x3C)
     d.ticks(2)
+
+
+@new_scenario(versions=(LAST,))
+def ring_sleeps_while_it_waits(d):
+    """3.3 ms between two looks at the channels."""
+    d.start()
+    d.check("both taken", [call(d, 88), call(d, 88)], [0, 1])
+    begin = d.sim.time
+    opening = d.sim.rpc_start(0x123456, 0x3B, [SIZE, 0, 1024, 0, CHANNEL, 2], 12)
+    d.sim.run(0.0005)
+    call(d, 89, 0)
+    while d.sim.rpc_poll(opening) is None:
+        d.sim.run(0.0001)
+    d.check("answer after 3.3 ms", 3.2 < 1000 * (d.sim.time - begin) < 3.7, True)
+    d.cmd(0x3C)
 
 
 @new_scenario(versions=SINCE_300)

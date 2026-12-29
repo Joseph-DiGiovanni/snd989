@@ -212,6 +212,14 @@ void snd_set_voice_range(s32 channel, s32 first, s32 last)
     ranges[channel].last = min_s32(last, VOICES - 1);
 }
 
+int voices_core_of_channel(s32 channel)
+{
+    u32 place = min_u32(channel, NO_CHANNEL);
+    int first = ranges[place].first / CORE_VOICES;
+
+    return first == ranges[place].last / CORE_VOICES ? first : NO_CORE;
+}
+
 void snd_feed_reverb(s32 on)
 {
     enum { CORE_0_TO_REVERB = 3 };

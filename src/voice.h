@@ -5,6 +5,7 @@
 #include "iop.h"
 #include "volume.h"
 
+enum { NO_CORE = -1 };
 enum { CORES = 2, BOTH_CORES = 3, CORE_VOICES = 24, VOICES = CORES * CORE_VOICES };
 
 /* Voices with these priorities are safe from others. Those of the ring, of streams and of the game with the
@@ -137,6 +138,8 @@ void voices_continue(const struct sound *owner);
 void voices_write_channel_volumes(u32 channels);
 /* The channels, a bit for each, that have voices. */
 u32 voices_active_channels(void);
+/* The core of all voices that a channel may use, NO_CORE if they are on both */
+int voices_core_of_channel(s32 channel);
 /* The voices of a core that are not free, a bit for each. */
 u32 voices_in_use(int core);
 

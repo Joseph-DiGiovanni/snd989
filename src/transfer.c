@@ -49,15 +49,6 @@ void snd_give_transfer_channel(s32 channel)
         WakeupThread(queue_thread);
 }
 
-int transfer_take_channel_and_wait(void)
-{
-    int channel;
-
-    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
-        WaitSema(channel_free);
-    return channel;
-}
-
 void transfers_wait_until_free(void)
 {
     while (channel_taken[0] || channel_taken[1])

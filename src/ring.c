@@ -20,7 +20,7 @@ static struct {
     void *memory;
     u32 spu_memory, channel_size;
     struct voice *voices[RING_VOICES];
-    u32 voice_count;                    /* started */
+    s32 voice_count;                    /* started */
     u32 resume_place;
     s32 volume, pan, channel;
     struct volume_pair pair;
@@ -33,23 +33,38 @@ static void compute_pair(void)
     volume_set_pair_with(linear_pan, &ring.pair, LEVEL_UNIT * (ring.volume * FULL_VOLUME >> 10), ring.pan);
 }
 
+/* A single voice plays both sides. Each of two has its own one, or in mono half of both. */
+static void write_voice_volume(int number)
+{
+    u16 left = volume_scale(ring.pair.left, ring.channel),
+        right = volume_scale(ring.pair.right, ring.channel);
+
+    if (ring.voice_count < 2) {
+        left >>= 1;
+        right >>= 1;
+    } else if (snd_get_output_mode() == OUTPUT_MONO) {
+        left >>= 2;
+        right >>= 2;
+    } else {
+        left = number == 0 ? left >> 1 : 0;
+        right = number == 0 ? 0 : right >> 1;
+    }
+    voice_write_volume_pair(ring.voices[number], left, right);
+}
+
 static void write_volume(void)
 {
-    u16 left, right;
-
     if (!ring.by_voices) {
         sceSdSetParam(SD_BVOLL | ring.transfer_channel, volume_scale(ring.pair.left, ring.channel));
         sceSdSetParam(SD_BVOLR | ring.transfer_channel, volume_scale(ring.pair.right, ring.channel));
         return;
     }
-    left = volume_register(ring.pair.left, ring.channel);
-    right = volume_register(ring.pair.right, ring.channel);
-    if (ring.voice_count < 2) {
-        voice_write_volume_pair(ring.voices[0], left, right);
-    } else {
-        voice_write_volume_pair(ring.voices[0], left, 0);
-        voice_write_volume_pair(ring.voices[1], 0, right);
-    }
+    write_voice_volume(0);
+    if (ring.voice_count < 2)
+        return;
+    /* The original does so in every mode, although in mono the right side loses the first voice by it. */
+    sceSdSetParam(SD_VOLR | voice_entry(ring.voices[0]), 0);
+    write_voice_volume(1);
 }
 
 void snd_set_ring_volume(s32 volume, s32 pan)
@@ -102,6 +117,28 @@ static bool open_voices(u32 size, u32 channel_size)
     return true;
 }
 
+/* The channel is also the core whose block input plays the ring: that of the voices of the ring's volume
+ * channel if they are all on one. The other channel may have to be taken on the way to the one that is
+ * wanted. */
+static int take_transfer_channel(int wanted)
+{
+    enum { AGAIN = 3300 };                      /* microseconds */
+    int other = NO_TRANSFER_CHANNEL;
+
+    for (;;) {
+        int channel = snd_take_transfer_channel();
+        if (channel != NO_TRANSFER_CHANNEL) {
+            if (wanted == NO_CORE || channel == wanted) {
+                if (other != NO_TRANSFER_CHANNEL)
+                    snd_give_transfer_channel(other);
+                return channel;
+            }
+            other = channel;
+        }
+        DelayThread(AGAIN);
+    }
+}
+
 u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 format)
 {
     if (size % 4) {
@@ -127,7 +164,7 @@ u32 ring_open(u32 size, u32 channel_size, s32 volume, s32 pan, s32 channel, s32 
         memory_free(ring.memory);
         return 0;
     }
-    ring.transfer_channel = transfer_take_channel_and_wait();
+    ring.transfer_channel = take_transfer_channel(ring.by_voices ? NO_CORE : voices_core_of_channel(channel));
     if (!ring.by_voices) {
         memset(ring.memory, 0, size);
         sceSdBlockTrans(ring.transfer_channel, SD_TRANS_WRITE, ring.memory, FIRST_BLOCK, NULL);
@@ -167,17 +204,14 @@ static void start_voice(int number, u32 rate)
 
 static void start_voices(u32 rate)
 {
-    u16 left = volume_register(ring.pair.left, ring.channel),
-        right = volume_register(ring.pair.right, ring.channel);
+    int count = clamp_s32(ring.voice_count, 1, RING_VOICES);
 
     voices_lock();
-    start_voice(0, rate);
-    voice_write_volume_pair(ring.voices[0], left, ring.voice_count < 2 ? right : 0);
-    if (ring.voice_count >= 2) {
-        start_voice(1, rate);
-        voice_write_volume_pair(ring.voices[1], 0, right);
+    for (int i = 0; i < count; i++) {
+        start_voice(i, rate);
+        write_voice_volume(i);
     }
-    for (u32 i = 0; i < min_u32(max_s32(ring.voice_count, 1), RING_VOICES); i++)
+    for (int i = 0; i < count; i++)
         voice_queue_key_on(ring.voices[i], false);
     voices_unlock();
 }
