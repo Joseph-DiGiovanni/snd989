@@ -634,3 +634,33 @@ def a_sibling_is_not_stopping_before_its_turn(d):
     d.cmd(0x15, h)
     d.check("the first grain of the record ran once", counts(d), [1, 1])
     d.check("handle", states(d, [h]), [0])
+
+
+@scenario()
+def silence_cuts_a_release_part(d):
+    """A second stop with silence, by export 30, an unload or a shutdown, silences the voices of the part; one without keys them
+    off, or silences them if the sound is paused."""
+    d.start()
+    for how in "stop", "export 30", "unload", "shutdown":
+        for paused in False, True:
+            b, h = begin(d, sound([tone(), wait(), release_part(), tone(), wait()]))
+            d.ticks(3)
+            d.cmd(0x15, h)
+            d.ticks(3)
+            if paused:
+                d.cmd(0x13, h)
+                d.ticks(1)
+            voice = d.playing()[-1]
+            begin_of_trace = len(d.sim.trace())
+            if how == "stop":
+                d.cmd(0x15, h)
+            elif how == "export 30":
+                d.sim.call("snd989", 30, b, 1)
+            else:
+                d.cmd(6 if how == "unload" else 1, *([b] if how == "unload" else []))
+            silenced = [r.value for r in d.sim.trace()[begin_of_trace:] if r.register == "VOLL" and r.where == voice][:1] == [0]
+            d.check(f"{how}, paused {paused}", silenced, how != "stop" or paused)
+            if how == "shutdown":
+                d.start()
+            else:
+                d.ticks(3)

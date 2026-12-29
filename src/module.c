@@ -138,9 +138,10 @@ s32 snd_stop(void)
     snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
     ring_close();
     snd_end_streaming();
+    load_give_up();
+    snd_stop_ticks();
     for (int core = 0; core < CORES; core++)
         sceSdSetSwitch(SD_KOFF | core, 0xFFFFFF);
-    snd_stop_ticks();
     for (int core = 0; core < CORES; core++) {
         sceSdSetSwitch(SD_VMIXL | core, 0);
         sceSdSetSwitch(SD_VMIXR | core, 0);

@@ -226,7 +226,6 @@ static void unload_bank(struct bank *bank)
     bool is_block = is_block_bank(bank);
     u32 spu_size = is_block ? b->spu_size : m->spu_size;
 
-    callback_bank((s32)bank, false);
     if (bank->flags & BANK_HAS_MUSIC && *music_of_bank(bank))
         unload_music(*music_of_bank(bank));
     snd_stop_bank_sounds((s32)bank, true);
@@ -244,6 +243,19 @@ static void unload_bank(struct bank *bank)
     memory_free(memory_of_bank(bank));
 }
 
+static void announce_and_unload(struct bank *bank)
+{
+    callback_bank((s32)bank, false);
+    unload_bank(bank);
+}
+
+void bank_take_back(struct bank *bank)
+{
+    tick_hold_inside();
+    unload_bank(bank);
+    tick_release();
+}
+
 s32 snd_unload_bank(s32 handle)
 {
     struct bank *bank = (struct bank *)handle;
@@ -259,7 +271,7 @@ s32 snd_unload_bank(s32 handle)
         return 0;
     }
     if (bank_is_loaded(bank))
-        unload_bank(bank);
+        announce_and_unload(bank);
     else
         report_error(handle % 4 == 0 && is_block_bank(bank) ? ERR_UNLOAD_BLOCK_BANK : ERR_UNLOAD_MUSIC_BANK);
     tick_release();
@@ -269,9 +281,9 @@ s32 snd_unload_bank(s32 handle)
 void banks_unload_all(void)
 {
     while (first_music_bank)
-        unload_bank(&first_music_bank->head);
+        announce_and_unload(&first_music_bank->head);
     while (first_block_bank)
-        unload_bank(&first_block_bank->head);
+        announce_and_unload(&first_block_bank->head);
     while (first_music)
         unload_music(first_music);
 }

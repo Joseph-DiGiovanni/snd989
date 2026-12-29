@@ -138,6 +138,7 @@ exports:
         .word   snd_set_several
         .word   snd_find_file
         .word   snd_end_grains
+        .word   snd_load_bank_piece
         .word   0
 
         .set    noreorder

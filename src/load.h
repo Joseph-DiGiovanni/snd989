@@ -6,6 +6,8 @@
 
 /* Makes what loads need at the first start. False if that fails. */
 bool load_init(void);
+/* Forgets a load in pieces that has begun. */
+void load_give_up(void);
 
 /* A bank with sequences of its own has their address in the word before it. */
 static inline struct music_block **music_of_bank(struct bank *bank)

@@ -136,6 +136,213 @@ def grain_data(d):
         d.ticks(2)
 
 
+@scenario(versions=NEW, skip=("callback",))
+def not_a_container(d):
+    """0x52 tells a wrong kind of container."""
+    d.start()
+    catch_errors(d)
+    data = effects(1)
+    room = d.sim.alloc(len(data))
+    for kind in (0, 2, 4):
+        bad = patched(data, 0, kind)
+        d.sim.write(room, bad)
+        for what, load in (("main memory", lambda: d.load(0x57, d.ee_data(bad))), ("IOP", lambda: d.cmd(0x59, room)),
+                           ("pieces", lambda: d.load(0x6A, room, len(bad), 0, 0))):
+            d.check(f"{kind} {what}", (load(), d.cmd(0x52)), (0, 0x107))
+            d.sim.trace()
+            records = d.sim.trace("callback")
+            d.check("error", [r.a0 for r in records[d.seen:]], [0x54])
+            d.seen = len(records)
+            d.check("reset", (d.bank(data) != 0, d.cmd(0x52)), (True, 0))
+
+
+# ---- in pieces ----
+
+@scenario(versions=NEW)
+def pieces_of_a_bank(d):
+    """Command 0x6A: 0 for a failure, 1 for more, 2 for more of the samples, else the bank."""
+    d.start()
+    catch_errors(d)
+    data = effects(3)
+    parts = struct.unpack_from("<6I", data)
+    body, samples = parts[2], parts[4]
+    for cuts, wanted in (((), []), ((body,), [1]), ((body + 10, samples), [1, 1]), ((samples - 1,), [1]),
+                         ((samples + 16,), [2]), ((body, samples, samples + 64, len(data) - 16), [1, 1, 2, 2]),
+                         ((samples + 5, samples + 16), [2, 2])):
+        for service in "loads", "commands":
+            got = pieces(d, data, *cuts, service=service)
+            d.check(f"pieces to {cuts}", got[:-1], wanted)
+            bank = got[-1]
+            d.check("a bank", bank & 0xFFFFFFFF > 0x1000, True)
+            sound_memory(d, data[samples:])
+            sounds(d, bank)
+            d.cmd(6, bank)
+            d.ticks(3)
+    sent = len(d.sim.trace("voice_trans"))
+    bank = pieces(d, data + b"after the end", samples + 32, samples + 64)[-1]
+    d.check("more than the bank", bank & 0xFFFFFFFF > 0x1000, True)
+    d.check("a transfer for each piece", [r.size for r in d.sim.trace("voice_trans")[sent:]],
+            [32, 32, len(data) - samples - 64])
+    sound_memory(d, data[samples:])
+    d.cmd(6, bank)
+    d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+    errors(d, "errors")
+
+
+@scenario(versions=NEW)
+def one_load_for_both_services(d):
+    """A piece belongs to the load that has begun, whichever service it comes to. Place and size count with the piece
+    that brings the first samples."""
+    d.start()
+    data = effects(3)
+    samples = struct.unpack_from("<6I", data)[4]
+    room = d.sim.alloc(len(data))
+    d.sim.write(room, data)
+    for middle in samples - 1, samples:
+        d.check("begun", d.load(0x6A, room, 100, 0x100000, 0x800), 1)
+        d.check("goes on", d.cmd(0x6A, room + 100, middle - 100), 1)
+        d.load(0x6A, room + middle, samples + 16 - middle, 0x140000, 0x1000)
+        d.check("taken", 0x1FAFC0 - d.cmd(0x4A), 0x1000)
+        bank = d.load(0x6A, room + samples + 16, len(data) - samples - 16, 0, 0)
+        d.check("loaded", bank & 0xFFFFFFFF > 0x1000, True)
+        sound_memory(d, data[samples:], at=0x140000)
+        d.check("taken", 0x1FAFC0 - d.cmd(0x4A), 0x1000)
+        d.cmd(6, bank)
+
+
+@scenario(versions=NEW)
+def pieces_without_samples(d):
+    """With an empty part 2 it takes one more piece, which may be of no size."""
+    d.start()
+    data = mb.block_bank([mb.sound([mb.grain(0)])], [])
+    room = d.sim.alloc(len(data))
+    d.sim.write(room, data)
+    bank = d.load(0x6A, room, len(data), 0, 0)
+    d.check("more", bank, 1)
+    bank = d.load(0x6A, room, 0, 0, 0)
+    d.check("loaded", bank & 0xFFFFFFFF > 0x1000, True)
+    d.cmd(6, bank)
+    d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+
+
+@scenario(versions=("3.1.3",))
+def pieces_with_a_rest(d):
+    """After a piece that leaves a rest of less than 16 bytes, only the bytes that fill it up are taken; the load wants
+     the others once more."""
+    d.start()
+    data = effects(3)
+    samples = struct.unpack_from("<6I", data)[4]
+    room = d.sim.alloc(len(data))
+    for rest in 17, 47:
+        filled = samples + (rest + 15 & ~15)
+        d.sim.write(room, data)
+        d.check("a rest", d.load(0x6A, room, samples + rest, 0, 0), 2)
+        d.check("the others are lost", d.load(0x6A, room + samples + rest, len(data) - samples - rest, 0, 0), 2)
+        bank = d.load(0x6A, room + filled, len(data) - filled, 0, 0)
+        d.check("once more", bank & 0xFFFFFFFF > 0x1000, True)
+        sound_memory(d, data[samples:])
+        d.cmd(6, bank)
+        sound_memory(d, data[samples:])
+
+
+@scenario(versions=("3.1.3",))
+def pieces_with_sequences(d):
+    """3 while the header of the sequences comes, 4 among their data."""
+    d.start()
+    catch_errors(d)
+    data = song()
+    music = struct.unpack_from("<8I", data)[6]
+    free = d.sim.call("sysmem", 8)
+    for cuts, wanted in (((music,), [2]), ((music + 8,), [3]), ((music + 32,), [4]), ((music + 8, music + 100), [3, 4]),
+                         ((music, music + 100, music + 104), [2, 4, 4])):
+        got = pieces(d, data, *cuts)
+        d.check(f"pieces to {cuts}", (got[:-1], got[-1] & 0xFFFFFFFF > 0x1000), (wanted, True))
+        d.cmd(8)
+        errors(d, "linked")
+        d.cmd(6, got[-1])
+        d.check("memory", (d.cmd(0x4A), free - d.sim.call("sysmem", 8)), (0x1FAFC0, 0))
+
+
+@scenario(versions=NEW)
+def pieces_given_up(d):
+    """An address of 0 ends a load at any point and gives back all it had."""
+    d.start()
+    catch_errors(d)
+    data = effects(1, samples=[mb.square(frames=1200)])
+    parts = struct.unpack_from("<6I", data)
+    free = d.sim.call("sysmem", 8)
+    for cut in (parts[2], parts[2] + 20, parts[4], parts[4] + 4096):
+        room = d.sim.alloc(cut)
+        d.sim.write(room, data[:cut])
+        d.check(f"begun to {cut}", d.load(0x6A, room, cut, 0, 0) in (1, 2), True)
+        d.sim.free(room)
+        d.check("given up", d.load(0x6A, 0, 0, 0, 0), 0)
+        d.check("memory", (d.cmd(0x4A), d.sim.call("sysmem", 8) - free), (0x1FAFC0, 0))
+    d.check("nothing to give up", d.load(0x6A, 0, 0, 0, 0), 0)
+    bank = pieces(d, data, parts[4] + 4096)[-1]
+    sounds(d, bank)
+    errors(d, "errors")
+
+
+@scenario(versions=NEW)
+def pieces_without_the_hook(d):
+    """The game is not told of a bank that came in pieces, but of its end; the last error is not reset."""
+    d.start()
+    d.sim.write(at := d.sim.alloc(8), [d.sim.callback(2, args=2), 0])
+    export(d, 107, at)
+    data = effects(1)
+    d.cmd(0x59, d.sim.alloc(32))        # not a container
+    bank = pieces(d, data)[0]
+    d.check("not called", len(d.sim.trace("callback")), 0)
+    d.check("last error", d.cmd(0x52), 0x107)
+    d.cmd(6, bank)
+    d.check("called", [(r.a0 == bank & 0xFFFFFFFF, r.a1) for r in d.sim.trace("callback")], [(True, 0)])
+
+
+@scenario(versions=NEW)
+def pieces_to_a_place(d):
+    """An address and a size for the samples, on the loading service and by export 129."""
+    d.start()
+    catch_errors(d)
+    data = effects(1)
+    size = struct.unpack_from("<6I", data)[5]
+    room = d.sim.alloc(len(data))
+    d.sim.write(room, data)
+    whole = 0x1FAFC0
+    for place, taken, wanted in (((0x100000, 0), size, []), ((0x100000, 0x1000), 0x1000, []), ((0, 0x2000), 0x2000, []),
+                                 ((0x100000, 16), 64, [(0x69, 16, size)])):
+        for how in "loads", "export":
+            bank = d.load(0x6A, room, len(data), *place) if how == "loads" else \
+                export(d, 129, room, len(data), *place, 0)
+            errors(d, f"errors at {place}", *wanted)
+            d.check("taken", whole - d.cmd(0x4A), taken)
+            sound_memory(d, data[-size:], at=place[0] or 0x5040)
+            d.check("size", export(d, 118, bank), place[1] or size)
+            d.cmd(6, bank)
+            d.check("given back", d.cmd(0x4A), whole)
+    d.check("not free", d.load(0x6A, room, len(data), 0x5000, 0), 0)
+    d.check("reason", d.cmd(0x52), 0x103)
+    errors(d, "errors", 0x23, (0x1B, size, 0x5000), 0x12)
+    d.check("memory", d.cmd(0x4A), whole)
+
+
+@scenario(versions=NEW, options=dict(other_fault=harness.EE_DATA + 1000))
+def main_memory_that_can_not_be_read(d):
+    """A bank whose fetch from the main processor is refused: the container, the body, the samples."""
+    d.start()
+    catch_errors(d)
+    data = effects(4)
+    parts = struct.unpack_from("<6I", data)
+    fault = harness.EE_DATA + 1000
+    for what, at, wanted in (("container", 0, [(0xE, 0x101)]), ("body", parts[2] + 16, [(0x11, 0x101)]),
+                             ("samples", parts[4] + 64, [(0xE, 0x101)])):
+        begin = fault - at & ~15
+        d.sim.ee[begin:begin + len(data)] = data
+        d.check(what, (d.load(0x57, begin), d.cmd(0x52)), (0, 0x101))
+        errors(d, "errors", *wanted)
+        d.check("sound memory", d.cmd(0x4A), 0x1FAFC0)
+
+
 # ---- music ----
 
 @scenario(versions=("3.1.3",))
@@ -166,6 +373,25 @@ def music_banks(d):
     errors(d, "not found", (0x5A, struct.unpack("<I", b"SONG")[0]))
     d.cmd(6, bank)
     d.check("memory", d.cmd(0x4A), 0x1FAFC0)
+
+
+@scenario(versions=("3.1.3",))
+def old_group_is_not_announced(d):
+    """The hook hears nothing of a bank that is refused for its group. In pieces only 0x79 is reported, and the load can
+    be given up."""
+    d.start()
+    catch_errors(d)
+    d.sim.write(at := d.sim.alloc(8), [d.sim.callback(2, args=2), 0])
+    export(d, 107, at)
+    for source in "ee", "iop":
+        d.check("refused", d.bank(song(1), source, link=False), 0)
+        errors(d, "errors", 0x79, 0x13)
+    d.check("in pieces", (pieces(d, song(1)), d.cmd(0x52)), ([0], 0x107))
+    errors(d, "error", 0x79)
+    d.check("given up", d.load(0x6A, 0, 0, 0, 0), 0)
+    d.check("hook", [r.id for r in d.sim.trace("callback") if r.id == 2], [])
+    d.check("sound memory", d.cmd(0x4A), 0x1FAFC0)
+    sounds(d, pieces(d, effects(1))[0])
 
 
 @scenario(versions=("3.1.3",), options=dict(root=tempfile.gettempdir()))
@@ -230,6 +456,28 @@ def loads_from_sectors(d):
     d.cmd(1)
 
 
+@scenario(versions=NEW)
+def pieces_without_memory(d):
+    """The errors of a load in pieces: no memory for the body, none in the sound chip."""
+    d.start()
+    catch_errors(d)
+    data = effects(1)
+    size = struct.unpack_from("<6I", data)[3]
+    room = d.sim.alloc(len(data))
+    refuse = d.sim.callback(3, 0, 3)
+    export(d, 97, refuse, 0)
+    d.sim.write(room, data)
+    d.check("refused", (d.load(0x6A, room, len(data), 0, 0), d.cmd(0x52)), (0, 0x102))
+    d.check("asked", [(r.a0, r.a1) for r in d.sim.trace("callback") if r.id == 3], [(size, 1)])
+    errors(d, "errors", (0xF, size))
+    export(d, 97, 0, 0)
+    d.cmd(0x47, 0x1FAFC0)
+    d.check("refused", (d.load(0x6A, room, len(data), 0, 0), d.cmd(0x52)), (0, 0x103))
+    errors(d, "errors", (0x20, 128), (0x1A, 128), 0x12)
+    d.cmd(0x49, 0x5040, 0x1FAFC0)
+    d.check("and then", d.load(0x6A, room, len(data), 0, 0) != 0, True)
+
+
 # ---- the disc ----
 
 @scenario(versions=NEW, iso=True)
@@ -270,3 +518,16 @@ def waits_for_a_channel(d):
     d.check("within 34 ms", d.sim.time - before < 0.034, True)
     d.check("transfer", [(r.channel, r.size) for r in d.sim.trace("voice_trans")],
             [(1, len(data) - struct.unpack_from("<6I", data)[4])])
+
+
+@scenario(versions=NEW, options=dict(root=tempfile.gettempdir()))
+def files_that_end_too_soon(d):
+    """0x0E and 0x11 say why with 0x101."""
+    d.start()
+    catch_errors(d)
+    data = effects(2)
+    parts = struct.unpack_from("<6I", data)
+    for size, code in (10, 0xE), (parts[2] + 40, 0x11), (parts[4] + 100, 0xE):
+        with files(short=data[:size]) as folder:
+            d.check(f"{size}", (d.load(2, 0, name(folder, "short")), d.cmd(0x52)), (0, 0x101))
+            errors(d, "error", (code, 0x101))

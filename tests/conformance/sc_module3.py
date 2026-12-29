@@ -4,6 +4,7 @@ exports that are new, changed or gone."""
 import harness
 import makebank as mb
 import sc_library as library
+import sc_streams3 as streams
 from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
@@ -98,6 +99,19 @@ SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
                                    ("is being stopped", 0x15, ())):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
+
+
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def streams_end_with_the_shutdown(d):
+    """The tick goes on while the streams are ended, so that a shutdown with a stream does not take ten seconds."""
+    streams.setup(d, 2)
+    streams.play(d, "long")
+    d.ticks(20)
+    before = d.sim.time
+    d.cmd(1)
+    d.check("soon", d.sim.time - before < 0.2, True)
+    d.start()
+    d.check("again", d.cmd(0x2A, 1, 0x4000, 1, 1), 1)
 
 
 @scenario(versions=NEW)

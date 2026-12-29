@@ -25,8 +25,9 @@ static u32 *reply;
 static s16 low_half(u32 word) { return (s16)word; }
 static u16 high_half(u32 word) { return word >> 16; }
 
-/* Loads, which both services take. Returns false for other commands. */
-static bool run_load(u32 command, const u32 *a, u32 *result)
+/* Loads, which both services take. Returns false for other commands. Only the one for loads takes a place for
+ * the samples, and only for pieces. */
+static bool run_load(u32 command, const u32 *a, bool with_place, u32 *result)
 {
     switch (command) {
     case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0], 0, 0); return true;
@@ -35,6 +36,9 @@ static bool run_load(u32 command, const u32 *a, u32 *result)
     case CMD_LOAD_MUSIC_DISC: *result = snd_load_music_disc(a[0], a[1]); return true;
     case CMD_LOAD_BANK_MAIN: *result = snd_load_bank_main(a[0], 0, 0); return true;
     case CMD_LOAD_BANK_IOP: *result = snd_load_bank_iop(a[0], 0, 0); return true;
+    case CMD_LOAD_BANK_PIECE:
+        *result = snd_load_bank_piece(a[0], a[1], with_place ? a[2] : 0, with_place ? a[3] : 0);
+        return true;
     default: return false;
     }
 }
@@ -73,7 +77,7 @@ static u32 call_extension_with_data(const u32 *a)
 /* Runs one command. A command without a result leaves *result as it is. */
 static void run_command(u32 command, const u32 *a, u32 *result)
 {
-    if (run_load(command, a, result))
+    if (run_load(command, a, false, result))
         return;
     switch (command) {
     case CMD_START:
@@ -234,7 +238,7 @@ static void *serve_load(int command, void *arguments, int size)
 
     (void)size;
     load_reply[0] = 0;
-    run_load(command, arguments, load_reply);
+    run_load(command, arguments, true, load_reply);
     return load_reply;
 }
 

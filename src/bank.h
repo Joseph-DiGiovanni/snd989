@@ -128,6 +128,8 @@ struct group_block {
 };
 
 void banks_unload_all(void);
+/* Unloads a bank that has not been announced yet. */
+void bank_take_back(struct bank *bank);
 bool bank_is_loaded(const struct bank *bank);
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
