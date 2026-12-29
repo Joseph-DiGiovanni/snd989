@@ -458,12 +458,12 @@ static void stop(struct sound *s, bool silence)
 
 /* Starting */
 
-/* Stops a sound for another one: what still runs of it and those below starts nothing, if it has a release
- * part. One that is being stopped already is left alone, with all below it. */
+/* Stops a sound for another one: what still runs of it and those below starts nothing. One that is being
+ * stopped already is left alone, with all below it. */
 static void give_way(struct sound *top)
 {
     FOR_EACH_BELOW (s, top)
-        if (!sound_is_stopping_below(top, s) && find_release_part(block_record(block_of(s))) != NO_POSITION)
+        if (!sound_is_stopping_below(top, s))
             block_of(s)->gives_way = true;
     sound_stop_new(top);
 }
@@ -492,7 +492,8 @@ static bool has_room(const struct block_record *record, s32 volume, bool for_gam
         return true;
     for (struct sound *s = sound_first(); s; s = s->next) {
         const struct block_sound *b = block_of(s);
-        if (s->type != SOUND_BLOCK || (s->record != record && !(for_game && b->first_record == record)))
+        if (s->type != SOUND_BLOCK || s->stopping ||
+            (s->record != record && !(for_game && b->first_record == record)))
             continue;
         count++;
         if (!best || (record->flags & BLOCK_QUIETEST_GOES && s->volume < best->volume) ||

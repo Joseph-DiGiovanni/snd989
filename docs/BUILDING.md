@@ -49,8 +49,8 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 3200 | 896 | a sound has ended; then grains, see below |
-| commands | 4096 | 3688 | 408 | five batches in each other, the last with the start of a sound; then grains |
+| tick | 4096 | 3136 | 960 | a sound has ended; then grains, see below |
+| commands | 4096 | 3616 | 480 | five batches in each other, the last with the start of a sound; then grains |
 | bank loads | 2048 | 496 | 1552 | a bank is read from the disc |
 | transfers | 2048 | 392 | 1656 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
@@ -58,7 +58,7 @@ can not really happen. In bytes:
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at
 a time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes
-344 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through
+336 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through
 `run_grain`, `grain_run`, `block_start`, `give_way`, `sound_stop_new`, `stop_below` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,

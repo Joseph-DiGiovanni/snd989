@@ -784,6 +784,37 @@ def noise_and_registers_from_the_game(d):
 
 
 @scenario(LAST)
+def ducking_by_grain(d):
+    """Grain 0x0A sets a ducker as command 0x60 does, and it stays when the sound is over."""
+    mono(d)
+    b = d.bank(bank(sound([set_ducking(2, 1, 1 << 5, 0x4000, 0x4000, 0x8000), set_ducking(7, 5, 1, 0, 0, 0), wait(1), end()]), sound([tone(), wait()], channel=5),
+                    sound([tone(), wait()], channel=1), sound([set_ducking(2, -1, 0, 0, 0, 0), wait(1), end()])))
+
+    def loudness():
+        play(d, b, 1)
+        d.ticks(4)
+        out = [levels(d)[0][1]]
+        h = play(d, b, 2)
+        d.ticks(60)
+        out.append(levels(d)[0][1])
+        d.cmd(0x15, h)
+        d.ticks(80)
+        out.append(levels(d)[0][1])
+        d.cmd(0x18)
+        d.ticks(2)
+        return out
+    d.check("before", loudness())
+    play(d, b, 0)
+    d.ticks(3)
+    set_by_grain = d.check("set", loudness())
+    play(d, b, 3)
+    d.ticks(3)
+    d.check("off", loudness())
+    d.cmd(0x60, 2, 1, 1 << 5, 0x4000, 0x4000, 0x8000, 0)
+    d.check("by command", loudness(), set_by_grain)
+
+
+@scenario(LAST)
 def reverb_by_grain(d):
     """Grain 0x0B sets type, depth, delay and feedback as command 0x50 does; -1 keeps what the core has, core 0 for both."""
     d.start()
@@ -910,6 +941,20 @@ def a_release_part_with_a_child(d):
     d.cmd(0x15, h)
     d.ticks(6)
     d.check("both gone", (d.cmd(0x19, h), d.playing()), (0, []))
+
+
+@scenario(LAST)
+def a_sound_that_starts_itself_again(d):
+    """Flag 2 and a child of its own record: in 3.1.7 each new one is the child of the one it has stopped."""
+    d.start()
+    t = d.sim.tick
+    b, h = begin(d, sound([tone(), child(0, delay=5), tone(volume=30, delay=4), wait()], flags=2))
+    d.ticks(30)
+    d.check("key ons", [x for x, _ in key_ons(d, t)], [1, 5, 9, 13, 17, 21, 25, 29])
+    alive(d, "the first", h, True)
+    d.cmd(0x15, h)
+    d.ticks(6)
+    d.check("stopped", (d.cmd(0x19, h), d.playing()), (0, []))
 
 
 @scenario(versions=("3.0.0", "3.0.1", *FROM_13))
