@@ -380,6 +380,7 @@ const void *snd_get_pan_table(void);                                            
 void snd_make_volume_pair(s32 volume_1, s32 angle_1, s32 volume_2, s32 angle_2, s32 volume_3, s32 angle_3,
                           s16 *pair, u32 flags);
 s32 snd_scale_volume(s32 value, s32 channel);
+u32 snd_read_main(u32 address, void *to, u32 size);
 
 /* Command 0x69: the same as snd_find_file for an address in the main processor's memory */
 s32 snd_find_file_for_main(void *to, const char *path);

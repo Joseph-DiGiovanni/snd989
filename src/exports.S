@@ -142,6 +142,7 @@ exports:
         .word   snd_get_pan_table               /* 130 */
         .word   snd_make_volume_pair
         .word   snd_scale_volume
+        .word   snd_read_main
         .word   0
 
         .set    noreorder

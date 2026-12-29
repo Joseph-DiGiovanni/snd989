@@ -305,6 +305,24 @@ def key_off_by_export(d):
     export(d, 128, h)
 
 
+@scenario(versions=("3.1.7",))
+def main_memory_by_export(d):
+    """Export 133 reads any bytes of the main processor's memory and waits; its result is the size, or 0."""
+    d.start()
+    data = bytes(i * 7 & 0xFF for i in range(5000))
+    d.sim.ee[EE:EE + len(data)] = data
+    room = d.sim.alloc(6000)
+    for offset, size in ((0, 16), (0, 5), (3, 13), (3, 4000), (16, 33)):
+        d.sim.write(room, b"\xEE" * 6000)
+        seen = len(d.sim.trace("other_data"))
+        d.check(f"{size} from {offset}", export(d, 133, EE + offset, room, size), size)
+        got = d.sim.read(room, size + 1)
+        d.check("bytes", got == data[offset:offset + size] + b"\xEE", True)
+        d.check("transfers", [(r.ee - EE, r.size) for r in d.sim.trace("other_data")[seen:]])
+    d.sim.option("other_fault", EE + 100)
+    d.check("refused", export(d, 133, EE, room, 200), 0)
+
+
 # ---- the main processor's memory that can not be read ----
 
 @scenario(streams=True, versions=NEW, iso=streams.disc)

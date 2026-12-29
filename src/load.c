@@ -186,6 +186,8 @@ static bool source_read_main(const struct source *from, u32 offset, u32 size, vo
     return false;
 }
 
+u32 snd_read_main(u32 address, void *to, u32 size) { return read_main(address, to, size) ? size : 0; }
+
 /* Banks */
 
 struct file_part {
