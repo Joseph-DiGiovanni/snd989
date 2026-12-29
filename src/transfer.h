@@ -22,7 +22,6 @@ struct transfer {
     struct transfer *next;
     void *from;
     u32 spu_address, size;
-    bool unwanted;                          /* it was taken back */
     void *context;
     void (*arrived)(struct transfer *);     /* called before that, and does not wait for a tick that is lent */
     void (*done)(struct transfer *);
@@ -32,8 +31,6 @@ void transfer_thread_end(void);
 void transfer_queue(struct transfer *t);
 /* Takes back one that has been queued. False when it is under way. */
 bool transfer_cancel(struct transfer *t);
-/* Before the memory of one that may have been taken back is used for something else */
-void transfer_forget(struct transfer *t);
 
 /* Copies to the main processor's memory and returns when it has arrived; false if it could not be sent. The
  * size is a multiple of 16. */

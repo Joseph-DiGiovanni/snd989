@@ -52,8 +52,7 @@ can not really happen. In bytes:
 | tick | 4096 | 3200 | 896 | a sound has ended; then grains, see below |
 | commands | 4096 | 3688 | 408 | five batches in each other, the last with the start of a sound; then grains |
 | bank loads | 2048 | 496 | 1552 | a bank is read from the disc |
-| transfers | 512 | 104 | 408 | the start of a transfer |
-| transfer results | 1536 | 400 | 1136 | a stream's first piece has arrived, and the file starts |
+| transfers | 2048 | 392 | 1656 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 648 | 1400 | the header of a VPK from a ring, whose first round begins |
 

@@ -140,12 +140,9 @@ void file_give_back(struct stream_file *f)
     int state = interrupts_off();       /* a new stream may take each as soon as it is free */
 
     for (struct stream_buffer *b = f->buffers; b; b = b->next) {
-        for (int i = 0; i < HALVES; i++) {
-            if (b->halves[i].state != HALF_SENDING)
-                transfer_forget(&b->halves[i].send);
+        for (int i = 0; i < HALVES; i++)
             if (b->halves[i].read.is_empty)
                 disc_cancel(&b->halves[i].read);
-        }
         b->file = NULL;
     }
     f->buffers = NULL;
