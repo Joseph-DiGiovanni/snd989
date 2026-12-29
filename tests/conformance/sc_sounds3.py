@@ -5,7 +5,7 @@ import struct
 
 import sc_streams
 from grains import *  # noqa: F403
-from sc_grains3 import FROM_13, begin, errors, errors_so_far, mono, scenario, writes
+from sc_grains3 import FROM_13, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes
 
 LONG_RELEASE = 0x1FCE                   # so that a tone can be heard for some time after its key-off
 LIMITED, QUIETEST, OLDEST = 8, 0x10, 0x20
@@ -79,6 +79,23 @@ def the_oldest_goes(d):
     d.check("both flags", states(d, hs), [1, 0, 1, 0, 1])
 
 
+@scenario()
+def one_that_gives_way(d):
+    """It is released with its children, and its release part starts no tones and no children."""
+    d.start()
+    b = d.bank(limited(bank(sound([tone(), child(1), wait(), release_part(), set_register(-1, 4), tone(volume=50), child(1)], flags=LIMITED | OLDEST),
+                            sound([tone(volume=20), wait()])), [1]))
+    t = d.sim.tick
+    first = start(d, b)
+    d.ticks(3)
+    second = start(d, b)
+    d.ticks(5)
+    d.check("handles", states(d, [first, second]), [0, 1])
+    d.check("the part ran", d.cmd(0x66, 1) & 0xFF, 4)
+    d.check("key ons", [len(v) for _, v in key_ons(d, t)], [2, 2])
+    d.check("voices", len(d.playing()), 2)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def children_count_too(d):
     """A child's start has the same limits, by the volume it gets."""
@@ -143,6 +160,99 @@ def releases_count_in_3_1_3(d):
         d.check(f"started {i}", start(d, b, i) != 0, wanted)
         d.cmd(0x18)
         d.ticks(2)
+
+
+# ---- volume ----
+
+@scenario()
+def volumes_below_zero_are_on_the_same_scale(d):
+    mono(d)
+    b, h = begin(d, sound(HOLD, volume=100))
+    d.ticks()
+    for v in -1024, -500, -127, -1, -4000, -32767:
+        d.cmd(0x1B, h, v, -2)
+        d.check(f"{v}", levels(d), [(0, level(-v, 100, 127, version=d.version))])
+
+
+@scenario()
+def volume_ramps(d):
+    """The present and the wanted volume are the game's, on the scale of 1024, so the time is right."""
+    mono(d)
+    for game, target, ticks in (1024, 0, 240), (0, 1024, 240), (1024, 512, 60), (100, 90, 50), (200, 2000, 30), (1000, 995, 100), (1024, 0, 1), (1024, 0, 900):
+        b, h = begin(d, sound(HOLD, volume=127), volume=game)
+        d.ticks()
+        t = d.sim.tick
+        d.cmd(0x22, h, target, ticks, 0)
+        now, distance, wanted = game, target - game, []
+        if abs(distance) < ticks:
+            period = ticks // abs(distance)
+            wanted = [(period * (i + 1), game + (i + 1) * (1 if distance > 0 else -1)) for i in range(abs(distance))]
+        else:
+            step = int(distance * 32 / ticks)
+            tick = 0
+            while now != target:
+                tick += 1
+                now = now * 32 + step >> 5 if abs(step) >= 2 else now + step
+                now = min(now, target) if step > 0 else max(now, target)
+                wanted.append((tick, now))
+        d.ticks(wanted[-1][0] + 5)
+        d.check(f"{game} to {target} in {ticks}", [(when, value) for when, _, value in writes(d, t, "VOLL")],
+                [(when, level(v, 127, 127, version=d.version)) for when, v in wanted])
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario()
+def a_new_volume_ends_the_ramp(d):
+    """A volume from 0 up in 0x1B does; one below 0, "keep" and a pan do not."""
+    mono(d)
+    for volume, pan, moves in (1024, -2, False), (-1024, -2, True), (KEEP_VOLUME, 90, True):
+        b, h = begin(d, sound(HOLD))
+        d.ticks()
+        d.cmd(0x22, h, 0, 200, 0)
+        d.ticks(5)
+        d.cmd(0x1B, h, volume, pan)
+        t = d.sim.tick
+        d.ticks(5)
+        d.check(f"{volume} {pan}", len(writes(d, t + 1, "VOLL")) > 0, moves)
+        d.cmd(0x18)
+        d.ticks(2)
+
+
+@scenario()
+def ramps_of_a_parent_end_those_of_its_children(d):
+    """Each step sets the children's volumes from 0 up; their handles are guessed here."""
+    mono(d)
+    b, h = begin(d, sound([child(1), wait()]), sound(HOLD, volume=100))
+    kid = h + 0x10000
+    d.check("child", states(d, [kid]), [1])
+    d.cmd(0x22, kid, 0, 100, 0)
+    d.ticks(3)
+    d.cmd(0x22, h, 1000, 5, 0)
+    d.ticks(20)
+    d.check("level", levels(d), [(0, level(1000, 127, 127))])
+
+
+@scenario()
+def a_fade_to_the_end_takes_the_children_along(d):
+    """-4: the sound is stopped with all below it, also when the volume is 0 at once; not when it is 0 before."""
+    d.start()
+    kids = sound([tone(), child(1), wait()]), sound([tone(volume=60), wait()])
+    b, h = begin(d, *kids)
+    d.ticks(2)
+    d.cmd(0x22, h, -4, 20, 0)
+    d.ticks(18)
+    d.check("before", (states(d, [h]), len(d.playing())), ([1], 2))
+    d.ticks(5)
+    d.check("after", (states(d, [h]), d.playing()), ([0], []))
+    b, h = begin(d, *kids, volume=0)
+    d.ticks(2)
+    d.cmd(0x22, h, -4, 20, 0)
+    d.ticks(30)
+    d.check("silent before", states(d, [h]), [1])
+    d.cmd(0x22, h, -4, 0, 0)
+    d.ticks(4)
+    d.check("at once", states(d, [h]), [0])
 
 
 @scenario(versions=FROM_13)
@@ -318,6 +428,29 @@ def a_full_pool(d):
     d.check("one was stopped", start(d, b, 1) != 0, True)
 
 
+# ---- more ----
+
+@scenario()
+def a_new_pan_ends_volume_ramps_below(d):
+    """"Keep" with another pan: the sound's own ramp goes on, but each child gets its volume anew, which ends the child's."""
+    mono(d)
+    b, h = begin(d, sound([child(1), wait()], volume=100), sound(HOLD))
+    kid = h + 0x10000
+    d.cmd(0x22, kid, 0, 300, 0)
+    d.ticks(10)
+    d.cmd(0x1B, h, KEEP_VOLUME, 90)
+    d.check("set anew", levels(d), [(0, level(1024 * 100 // 127, 127, 127))])
+    d.ticks(20)
+    d.check("and no ramp", levels(d), [(0, level(1024 * 100 // 127, 127, 127))])
+    d.cmd(0x22, kid, 0, 300, 0)
+    d.ticks(10)
+    before = levels(d)
+    d.cmd(0x1B, h, KEEP_VOLUME, 90)
+    d.check("the same pan changes nothing", levels(d), before)
+    d.ticks(5)
+    d.check("the ramp goes on", levels(d) != before, True)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_limit_counts_paused_sounds(d):
     d.start()
@@ -350,6 +483,20 @@ def a_limit_makes_room_in_a_full_pool(d):
     d.check("the old one", states(d, [old]), [0])
 
 
+@scenario()
+def long_ramps(d):
+    """A period of more than 65535 ticks."""
+    d.start()
+    b, h = begin(d, sound(HOLD), volume=500, pan=100)
+    d.ticks()
+    d.cmd(0x23, h, 101, 0, 66000, 0)
+    t = d.sim.tick
+    d.run(65900 / 240)
+    d.check("not yet", writes(d, t + 5, "VOLL"), [])
+    d.run(200 / 240)
+    d.check("one step", len(writes(d, t + 5, "VOLL")), 1)
+
+
 @scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3"), iso=sc_streams.disc)
 def stop_by_channel_stops_streams(d):
     sc_streams.setup(d, 1)
@@ -372,6 +519,22 @@ def volume_ramps_of_streams_by_speed(d):
     d.ticks(220)
     steps = [x for x, _, _ in writes(d, t, "VOLL")]
     d.check("steps", (len(steps), steps[-1]), (64, 192))
+
+
+@scenario()
+def a_ramp_from_or_to_below_zero(d):
+    """A step to 0 or below sets the volume without the sign and ends the ramp, whether or not it is the target."""
+    mono(d)
+    for game, target, ticks, volumes in ((-768, 128, 20, [724]), (100, -100, 10, [80, 60, 40, 20, 0]), (100, -90, 6, [68, 36, 4, 28]), (-50, -4, 10, [45])):
+        b, h = begin(d, sound(HOLD), volume=game)
+        d.ticks()
+        t = d.sim.tick
+        d.cmd(0x22, h, target, ticks, 0)
+        d.ticks(ticks + 10)
+        d.check(f"{game} to {target}", [x for _, _, x in writes(d, t, "VOLL")], [level(v, 127, 127) for v in volumes])
+        d.check("plays on", states(d, [h]), [1])
+        d.cmd(0x18)
+        d.ticks(2)
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))

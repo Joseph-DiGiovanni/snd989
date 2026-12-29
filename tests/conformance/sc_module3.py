@@ -2,6 +2,7 @@
 """The module in versions 2.9.13 and 3.1.3 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
 exports that are new, changed or gone."""
 import harness
+import makebank as mb
 import sc_library as library
 from harness import scenario
 from sc_banks3 import catch_errors, errors, export
@@ -165,6 +166,22 @@ def global_registers(d):
     d.cmd(1)
     d.start()
     d.check("kept over a shutdown", export(d, 124, 1), 100)
+
+
+@scenario(versions=NEW)
+def ducker_off(d):
+    """0x60 with -1 as its second word is a null pointer to export 119."""
+    d.start()
+    bank = d.bank(mb.block_bank([mb.sound([mb.play(mb.tone(0))], channel=c) for c in (0, 1)]))
+    d.cmd(0x60, 0, 1, 1, 0, 0x10000, 0x10000, 0)
+    play(d, bank, 0)
+    play(d, bank, 1)
+    d.ticks(30)
+    held = d.voice(0)["volume_left"]
+    d.check("turned down", held < 0x2D40, True)
+    d.cmd(0x60, 0, -1)
+    d.ticks(4)
+    d.check("back at once", d.voice(0)["volume_left"], 0x2D40)
 
 
 @scenario(versions=SINCE_2913)

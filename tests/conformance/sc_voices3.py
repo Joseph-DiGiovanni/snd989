@@ -9,7 +9,7 @@ import sc_library as library
 import sc_streams3 as streams
 import sc_voices as old
 from harness import scenario
-from sc_voices import FREE, effect_bank, expect, mark, plain, play, registers, trunc, writes
+from sc_voices import FREE, LINES, effect_bank, expect, mark, plain, play, registers, tone, trunc, writes
 
 NEW = ("3.1.3",)
 FROM_13 = ("2.9.13", "3.1.3")
@@ -42,6 +42,171 @@ def register(value, channel_volume=0x400, factor=FULL):
 
 def pair(a, pan=0, channel_volume=0x400, factor=FULL, **options):
     return tuple(register(x, channel_volume, factor) for x in pan_pair(a, pan, **options))
+
+
+# ---- volumes ----
+
+@scenario(versions=NEW)
+def volume_product(d):
+    """Every volume is squared by itself, and the product goes to the chip as it is."""
+    d.start()
+    volumes = [(127, 127), (100, 90), (64, 33), (1, 1), (5, 127), (127, 3), (77, 101)]
+    bank = d.bank(effect_bank(*[([tone(volume=t)], v, 0, 0) for t, v in volumes]))
+    for channel in (0x400, 0x3FF, 0x200, 0x155, 1, 0):
+        d.cmd(0x09, 0, channel)
+        for i, (t, v) in enumerate(volumes):
+            for volume, pan in ((0x400, 0), (0x2AA, 200)):
+                h = play(d, bank, i, volume, pan)
+                expect(d, f"{channel} {t} {v} {volume}", registers(d, 0)[:2],
+                       pair(amplitude(t, v, volume), pan, channel))
+                d.cmd(0x15, h)
+                d.ticks(2)
+
+
+@scenario(versions=NEW)
+def pan_circle(d):
+    """All angles, both tables and all modes, at full volume."""
+    d.start()
+    bank = d.bank(effect_bank(plain()))
+    for table, number in ((CURVE, 0), (LINES, 1)):
+        d.cmd(0x53, number)
+        for mode in (0, 1, 2, 3):
+            d.cmd(0x0B, mode)
+            h = play(d, bank)
+            before = pan_pair(32766, 0, table, mode)
+            got, wanted = [], []
+            for angle in [*range(0, 360, 5), *range(359, -1, -8), 180, 90, 270, 185, 175, 180]:
+                d.cmd(0x1B, h, 0x400, angle)
+                before = pan_pair(32766, angle, table, mode, before)
+                got.append(registers(d, 0)[:2])
+                wanted.append(tuple(map(register, before)))
+            expect(d, f"table {number}, mode {mode}", got, wanted)
+            d.cmd(0x15, h)
+            d.ticks(3)
+
+
+@scenario(versions=NEW)
+def pan_table_number(d):
+    """Command 0x53 with a number that no table has takes the one of constant power."""
+    d.start()
+    errors = d.sim.callback(1, args=4)
+    d.sim.call("snd989", 100, errors)
+    bank = d.bank(effect_bank(plain()))
+    for number, table in ((1, LINES), (2, CURVE), (1, LINES), (-1, CURVE), (1, LINES), (0, CURVE)):
+        d.cmd(0x53, number)
+        h = play(d, bank, 0, 0x400, 40)
+        expect(d, f"table {number}", registers(d, 0)[:2], pair(32766, 40, table=table))
+        d.cmd(0x15, h)
+        d.ticks(2)
+    expect(d, "errors", [r.a0 for r in d.sim.trace("callback")], [])
+
+
+@scenario(versions=NEW)
+def channel_volumes(d):
+    """The square of a channel's volume reaches its voices at once; 15 is no channel and 16 the master."""
+    d.start()
+    bank = d.bank(effect_bank(plain(0), plain(14), plain(15), plain(0, 90)))
+    for i in range(4):
+        play(d, bank, i)
+    d.ticks(1)
+    amplitudes = [32766, 32766, 32766, amplitude(127, 90)]
+    for channel, volume in ((0, 0x300), (14, 0x123), (15, 0x100), (16, 0x200), (0, 0x500), (14, -3)):
+        d.cmd(0x09, channel, volume)
+        m = mark(d)
+        volumes = [d.cmd(0x0A, c) for c in (0, 14)]
+        expect(d, f"{channel} to {volume}", [registers(d, v)[:2] for v in range(4)],
+               [pair(a, 0, v) for a, v in zip(amplitudes, [*volumes, 0x400, volumes[0]])])
+        expect(d, "asking writes nothing", writes(d, m), [])
+    c = d.sim.core(1)
+    expect(d, "master", (c.volume_left, c.volume_right), (0x200 * 16383 // 1024,) * 2)
+
+
+@scenario(versions=NEW)
+def duck(d):
+    """A ducker's factor is squared as well."""
+    d.start()
+    bank = d.bank(effect_bank(plain(2), plain(1)))
+    d.cmd(0x60, 0, 1, 1 << 2, 0x4000, 0x10000, 0x10000, 0)     # to a quarter in half a second and back
+    play(d, bank, 0)
+    d.ticks(8)
+    expect(d, "at rest", registers(d, 0)[:2], pair(32766))
+    h = play(d, bank, 1)
+    step, factor, got, wanted = (FULL - 0x4000) // 30, FULL, [], []
+    for i in range(160):
+        d.ticks(1)
+        if d.cmd(0x41) % 4 == 0:
+            factor = max(factor - step, 0x4000)
+        got.append(registers(d, 0)[:2])
+        wanted.append(pair(32766, factor=factor))
+    expect(d, "down", got, wanted)
+    expect(d, "the trigger", registers(d, 1)[:2], pair(32766))
+    d.cmd(0x15, h)
+    d.ticks(200)
+    expect(d, "back", registers(d, 0)[:2], pair(32766))
+    d.cmd(0x60, 0, -1)
+
+
+@scenario(versions=NEW)
+def duckers_together(d):
+    """Two duckers with a channel in common: the lower level holds, also when one of them rests; paused sounds and other
+    owners' voices do not trigger."""
+    d.start()
+    bank = d.bank(effect_bank(plain(0), plain(1), plain(2), plain(3)))
+    d.cmd(0x60, 0, 1, 0b1001, 0x8000, 0x8000, 0x10000, 0)
+    d.cmd(0x60, 1, 2, 0b0001, 0x4000, 0x10000, 0x10000, 0)
+    play(d, bank, 0)
+    first = play(d, bank, 1)
+    play(d, bank, 3)
+    d.ticks(80)                 # the first rests at half
+    expect(d, "one", [registers(d, v)[0] for v in (0, 2)], [pair(32766, factor=0x8000)[0]] * 2)
+    second = play(d, bank, 2)
+    d.ticks(160)
+    expect(d, "both", [registers(d, v)[0] for v in (0, 2)], [pair(32766, factor=f)[0] for f in (0x4000, 0x8000)])
+    d.cmd(0x13, second)         # paused: no longer a trigger
+    d.ticks(160)
+    expect(d, "second paused", [registers(d, v)[0] for v in (0, 2)], [pair(32766, factor=0x8000)[0]] * 2)
+    d.cmd(0x60, 0, -1)
+    d.ticks(4)
+    expect(d, "first off", [registers(d, v)[0] for v in (0, 2)], [pair(32766)[0]] * 2)
+    d.cmd(0x14, second)
+    d.cmd(0x15, first)
+    d.ticks(160)
+    expect(d, "second goes on", [registers(d, v)[0] for v in (0, 2)], [pair(32766, factor=f)[0] for f in (0x4000, FULL)])
+    d.cmd(0x44, 1, 100)         # a reserved voice does not count
+    d.ticks(20)
+    expect(d, "reserved", registers(d, 2)[0], pair(32766)[0])
+
+
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def what_triggers_a_ducker(d):
+    """A stream does, but not while it is paused. A sound that has been stopped does until its voices are free."""
+    streams.setup(d, 2)
+    bank = d.bank(effect_bank(plain(1), plain(3, adsr2=old.SLOW)))
+    d.cmd(0x60, 0, 2, 0b10, 0x8000, 0x10000, 0x10000, 0)
+    play(d, bank)
+    quiet = lambda: registers(d, 0)[0] < pair(32766)[0]
+    d.ticks(60)
+    expect(d, "nothing", quiet(), False)
+    stream = streams.play(d, "long")
+    d.ticks(60)
+    expect(d, "a stream", quiet(), True)
+    d.cmd(0x13, stream)
+    d.ticks(60)
+    expect(d, "paused", quiet(), False)
+    d.cmd(0x18)
+    d.ticks(4)
+    d.cmd(0x60, 0, 3, 0b10, 0x8000, 0, 0, 0)
+    play(d, bank)
+    first = d.cmd(0x42, 0)
+    h = play(d, bank, 1)
+    d.ticks(8)
+    d.cmd(0x15, h)
+    for i in range(120):
+        d.ticks(4)
+        sounding = d.cmd(0x42, 0) != first
+        d.ticks(4)
+        expect(d, f"released {i}", quiet(), sounding) if sounding == (d.cmd(0x42, 0) != first) else None
+    expect(d, "over", sounding, False)
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
@@ -188,6 +353,22 @@ def pauses_and_duckers(d):
     expect(d, "cued", registers(d, 0)[0], full)
 
 
+@scenario(versions=NEW)
+def paused_voices_stay_silent(d):
+    """A channel's volume is not written to the voices of a paused sound; it counts when the sound goes on."""
+    d.start()
+    bank = d.bank(effect_bank(plain(0), plain(0)))
+    h = play(d, bank)
+    play(d, bank, 1)
+    d.ticks(2)
+    d.cmd(0x13, h)
+    d.cmd(0x09, 0, 0x200)
+    expect(d, "paused", registers(d, 0), (0, 0, 0))
+    expect(d, "the other", registers(d, 1)[:2], pair(32766, 0, 0x200))
+    d.cmd(0x14, h)
+    expect(d, "goes on", registers(d, 0)[:2], pair(32766, 0, 0x200))
+
+
 # ---- taking a voice ----
 
 @scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
@@ -252,6 +433,32 @@ def priority_of_a_byte(d):
     expect(d, "of two", (d.sim.call("snd989", 72, 0, 60), d.cmd(0x19, other)), (1, 0))
 
 
+# ---- the lock ----
+
+@scenario(versions=NEW)
+def lock_belongs_to_a_thread(d):
+    """The thread of the commands can take the lock again, and commands that need it go on."""
+    d.start()
+    bank = d.bank(effect_bank(plain()))
+    d.ticks(2)
+    before = d.cmd(0x41)
+    expect(d, "taken", [d.cmd(0x43) for _ in range(3)], [1, 1, 1])
+    d.ticks(6)
+    expect(d, "held", d.cmd(0x41) - before, 0)
+    d.cmd(0x46)
+    d.ticks(1)
+    expect(d, "one release", d.cmd(0x41) - before, 7)
+    d.cmd(0x43)
+    before = d.cmd(0x41)
+    h = play(d, bank)               # takes the lock and gives it back
+    d.ticks(4)
+    expect(d, "ticks after a sound", d.cmd(0x41) - before, 4)
+    d.cmd(0x46)
+    d.ticks(2)
+    d.check("sounds", d.playing(), [0])
+    d.cmd(0x15, h)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def lock_of_another_thread(d):
     """Export 71 fails while another thread has the lock. Anyone can release it."""
@@ -266,6 +473,63 @@ def lock_of_another_thread(d):
     expect(d, "ticks", d.cmd(0x41) - before, 3)
     expect(d, "errors", [r.a0 for r in d.sim.trace("callback")], [])
     expect(d, "now", call(71, 0, 0), int(True))
+
+
+CHANGES = ((0x09, 3, 0x200), (0x11, "bank", 1, 0x400, 0, 0, 0), (0x13, "sound"), (0x14, "sound"), (0x15, "sound"), (0x16, 1),
+           (0x18,), (0x1B, "sound", 0x300, 0), (0x1E, "sound", 5), (0x1F, "sound", 5), (0x20, "sound", 5),
+           (0x21, "sound", 1, 100, 0, 0, 0), (0x22, "sound", 0, 0, 0), (0x24, "sound", 10, 0), (0x25, "sound", 10, 0),
+           (0x5C, "bank", 0, 0x300, 45, 1, 0, 0, 0, 0, 0, 3), (0x61, 1), (6, "bank"))
+OTHERS = ((0x0A, 3), (0x0F, 1, 1, 1), (0x16, 8), (0x10, 1, 1, 10, 1), (0x19, "sound"), (0x1A, "bank", 0), (0x22, "sound", 0, 10, 0),
+          (0x24, "sound", 10, 10), (0x25, "sound", 10, 10), (0x41,), (0x42, 0), (0x44, 0, 100), (0x45, 5), (0x47, 64),
+          (0x4E, 0, 0, 47), (0x50, 1, 0, 0, 0, 0), (0x53, 0), (0x60, 0, -1), (0x67, 1, 1), (8,))
+
+
+@scenario(versions=NEW)
+def commands_that_release_the_lock(d):
+    """A command that changes a sound or a channel's volume at once releases the lock that 0x43 has taken."""
+    d.start()
+    for commands in CHANGES, OTHERS:
+        for command in commands:
+            bank = d.bank(effect_bank(plain(), plain()))
+            names = dict(bank=bank, sound=play(d, bank))
+            d.ticks(1)
+            d.cmd(0x43)
+            before = d.cmd(0x41)
+            d.cmd(*[names.get(x, x) for x in command])
+            d.ticks(3)
+            expect(d, " ".join(map(str, command)), d.cmd(0x41) > before, commands is CHANGES and command[0] not in {}.get(d.version, ()))
+            d.cmd(0x46)
+            d.cmd(0x18)
+            d.cmd(6, bank) if command[0] != 6 else None
+
+
+@scenario(versions=NEW)
+def commands_that_wait_for_the_lock(d):
+    """While another thread has the lock, the commands that would use it wait, and only those."""
+    d.start()
+    stale = 0x85123456
+    lock, unlock = (d.sim.function("snd989", n) for n in (library.LOCK, library.UNLOCK))
+    hold = library.caller(d, (lock, 1), (d.sim.function("thbase", 33), 30000), (unlock, 0))
+    commands = [c for c in CHANGES if c not in ()]
+    for waits, group in (True, commands), (False, (*OTHERS, *(), (0x15, stale), (0x1B, stale, 0x300, 0), (0x43,),
+                                                       (0x11, "bank", 99, 0x400, 0, 0, 0), (6, "other"))):
+        for command in group:
+            bank = d.bank(effect_bank(plain(), plain()))
+            other = d.bank(effect_bank(plain()))
+            names = dict(bank=bank, other=other, sound=play(d, bank))
+            d.ticks(1)
+            thread = d.sim.start_call(hold)
+            d.run(0.001)
+            words = [names.get(x, x) & 0xFFFFFFFF for x in command[1:]]
+            call = d.sim.rpc_start(harness.COMMANDS, command[0], words, 12)
+            d.run(0.02)
+            waiting = d.sim.rpc_poll(call) is None
+            expect(d, " ".join(map(str, command)), waiting, waits)
+            d.sim.finish_call(thread)
+            d.sim.rpc_result(call) if waiting else None
+            d.cmd(0x18)
+            for b in [b for b in (bank, other) if command[0] != 6 or names[command[1]] != b]:
+                d.cmd(6, b)
 
 
 @scenario(versions=NEW)

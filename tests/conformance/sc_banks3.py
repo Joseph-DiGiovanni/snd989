@@ -230,6 +230,30 @@ def loads_from_sectors(d):
     d.cmd(1)
 
 
+# ---- the disc ----
+
+@scenario(versions=NEW, iso=True)
+def banks_of_the_disc(d):
+    """Two of the game's banks, some of their sounds, and one of them in pieces."""
+    d.start()
+    first, second = DISC[d.version]
+    banks = [d.load(3, first, 0)]
+    d.check("loaded", (banks[0] != 0, d.cmd(0x52)), (True, 0))
+    d.check("free", d.cmd(0x4A))
+    d.cmd(8)
+    for i in range(0, 180, 7):
+        h = d.cmd(0x11, banks[0], i, 0x400, -1, 0, 0)
+        d.ticks(12)
+        d.check(f"sound {i}", (d.cmd(0x19, h) != 0 if h else None, d.playing()))
+        d.cmd(0x15, h) if h else None
+    d.cmd(0x18)
+    d.cmd(6, banks[0])
+    d.check("free again", d.cmd(0x4A), 0x1FAFC0)
+    bank = d.cmd(3, second, 0)
+    d.check("the other", bank != 0, True)
+    d.check("records", d.sim.words(d.sim.words(bank + 0x1C, 1)[0], 2))
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def waits_for_a_channel(d):
     """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""

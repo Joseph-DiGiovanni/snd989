@@ -30,7 +30,7 @@ struct tone {
     u32 sample;             /* offset among the bank's samples */
     u32 number;
 };
-enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6, TONE_NOISE = 8 };
+enum { TONE_REVERB = 1, TONE_PRIORITY_RULE = 6, TONE_NOISE = 8, TONE_NOT_DRY = 0x10, TONE_KEPT = 0x20 };
 _Static_assert(sizeof(struct tone) == 24, "as in the file");
 
 /* The envelope of sounds that bring their own: full at once, and silent at once when keyed off */
