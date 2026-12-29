@@ -6,6 +6,7 @@
 #include "callbacks.h"
 #include "error.h"
 #include "random.h"
+#include "reverb.h"
 
 /* 0 to count - 1, and 0 for a count of 0. The sign of the count does not matter: there are banks with ranges
  * whose ends have changed places. */
@@ -212,11 +213,19 @@ static s32 call_extension(struct block_sound *b, const struct extension_grain *g
     return found && result < 0 ? GRAIN_FAILED : result;
 }
 
+static void set_ducker(const struct ducker_grain *g)
+{
+    const struct snd_ducker ducker = {.trigger = g->trigger, .channels = g->channels, .level = g->level,
+                                      .time_down = g->time_down, .time_up = g->time_up};
+    snd_set_ducker(g->number, &ducker);
+}
+
 s32 grain_run(struct block_sound *b, struct grain *g)
 {
     const s8 *numbers = g->numbers;
     const void *data = grain_data(b->bank, g);
     const struct tone *tone = data;
+    const struct reverb_grain *reverb = data;
     s32 place;
 
     switch (g->type) {
@@ -245,6 +254,12 @@ s32 grain_run(struct block_sound *b, struct grain *g)
         return 0;
     case GRAIN_EXTENSION:
         return call_extension(b, data);
+    case GRAIN_DUCKER:
+        set_ducker(data);
+        return 0;
+    case GRAIN_REVERB:
+        reverb_set_partly(reverb->cores, reverb->type, reverb->depth, reverb->delay, reverb->feedback);
+        return 0;
     case GRAIN_BRANCH:
         return branch(b, data);
     case GRAIN_LOOP_END:

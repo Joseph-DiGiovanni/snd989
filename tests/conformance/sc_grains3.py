@@ -783,6 +783,27 @@ def noise_and_registers_from_the_game(d):
     d.check("levels", sorted(x for _, x in levels(d)), sorted([level(1024, 127, 70), level(1024, 127, 40)]))
 
 
+@scenario(LAST)
+def reverb_by_grain(d):
+    """Grain 0x0B sets type, depth, delay and feedback as command 0x50 does; -1 keeps what the core has, core 0 for both."""
+    d.start()
+    b = d.bank(bank(*(sound([g, wait(1), end()]) for g in (
+        set_reverb(1, 3, 512, 10, 20), set_reverb(1), set_reverb(2, 4, 100), set_reverb(2, -1, 200, -1, 7), set_reverb(3, -1, 1024),
+        set_reverb(1, 5, -1), set_reverb(2, 0, 0)))))
+    names = "effect_mode effect_left effect_right effect_delay effect_feedback".split()
+    first, second, both = (3, 16383, 16383, 10, 20), (4, 6399, 6399, 0, 7), (3, 32767, 32767, 10, 20)
+    for i, wanted in enumerate(((first, (0, 0, 0, 0, 0)), (first, (0, 0, 0, 0, 0)), (first, (4, 3199, 3199, 0, 0)), (first, second), (both, both),
+                                ((5, 32767, 32767, 10, 20), both), ((5, 32767, 32767, 10, 20), (0, 0, 0, 10, 20)))):
+        play(d, b, i)
+        d.ticks(20)
+        for core in 0, 1:
+            d.check(f"core {core} after {i}", tuple(d.core(core)[n] for n in names), wanted[core])
+    d.cmd(0x0F, 1, 3000, 4000)
+    play(d, b, 1)
+    d.ticks(20)
+    d.check("the left depth for both", [d.core(0)["effect_" + n] for n in ("left", "right")], [3000, 3000])
+
+
 @scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def waiting_for_voices_that_were_let_go(d):
     """After 0x29, 0x26 goes on at once in 3.1.3; from 3.1.4 on the voice belongs to the sound until its release is over."""

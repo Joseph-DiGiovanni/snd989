@@ -22,7 +22,7 @@ struct fade {
     s32 step;                           /* 0 when none runs */
 };
 static struct core_reverb {
-    s32 type;
+    s32 type, delay, feedback;
     s16 depth[SIDES];
     struct fade fades[SIDES];
     u32 memory;                         /* 0 for none */
@@ -104,6 +104,8 @@ static void set_type(int core, s32 type, s32 delay, s32 feedback)
     struct core_reverb *r = &cores[core];
 
     if (type == r->type) {
+        r->delay = delay;
+        r->feedback = feedback;
         sceSdSetEffectAttr(core, &effect);
         return;
     }
@@ -123,6 +125,8 @@ static void set_type(int core, s32 type, s32 delay, s32 feedback)
     }
     tick_hold_inside();
     r->type = type;
+    r->delay = delay;
+    r->feedback = feedback;
     drop_fades(r);
     /* A smaller type leaves bytes at the end of reserved memory, and the area then does not end where the
      * chip ends it, but the chip only looks at the unit of 128 KB. */
@@ -166,6 +170,15 @@ void snd_set_reverb(u32 mask, s32 type, s32 depth, s32 delay, s32 feedback)
         show_depth(core);
         tick_release();
     }
+}
+
+void reverb_set_partly(u32 mask, s32 type, s32 depth, s32 delay, s32 feedback)
+{
+    const struct core_reverb *r = &cores[mask == 2];
+
+    snd_set_reverb(mask, type == REVERB_KEEP ? r->type : type,
+                   depth == REVERB_KEEP ? r->depth[LEFT] : depth * 32767 / SND_VOLUME_FULL,
+                   delay == REVERB_KEEP ? r->delay : delay, feedback == REVERB_KEEP ? r->feedback : feedback);
 }
 
 static void start_fade(int core, enum side side, s16 goal, s32 ticks)

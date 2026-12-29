@@ -19,6 +19,8 @@ enum grain_type {
     GRAIN_EXTENSION,
     GRAIN_BRANCH,
     GRAIN_NOISE,
+    GRAIN_DUCKER,
+    GRAIN_REVERB,
     GRAIN_WAIT = 0x14,
     GRAIN_LOOP_START,
     GRAIN_LOOP_END,
@@ -53,12 +55,22 @@ struct child_grain {        /* also what a sound goes on as */
     s32 index;              /* negative to look for the name in all banks */
     char name[16];
 };
+struct ducker_grain {
+    s16 number, trigger;
+    u32 channels;
+    s32 level, time_down, time_up;
+};
+struct reverb_grain {
+    u32 cores;
+    s32 type, depth, delay, feedback;
+};
 struct extension_grain {
     s32 extension, function;
     u8 arguments[24];
 };
 _Static_assert(sizeof(struct child_grain) == 32 && sizeof(struct extension_grain) == 32 &&
-                   sizeof(struct oscillator_grain) == 16, "as in the file");
+                   sizeof(struct oscillator_grain) == 16 && sizeof(struct ducker_grain) == 20 &&
+                   sizeof(struct reverb_grain) == 20, "as in the file");
 
 struct grain {
     union {
