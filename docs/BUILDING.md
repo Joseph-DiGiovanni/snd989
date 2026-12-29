@@ -57,10 +57,10 @@ can not really happen. In bytes:
 | disc reads | 2048 | 344 | 1704 | the start of a read |
 | disc results | 2048 | 616 | 1432 | the header of a file whose voices are taken from others |
 
-"Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
-time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 296
-bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
-`grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
+"Then grains" is a sound effect whose release part starts another one of which there can only be so many at
+a time, which stops the one that plays, whose release part starts another, and so on. Each of these takes
+296 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through
+`run_grain`, `grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,
 loaded banks, volumes and grains), and its threads that call the driver's exported functions.

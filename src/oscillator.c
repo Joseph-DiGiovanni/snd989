@@ -223,9 +223,10 @@ void oscillator_set_up(struct block_sound *b, const struct oscillator_grain *g)
         evaluate(o);
 }
 
+/* Whichever oscillator is for the volume, the first one's range is what follows: a slip of the original. */
 void oscillators_record_changed(struct block_sound *b)
 {
     for (int i = 0; i < OSCILLATORS; i++)
-        if (b->oscillators[i].target == TARGET_VOLUME)
-            set_range(&b->oscillators[i]);
+        if (b->oscillators[i].target == TARGET_VOLUME && b->oscillators[i].shape != SHAPE_NONE)
+            set_range(&b->oscillators[0]);
 }

@@ -18,6 +18,7 @@ static struct {
     s32 step_down, step_up;
 } duckers[DUCKERS];
 static s32 factors[SOUND_CHANNELS];
+static bool anything_ducked;            /* a factor is not FULL */
 
 void duckers_reset(void)
 {
@@ -25,9 +26,17 @@ void duckers_reset(void)
         duckers[i].trigger = NO_TRIGGER;
     for (int i = 0; i < SOUND_CHANNELS; i++)
         factors[i] = FULL;
+    anything_ducked = false;
 }
 
-s32 ducker_scale(s32 volume, s32 channel) { return volume * factors[channel] / FULL; }
+s32 ducker_scale(s32 squared_volume, s32 channel)
+{
+    u32 factor = factors[channel];
+
+    if (factor < FULL)
+        factor = factor * factor >> 16;
+    return squared_volume * factor >> 16;
+}
 
 static s32 step_of_time(s32 way, s32 time)
 {
@@ -63,40 +72,33 @@ static s32 factor_of(int channel)
     return factor;
 }
 
-/* While no ducker is on, or all that are on rest at the full level, the channels stay as they are, even if one that
- * turned them down is gone. The original does so, and a game can hear it. */
 void duckers_tick(void)
 {
-    u32 active;
-    bool any = false, at_work = false;
+    u32 active, changed = 0;
+    bool any = false;
 
     for (int i = 0; i < DUCKERS; i++)
         any |= duckers[i].trigger != NO_TRIGGER;
-    if (!any)
+    if (!any && !anything_ducked)
         return;
-    active = voices_active_channels();
-    if (!active)
-        return;
+    active = any ? voices_active_channels() : 0;
     for (int i = 0; i < DUCKERS; i++) {
-        bool triggered;
-
         if (duckers[i].trigger == NO_TRIGGER)
             continue;
-        triggered = active >> duckers[i].trigger & 1;
-        at_work |= duckers[i].channels && (triggered || duckers[i].level != FULL);
-        if (triggered)
+        if (active >> duckers[i].trigger & 1)
             duckers[i].level = max_s32(duckers[i].level - duckers[i].step_down, duckers[i].goal);
         else
             duckers[i].level = min_s32(duckers[i].level + duckers[i].step_up, FULL);
     }
-    if (!at_work)
-        return;
+    anything_ducked = false;
     for (int channel = 0; channel < SOUND_CHANNELS; channel++) {
         s32 factor = factor_of(channel);
-
-        if (factor == factors[channel])
-            continue;
+        if (factor != factors[channel])
+            changed |= 1u << channel;
+        if (factor != FULL)
+            anything_ducked = true;
         factors[channel] = factor;
-        voices_write_channel_volumes(1u << channel);
     }
+    if (changed)
+        voices_write_channel_volumes(changed);
 }

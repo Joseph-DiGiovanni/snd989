@@ -426,8 +426,10 @@ s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)
     return min_s32(volume * base >> 10, FULL_VOLUME);
 }
 
-static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
+void sound_set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
+    if (volume >= 0 && (volume != SND_VOLUME_KEEP || s->type == SOUND_STREAM))
+        ramp_end_volume(s);
     class_of(s)->set_volume_pan(s, volume, pan);
 }
 
@@ -439,7 +441,7 @@ void snd_set_volume_pan(u32 handle, s32 volume, s32 pan)
         return;
     s = find_to_change(handle, ALL_TYPES, true);
     if (s)
-        set_volume_pan(s, volume, pan);
+        sound_set_volume_pan(s, volume, pan);
     tick_release();
 }
 
@@ -533,7 +535,8 @@ u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s
     if (s) {
         bool pan_now = (what & (SND_SET_PAN | SND_SET_PAN_SMOOTHLY)) == SND_SET_PAN;
         if (pan_now || what & SND_SET_VOLUME)
-            set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP, pan_now ? pan : SND_PAN_KEEP);
+            sound_set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP,
+                                 pan_now ? pan : SND_PAN_KEEP);
         if (what & SND_SET_PAN_SMOOTHLY)
             ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_HALF_CIRCLE);
     }

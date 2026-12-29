@@ -16,7 +16,7 @@ IOPFIXUP  ?= $(or $(shell command -v iopfixup),$(IOP_TOOLS)/iopfixup)
 
 TARGET   := -target mipsel-none-elf -march=mips1 -mabi=32 -msoft-float -mno-abicalls -fno-pic
 CPPFLAGS := -Iinclude -Isrc -Ibuild/tables -MMD -MP
-CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fno-asynchronous-unwind-tables -mno-check-zero-division \
+CFLAGS   := -G0 -std=c11 -ffreestanding -Os -fwrapv -fno-asynchronous-unwind-tables -mno-check-zero-division \
             -fno-strict-aliasing -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes
 
 # In the order in which they are linked

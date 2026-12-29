@@ -8,6 +8,7 @@
 #include "iop.h"
 #include "memory.h"
 #include "module.h"
+#include "ramp.h"
 #include "thread.h"
 #include "tick.h"
 
@@ -155,8 +156,9 @@ static bool fit_voices(struct stream_file *f, int count)
 static void compute_pair(const struct stream_file *f, const struct stream_buffer *b, struct voice *v)
 {
     const struct stream *s = f->stream;
-    s32 level = LEVEL_UNIT * s->sound.volume * b->volume / FULL_VOLUME * s->parts[b->part] / FULL_VOLUME;
+    s32 level = LEVEL_UNIT * volume_square(s->sound.volume) * volume_square(b->volume) / FULL_VOLUME;
 
+    level = level * volume_square(s->parts[b->part]) / FULL_VOLUME;
     volume_set_pair(&v->pair, level, s->sound.pan + b->pan);
     if (s->twin) {
         struct voice *twin = twin_voice(f);
@@ -723,6 +725,7 @@ static void resume(struct sound *sound)
 static void stop(struct sound *sound, bool silence)
 {
     (void)silence;
+    ramp_end_volume(sound);
     set_volume_pan(sound, 0, 0);
     sound->stopping = true;
     cancel_reads(stream_of(sound));
@@ -972,7 +975,7 @@ static u32 start_stream(const struct queued_file *left, const struct queued_file
     s->twin = left->flags & SND_STREAM_TWO_VOICES && !left->has_right && add_voice(f);
     s->not_ahead = left->flags & SND_STREAM_NOT_AHEAD;
     s->own_volumes = left->flags & SND_STREAM_OWN_VOLUME;
-    s->sound.volume = s->sound.ramp_base = volume * FULL_VOLUME >> 10;
+    s->sound.volume = volume * FULL_VOLUME >> 10;
     s->sound.pan = pan == SND_PAN_OF_BANK || pan == SND_PAN_KEEP ? 0 : pan;
     s->sound.paused = left->flags & SND_STREAM_CUED;
     set_file(f, left, medium_of_flags(left->flags));
@@ -1083,7 +1086,7 @@ void snd_set_stream_volume_pan(u32 handle, s32 volume, s32 pan)
         return;
     s = find_stream_to_change(handle);
     if (s)
-        set_volume_pan(&s->sound, volume, pan);
+        sound_set_volume_pan(&s->sound, volume, pan);
     tick_release();
 }
 
@@ -1188,11 +1191,11 @@ void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan)
             return;
         }
         s->parts[tag] = own_volume(volume);
-        set_volume_pan(&s->sound, SND_VOLUME_KEEP, SND_PAN_KEEP);
+        sound_set_volume_pan(&s->sound, SND_VOLUME_KEEP, SND_PAN_KEEP);
     } else if (s->own_volumes) {
         struct stream_file *next = next_file(s);
         if (tag == present_file(s)->tag || tag == -1)
-            set_volume_pan(&s->sound, volume, pan);
+            sound_set_volume_pan(&s->sound, volume, pan);
         if (next->state != FILE_NONE && (tag == next->tag || tag == -1)) {
             struct stream_buffer *b = next->buffers;
             b->file_volume = volume == SND_VOLUME_KEEP ? b->file_volume : own_volume(volume);

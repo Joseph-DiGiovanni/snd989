@@ -89,9 +89,8 @@ s32 volume_scale(s32 value, s32 channel)
     if (channel >= SOUND_CHANNELS)
         return value;
     volume = channel_volumes[channel];
-    volume = ducker_scale(volume, channel);
-    value = min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
-    return value < 0 ? -(value * value / LEVEL_MAX) : value * value / LEVEL_MAX;
+    volume = ducker_scale(volume * volume / SND_VOLUME_FULL, channel);
+    return min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
 }
 
 void snd_set_channel_volume(s32 channel, s32 volume)

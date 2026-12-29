@@ -22,10 +22,9 @@ struct sound {
     bool paused, stopping;
     bool was_behind;                    /* another one of its family, and fades away without it */
     bool ends_pass;                     /* no sound has its turn after it in this tick */
-    s16 volume;                         /* 0 to 127 */
+    s16 volume;                         /* 0 to 127, of block sounds 1024 for full */
     s16 pan;
     s16 modifier;                       /* added to the note, 1/128 of a semitone */
-    s16 ramp_base;                      /* what a ramp's goal of 1024 stands for */
 };
 
 /* What a type of sound does its own way. A NULL is for what it does not do at all. */
@@ -100,6 +99,8 @@ void sound_walk_start(struct sound_walk *walk);
 struct sound *sound_walk_next(struct sound_walk *walk);
 void sound_walk_end(struct sound_walk *walk);
 
+/* A new volume and pan of the game's. A volume from 0 up ends a ramp, for streams also one that is kept. */
+void sound_set_volume_pan(struct sound *s, s32 volume, s32 pan);
 /* What a volume of the game makes of one on the scale of 127: SND_VOLUME_KEEP leaves it, a negative one is
  * the volume itself. */
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base);

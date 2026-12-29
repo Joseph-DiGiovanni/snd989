@@ -39,7 +39,10 @@ void volume_choose_pan_table(bool linear);
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
 void volume_set_pair_with(const struct pan_entry *table, struct volume_pair *pair, s32 level, s32 angle);
 
-/* One side of a pair scaled with the volume of a channel, -32766 to 32766. */
+/* Each of the volumes from 0 to 127 is squared by itself before they are multiplied. */
+static inline s32 volume_square(s32 volume) { return volume * volume / FULL_VOLUME; }
+
+/* One side of a pair scaled with the square of a channel's volume; at most 32766 */
 s32 volume_scale(s32 value, s32 channel);
 
 /* The same as a voice's register has it: 15 bits, the top one for the chip's ramps. */

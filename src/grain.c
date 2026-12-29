@@ -27,7 +27,7 @@ static s32 child_volume(const struct block_sound *b, s32 volume)
 
 static void start_child(struct block_sound *b, const struct child_grain *g)
 {
-    struct block_start start = {.volume = b->game_volume * b->base_volume / FULL_VOLUME,
+    struct block_start start = {.volume = b->sound.volume * b->base_volume / FULL_VOLUME,
                                 .pan = b->game_pan,
                                 .modifier = b->game_modifier,
                                 .bend = b->game_bend,

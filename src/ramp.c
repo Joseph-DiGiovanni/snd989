@@ -11,24 +11,21 @@ enum { RAMPS = 64, FRACTION = 32 };         /* volume and pan take steps of 1/32
 
 struct ramp {
     struct ramp *next;
+    bool taken;
     u8 kind;
     bool ends_sound;                        /* a fade that stops the sound when it arrives */
     s8 direction;                           /* of a pan, and of steps of 1 */
-    u16 period, countdown;                  /* ticks between steps of 1; 0 for a step every tick */
+    u32 period, countdown;                  /* ticks between steps of 1; 0 for a step every tick */
     s32 step;
     s32 goal;
 };
 
 static struct ramp ramps[RAMPS];
-static struct ramp *unused;
 
 void ramps_reset(void)
 {
-    unused = NULL;
-    for (int i = RAMPS - 1; i >= 0; i--) {
-        ramps[i].next = unused;
-        unused = &ramps[i];
-    }
+    for (int i = 0; i < RAMPS; i++)
+        ramps[i].taken = false;
 }
 
 static struct ramp **find_ramp(struct sound *s, enum ramp_kind kind)
@@ -47,8 +44,7 @@ static void give_back(struct ramp **link)
     if (!r)
         return;
     *link = r->next;
-    r->next = unused;
-    unused = r;
+    r->taken = false;
 }
 
 void ramps_give_back(struct sound *s)
@@ -76,8 +72,9 @@ static void set_value(struct sound *s, enum ramp_kind kind, s32 value)
     const struct sound_class *c = class_of(s);
 
     switch (kind) {
-    case RAMP_VOLUME: c->set_volume_pan(s, -value, SND_PAN_KEEP); break;
-    case RAMP_PAN: c->set_volume_pan(s, SND_VOLUME_KEEP, value); break;
+    /* As if by the game, so that a step that is not above 0 ends the ramp: one that has begun below 0. */
+    case RAMP_VOLUME: sound_set_volume_pan(s, -value, SND_PAN_KEEP); break;
+    case RAMP_PAN: sound_set_volume_pan(s, SND_VOLUME_KEEP, value); break;
     case RAMP_NOTE: c->set_note(s, value); break;
     case RAMP_BEND: c->set_bend(s, value); break;
     }
@@ -109,14 +106,18 @@ static bool passes(s32 from, s32 to, s32 goal)
     return to > from ? from < goal && to >= goal : from > goal && to <= goal;
 }
 
+static s32 one_circle_nearer(s32 pan) { return pan < 0 ? 360 : pan >= 360 ? -360 : 0; }
+
 /* One step of a pan, to the goal when it would pass it. A pan outside of 0 to 359 is brought nearer by one
  * circle, and may pass the goal there too. One that something else than the ramp has put on the goal goes on,
  * all the way round to it. */
 static s32 step_pan(s32 from, s32 to, s32 goal)
 {
-    s32 shift = to < 0 ? 360 : to >= 360 ? -360 : 0;
+    s32 shift = one_circle_nearer(to);
 
-    return passes(from, to, goal) || passes(from + shift, to + shift, goal) ? goal : to + shift;
+    if (passes(from, to, goal) || passes(from + shift, to + shift, goal))
+        return goal;
+    return (s16)to + one_circle_nearer((s16)to);        /* far outside it goes round in 16 bits */
 }
 
 /* One step of a value: to the goal when it would pass it, or when the value is beyond it already. */
@@ -129,39 +130,37 @@ static s32 step_value(const struct ramp *r, s32 value)
     else if (r->kind == RAMP_VOLUME || r->kind == RAMP_PAN)
         next = (value * FRACTION + r->step) >> 5;
     else {
-        /* The step's sign counts: one longer than 32767 has the wrong one, and gets there at once. */
+        /* The step's sign counts: one longer than 32767 has the wrong one, and gets there at once. One of 0,
+         * from a time that is too long for its product with the way, never does. */
         next = value + r->step;
-        return (r->step < 0 ? next <= r->goal : next >= r->goal) ? r->goal : next;
+        return (r->step < 0 && next <= r->goal) || (r->step > 0 && next >= r->goal) ? r->goal : next;
     }
     if (r->kind == RAMP_PAN)
         return step_pan(value, next, r->goal);
     return r->direction * next >= r->direction * r->goal ? r->goal : next;
 }
 
+/* A step can end the volume's ramp. If that is the next one, it takes its step all the same, as in the
+ * original. */
 bool ramps_step(struct sound *s)
 {
-    struct ramp **link = &s->ramps;
+    struct ramp *next;
 
-    while (*link) {
-        struct ramp *r = *link;
-        s32 value, next;
+    for (struct ramp *r = s->ramps; r; r = next) {
+        s32 value;
 
+        next = r->next;
         if (r->period) {
-            if (--r->countdown) {
-                link = &r->next;
+            if (--r->countdown)
                 continue;
-            }
             r->countdown = r->period;
         }
-        value = present_value(s, r->kind);
-        next = step_value(r, value);
-        set_value(s, r->kind, next);
-        if (next != r->goal) {
-            link = &r->next;
-        } else {
-            bool ends_sound = r->ends_sound;
-            give_back(link);
-            if (ends_sound)
+        value = step_value(r, present_value(s, r->kind));
+        set_value(s, r->kind, value);
+        if (value == r->goal) {
+            if (r->taken)
+                give_back(find_ramp(s, r->kind));
+            if (r->ends_sound)
                 return true;
         }
     }
@@ -172,14 +171,17 @@ static struct ramp *take_ramp(struct sound *s, enum ramp_kind kind)
 {
     struct ramp *r = *find_ramp(s, kind);
 
-    if (r || !unused)
+    if (r)
         return r;
-    r = unused;
-    unused = r->next;
-    r->next = s->ramps;
-    s->ramps = r;
-    r->kind = kind;
-    return r;
+    for (r = ramps; r < ramps + RAMPS; r++)
+        if (!r->taken) {
+            r->taken = true;
+            r->next = s->ramps;
+            s->ramps = r;
+            r->kind = kind;
+            return r;
+        }
+    return NULL;
 }
 
 static void start_ramp(struct sound *s, enum ramp_kind kind, s32 goal, s32 direction, s32 ticks, s32 mode)
@@ -227,7 +229,7 @@ static void start_ramp(struct sound *s, enum ramp_kind kind, s32 goal, s32 direc
 static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
 {
     bool ends_sound = volume == SND_VOLUME_FADE_AND_STOP;
-    s32 goal = ends_sound ? 0 : min_s32(volume * s->ramp_base >> 10, FULL_VOLUME);
+    s32 goal = ends_sound ? 0 : volume;
     struct ramp *r;
 
     if (ends_sound && ticks == 0) {
@@ -235,6 +237,8 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
         sound_stop(s, false, true);
         return;
     }
+    if (s->type == SOUND_STREAM)
+        goal = min_s32(goal * FULL_VOLUME >> 10, FULL_VOLUME);
     start_ramp(s, RAMP_VOLUME, goal, 0, ticks, mode);
     r = *find_ramp(s, RAMP_VOLUME);
     if (r)

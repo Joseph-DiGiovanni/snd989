@@ -101,6 +101,30 @@ def voice_is_cleared_when_taken(d):
     finish(d, c)
 
 
+@new_scenario()
+def registers_at_the_start(d):
+    """LSAX is 0x5000 at first, a VAG starts behind its header, a VPK at the buffer's begin."""
+    setup(d, 2)
+    adsr = tail(d.version)
+    names = ("VOLL", "VOLR", "PITCH", "LSAX", "SSA", "ADSR1", "ADSR2")
+    start = mark(d)
+    handle = play(d, "two", volume=700, pan=30)
+    d.ticks(26)
+    left, right = level(700 * 127 >> 10, 30)
+    at = base(d)
+    d.check("VAG", writes(d, start, *names)[2:9], [
+        ("VOLL", 0, left), ("VOLR", 0, right), ("PITCH", 0, 0x1000), ("LSAX", 0, 0x5000), ("SSA", 0, at + HEADER),
+        ("ADSR1", 0, adsr[0]), ("ADSR2", 0, adsr[1])])
+    finish(d, handle)
+    start = mark(d)
+    handle = play(d, "vpk two", pan=0)
+    d.ticks(15)
+    d.check("VPK", [w for w in writes(d, start, *names[3:]) if w[1] < 2][:8], [
+        ("LSAX", 0, 0x5000), ("SSA", 0, at), ("ADSR1", 0, adsr[0]), ("ADSR2", 0, adsr[1]),
+        ("LSAX", 1, 0x5000), ("SSA", 1, at + H), ("ADSR1", 1, adsr[0]), ("ADSR2", 1, adsr[1])])
+    finish(d, handle)
+
+
 @new_scenario(versions=SINCE_2913)
 def loop_address_only_for_two_halves(d):
     """A file that fits in one half leaves LSAX alone after the start."""
@@ -141,6 +165,42 @@ def volumes_over_1024(d):
             d.check(f"{volume} at {pan}", (v.volume_left, v.volume_right), None)
             d.cmd(0x2F, handle)
             finish(d, handle)
+
+
+@new_scenario()
+def volume_ends_a_fade(d):
+    """0x1B with a volume of 0 or more ends a volume ramp; with a negative one or none it goes on from the new value."""
+    setup(d)
+    for volume, stops in ((512, True), (0x7FFFFFFF, True), (-100, False)):
+        handle = play(d, "long")
+        d.ticks(40)
+        d.cmd(0x22, handle, 0, 100, 0)
+        d.ticks(20)
+        d.cmd(0x1B, handle, volume, -2)
+        start = mark(d)
+        d.ticks(40)
+        d.check(f"volume {volume} ends it", not writes(d, start, "VOLL"), stops)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@new_scenario()
+def pan_ramp_ends_a_volume_ramp(d):
+    """With its first step, whichever of the two was started first."""
+    setup(d)
+    for commands in (((0x22, 0, 100, 0), (0x23, 90, 0, 20, 0)), ((0x23, 90, 0, 20, 0), (0x22, 0, 100, 0))):
+        handle = play(d, "long")
+        d.ticks(40)
+        for number, *words in commands:
+            d.cmd(number, handle, *words)
+        d.ticks(30)
+        start = mark(d)
+        voices(d, "when the pan is there")
+        d.ticks(80)
+        d.check("no more", writes(d, start, "VOLL", "VOLR"), [])
+        d.check("still heard", d.sim.voice(0).volume_right > 0x3000, True)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
 
 
 @new_scenario(versions=SINCE_2913)
@@ -304,6 +364,25 @@ def queue_waits_for_the_first_header(d):
     finish(d, handle)
 
 
+@new_scenario()
+def vpk_behind_a_vag(d):
+    """It plays if it is loaded when the present file has ended; loaded ahead it ends the stream."""
+    setup(d, 3)
+    errors(d)
+    handle = play(d, "two", flags=PRELOAD_NOT)
+    play(d, "vpk short", behind=handle, what="queued")
+    start = mark(d)
+    finish(d, handle)
+    d.check("both played", [w[2] for w in writes(d, start, "KON") if w[2]], [1, 3])
+    d.check("no errors", causes(d), [])
+    handle = play(d, "two")
+    d.ticks(30)
+    play(d, "vpk short", behind=handle, what="queued")
+    d.ticks(20)
+    d.check("ended", d.cmd(0x4F, handle), -1)
+    d.check("cause", causes(d), [(0x7A, 2)])
+
+
 @new_scenario(versions=SINCE_2913)
 def pair_with_a_queue(d):
     """Pairs of more than one piece behind a pair, and a short one that is not loaded ahead."""
@@ -374,6 +453,20 @@ def short_pair_behind_a_long_one(ticks, half):
 
 for _ticks, _half in ((80, 0), (110, 1)):
     new_scenario(name=f"short pair behind a long one in half {_half}", versions=SINCE_2913 if _half else NEW)(short_pair_behind_a_long_one(_ticks, _half))
+
+
+@new_scenario()
+def vpk_without_voices_in_its_turn(d):
+    """Behind a VAG that has ended: the voice is given back without a key-off."""
+    setup(d, 3)
+    errors(d)
+    d.cmd(0x4E, 3, 30, 31)
+    handle = play(d, "two", flags=PRELOAD_NOT, channel=3)
+    play(d, "vpk three", behind=handle, what="queued", channel=3)
+    finish(d, handle)
+    d.check("cause", causes(d), [(0x7A, 3)])
+    d.check("key-offs", [w for w in writes(d, 0, "KOFF") if w[2]], [])
+    d.check("voices", d.cmd(0x42, 1), 0)
 
 
 @new_scenario(versions=SINCE_2913)
@@ -642,6 +735,34 @@ def last_block_of_a_vpk(d):
     first, second = (bytes(d.sim.spu[chip + c * H:chip + c * H + 32]) for c in (0, 1))
     d.check("first channel", first == b"\0\1" + bytes(14) + wanted[:1] + b"\7" + wanted[2:16], True)
     d.check("second channel", second[:16] == wanted[H:H + 1] + b"\1" + wanted[H + 2:H + 16], True)
+
+
+@new_scenario()
+def goal_of_a_volume_ramp(d):
+    """Whatever volume the stream was started with."""
+    setup(d)
+    for volume, goal in ((512, 1024), (512, 2000), (1024, 300), (2000, 600)):
+        handle = play(d, "long", volume=volume)
+        d.ticks(45)
+        d.cmd(0x22, handle, goal, 20, 0)
+        d.ticks(30)
+        d.check(f"{volume} to {goal}", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right),
+                level(min(goal * 127 >> 10, 127), 0))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@new_scenario()
+def own_volume_over_1024(d):
+    """8 bits with a sign are kept."""
+    setup(d)
+    for volume in (1024, 1100, 2000, 3000, 0xFFFF):
+        handle = play(d, "long", volume=volume, flags=OWN_VOLUME)
+        d.ticks(45)
+        kept = ((volume * 127 >> 10) + 128) % 256 - 128
+        d.check(f"{volume}", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), level(kept, 0))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
 
 
 @new_scenario(versions=SINCE_2913)

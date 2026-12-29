@@ -623,8 +623,11 @@ void voices_continue(const struct sound *owner)
         }
 }
 
-static bool has_sound(const struct voice *v) { return v->state == VOICE_PLAYING || v->state == VOICE_STREAM; }
-static bool is_paused(const struct voice *v) { return v->owner && v->owner->paused; }
+/* Those of paused sounds have none now. */
+static bool has_sound(const struct voice *v)
+{
+    return (v->state == VOICE_PLAYING || v->state == VOICE_STREAM) && !(v->owner && v->owner->paused);
+}
 
 void voices_write_channel_volumes(u32 channels)
 {
@@ -634,7 +637,7 @@ void voices_write_channel_volumes(u32 channels)
         return;
     }
     for (struct voice *v = voices; v < voices + VOICES; v++)
-        if (has_sound(v) && !is_paused(v) && channels >> v->channel & 1)
+        if (has_sound(v) && channels >> v->channel & 1)
             voice_write_volume(v);
     voices_unlock();
 }

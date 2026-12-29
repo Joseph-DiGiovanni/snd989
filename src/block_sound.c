@@ -22,7 +22,7 @@ void blocks_reset(void)
 static s32 narrowed_pan(const struct block_sound *b, s32 pan)
 {
     enum { ALL_AT = 854, NONE_AT = 170 };
-    s32 volume = b->game_volume;
+    s32 volume = b->sound.volume;
 
     if (!(block_record(b)->flags & BLOCK_NARROWS) || volume >= ALL_AT)
         return pan;
@@ -45,25 +45,31 @@ static s8 tone_priority(const struct block_sound *b, s8 priority, u32 flags)
     case WHOLE: part = priority; break;
     default: return priority;
     }
-    if (b->game_volume > FULL_FROM)
+    if (b->sound.volume > FULL_FROM)
         return priority;
-    return priority - (part - part * b->game_volume / FULL_FROM);
+    return priority - (part - part * b->sound.volume / FULL_FROM);
 }
 
+/* The level of a tone: the volumes of the record, the tone, the oscillators and the game, each squared. The
+ * game's has no upper limit, and may make the product longer than 32 bits, of which the low ones are left. */
 static void set_level(const struct block_sound *b, struct voice *v)
 {
-    s32 level = LEVEL_UNIT * v->tone_volume * b->sound.volume / FULL_VOLUME;
+    s32 game = volume_square(b->sound.volume * FULL_VOLUME >> 10);
+    s32 level = LEVEL_UNIT * volume_square(b->base_volume) * volume_square(v->tone_volume) / FULL_VOLUME;
+
+    level = level * volume_square(b->lfo_level) / FULL_VOLUME;
+    level = level * game / FULL_VOLUME;
     volume_set_pair(&v->pair, level, b->sound.pan + narrowed_pan(b, v->tone_pan));
 }
 
-/* Returns whether volume or pan are not what they were. */
+/* Returns whether the pan or the oscillators' volume are not what they were. */
 static bool compute_level(struct block_sound *b)
 {
-    s32 volume = clamp_s32((b->game_volume * b->base_volume >> 10) + b->lfo.volume, 0, FULL_VOLUME);
     s32 pan = wrap_angle(b->game_pan + b->lfo.pan);
-    bool changed = volume != b->sound.volume || pan != b->sound.pan;
+    s32 lfo_level = clamp_s32(FULL_VOLUME + b->lfo.volume, 0, FULL_VOLUME);
+    bool changed = lfo_level != b->lfo_level || pan != b->sound.pan;
 
-    b->sound.volume = volume;
+    b->lfo_level = lfo_level;
     b->sound.pan = pan;
     return changed;
 }
@@ -91,7 +97,7 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan);
 /* The first of a family tells the others. */
 static void pass_on_volume(struct block_sound *b, s32 pan)
 {
-    s32 volume = b->game_volume * b->base_volume / FULL_VOLUME;
+    s32 volume = b->sound.volume * b->base_volume / FULL_VOLUME;
 
     if (!b->sound.leader)
         for (struct sound *s = b->sound.follower; s; s = s->follower)
@@ -102,15 +108,13 @@ static void set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
     struct block_sound *b = block_of(s);
 
-    if (volume < 0)
-        b->game_volume = -volume * SND_VOLUME_FULL / FULL_VOLUME;
-    else if (volume != SND_VOLUME_KEEP)
-        b->game_volume = volume;
+    if (volume != SND_VOLUME_KEEP)
+        b->sound.volume = abs_s32(volume);
     if (pan == SND_PAN_OF_BANK)
         b->game_pan = block_record(b)->pan;
     else if (pan != SND_PAN_KEEP)
         b->game_pan = pan;
-    if (compute_level(b)) {
+    if (compute_level(b) || volume != SND_VOLUME_KEEP) {
         pass_on_volume(b, pan);
         write_level(b);
     }
@@ -434,7 +438,7 @@ static bool has_room(const struct block_record *record, s32 volume, bool for_gam
         if (s->type != SOUND_BLOCK || (s->record != record && !(for_game && b->first_record == record)))
             continue;
         count++;
-        if (!best || (record->flags & BLOCK_QUIETEST_GOES && b->game_volume < block_of(best)->game_volume) ||
+        if (!best || (record->flags & BLOCK_QUIETEST_GOES && s->volume < best->volume) ||
             (record->flags & BLOCK_OLDEST_GOES && (s32)(b->start_tick - block_of(best)->start_tick) < 0))
             best = s;
     }
@@ -442,7 +446,7 @@ static bool has_room(const struct block_record *record, s32 volume, bool for_gam
         return true;
     *choice = best;
     return best && (record->flags & BLOCK_OLDEST_GOES ||
-                    (record->flags & BLOCK_QUIETEST_GOES && volume > block_of(best)->game_volume));
+                    (record->flags & BLOCK_QUIETEST_GOES && volume > best->volume));
 }
 
 /* One whose release part is at work can not be stopped for what that starts: the original goes on doing so
@@ -467,8 +471,8 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->start_tick = tick_count;
     b->sound.channel = record->channel;
     b->bank = bank;
-    b->base_volume = b->sound.ramp_base = start->base_volume == -1 ? record->volume : start->base_volume;
-    b->game_volume = start_volume(start);
+    b->base_volume = start->base_volume == -1 ? record->volume : start->base_volume;
+    b->sound.volume = start_volume(start);
     b->game_pan = start->pan;
     if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
         b->game_pan = start->base_pan == -1 ? record->pan : start->base_pan;
@@ -476,8 +480,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
     memcpy(b->registers, start->registers, sizeof b->registers);
-    /* Both are brought into range at the first tone. A ramp from before that can tell. */
-    b->sound.volume = min_s32(b->game_volume * b->base_volume >> 10, FULL_VOLUME);
+    /* It is brought into range at the first tone. A ramp from before that can tell. */
     b->sound.pan = b->game_pan;
     compute_pitch(b);
     sound_new_handle(&b->sound);
@@ -516,6 +519,7 @@ struct block_sound *block_start(struct block_bank *bank, s32 index, const struct
     if (!b)
         return NULL;
     b->countdown = record->grains[0].delay;
+    b->lfo_level = FULL_VOLUME;
     while (goes_on && b->countdown == 0 && b->position != NO_POSITION)
         goes_on = run_grain(b) && ++grains <= MOST_GRAINS_AT_ONCE;
     if (!goes_on || (b->countdown == 0 && !block_has_voices(b) && !b->sound.follower)) {
@@ -533,7 +537,7 @@ bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_r
     struct sound *choice;
 
     block_end_voices(b, true);
-    if (!has_room(record, b->game_volume, false, &choice) || !record->grain_count)
+    if (!has_room(record, b->sound.volume, false, &choice) || !record->grain_count)
         return false;
     if (choice && choice != &b->sound) {
         if (!can_give_way(choice))
@@ -545,9 +549,9 @@ bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_r
     b->bank = bank;
     b->sound.record = record;
     b->sound.channel = record->channel;
-    b->base_volume = b->sound.ramp_base = record->volume;
-    /* Not limited, and the pan stays. What the game sets next is compared with this, and a ramp starts from it. */
-    b->sound.volume = b->game_volume * b->base_volume >> 10;
+    b->base_volume = record->volume;
+    /* A slip of the original: the next volume or pan is compared with this one. */
+    b->lfo_level = record->volume;
     b->choice_grains = 0;
     b->position = -1;
     return true;
@@ -679,7 +683,7 @@ void snd_record_changed(const void *changed)
         struct block_sound *b = block_of(s);
         if (s->type != SOUND_BLOCK || s->record != record || s->leader)
             continue;
-        b->base_volume = s->ramp_base = record->volume;
+        b->base_volume = record->volume;
         oscillators_record_changed(b);
         compute_level(b);
         pass_on_volume(b, SND_PAN_KEEP);

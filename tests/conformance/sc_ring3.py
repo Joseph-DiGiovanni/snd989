@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The ring of samples in versions 2.9.13 to 3.1.3 (docs/spec/80-ring.md, the sections at its end)."""
 from harness import scenario
-from sc_ring import CHANNEL, SLOT, VOICE, open_ring, start_pcm
+from sc_ring import CHANNEL, SLOT, VOICE, open_ring, open_voices, start_pcm, start_voices
 from sc_streams import call, errors
 from sc_streams3 import NEW, causes, mark, writes
 
@@ -70,6 +70,23 @@ def ring_refused(d):
     d.check("nothing is kept", (d.cmd(0x4A), d.cmd(0x42, 0), d.cmd(0x42, 1)), (free, 0, 0))
 
 
+@new_scenario()
+def ring_volumes(d):
+    """In a straight line from the volume to the register; the channel's volume alone is squared."""
+    d.start()
+    ring = open_ring(d, 0x1000)
+    start_pcm(d, ring, size=0x1000)
+    for volume, pan in ((1024, 0), (512, 90), (512, 0), (341, 45), (700, 270), (100, 330), (7, 0)):
+        start = mark(d)
+        d.cmd(0x58, volume, pan)
+        d.check(f"{volume} at {pan}", tuple(w[2] for w in writes(d, start, "BVOLL", "BVOLR")), level(volume, pan))
+    d.cmd(0x58, 1024, 0)
+    start = mark(d)
+    d.cmd(0x09, CHANNEL, 512)
+    d.check("channel at 512", tuple(w[2] for w in writes(d, start, "BVOLL", "BVOLR")), (32766 // 4,) * 2)
+    d.cmd(0x3C)
+
+
 def ring_on_a_core(first, last, free_core):
     def run(d):
         """The core whose block input is used, by the voices that the volume channel may use."""
@@ -116,3 +133,42 @@ def ring_voices_are_cleared(d):
     d.check("written", writes(d, start, "VOLL", "VOLR", "NON"),
             [(name, 0 if name == "NON" else voice, 0) for voice in (0, 1) for name in ("VOLL", "VOLR", "NON")])
     d.cmd(0x3C)
+
+
+@new_scenario()
+def ring_voices_in_mono(d):
+    """Output mode 1 with two channels: both play at half the level in the middle later on, but a change of volume mutes the
+    right side of the first voice."""
+    d.start()
+    d.cmd(0x0B, 1)
+    ring = open_voices(d)
+    start = mark(d)
+    start_voices(d, ring)
+    full, half = 0x3FFF, 0x1FFF
+    volumes = [(v, x) for v, x in (("VOLL", 0), ("VOLR", 0), ("VOLL", 1), ("VOLR", 1))]
+    wanted = (full, 0, 0, full)
+    d.check("at the start", writes(d, start, "VOLL", "VOLR"), [(*v, x) for v, x in zip(volumes, wanted)])
+    a = 258 * 63
+    wanted = (a >> 1, 0, 0, a >> 1)
+    for command, words in ((0x58, (512, 90)), (0x09, (CHANNEL, 1024))):
+        d.cmd(command, *words)
+        d.check(f"after {command:#x}", [d.sim.voice(n)[i] for n in (0, 1) for i in (1, 2)],
+                [wanted[0], 0, wanted[2], wanted[3]])
+    d.ticks(4)
+    d.cmd(0x3C)
+    d.ticks(2)
+
+
+@new_scenario()
+def ring_voices_and_the_mode(d):
+    """Stereo again: the first voice left, the second right."""
+    d.start()
+    ring = open_voices(d)
+    start_voices(d, ring)
+    d.cmd(0x58, 512, 0)
+    a = 258 * 63 >> 1
+    d.check("volumes", [d.sim.voice(n)[i] for n in (0, 1) for i in (1, 2)], [a, 0, 0, a])
+    start_voices(d, ring, 1)
+    d.check("one channel", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), (a, a))
+    d.cmd(0x3C)
+    d.ticks(2)
