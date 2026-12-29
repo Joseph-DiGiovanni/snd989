@@ -32,6 +32,7 @@ static struct disc_request *volatile queue;
 static struct disc_request *stream_read;        /* the one under way */
 static struct disc_request *follower;           /* the one to start right after it */
 static bool follows_with_tick;
+static volatile bool finishing;                 /* a read is over, and what follows is being done */
 static volatile u8 user;                        /* of the read under way */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
 static volatile bool read_over;
@@ -201,7 +202,9 @@ static void request_done(struct disc_request *r, s32 error)
 
     tick_hold_inside();
     follower = NULL;
+    finishing = true;
     r->done(r, error);
+    finishing = false;
     next = follower;
     with_tick = next && follows_with_tick;
     if (!next)
@@ -537,8 +540,9 @@ s32 snd_is_disc_idle(s32 wait)
         report_error(ERR_IDLE_NOT_STREAMING);
         return 1;
     }
-    if (!wait && !is_idle())
-        return 0;
+    /* Asked only, the original tells of the drive, not of streams' reads that wait or of what follows one. */
+    if (!wait)
+        return !data.active && (user == NOBODY || finishing);
     wait_until_idle();
     sceCdCallback(NULL);
     return 1;

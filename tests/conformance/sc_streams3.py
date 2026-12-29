@@ -6,6 +6,7 @@ taken from a run."""
 import math
 
 import harness
+import makebank
 import sc_streams as old
 from grains import bank, sound, tone, wait
 from harness import scenario
@@ -300,6 +301,30 @@ def very_short_file_ends_its_queue(d):
     d.check("reads", {s for s, _ in disc_reads(d)}, {FILES["two blocks"][0]})
 
 
+def voice_written_by_others(outside):
+    """The voice is started again by another module, in its buffer or far from it."""
+    def run(d):
+        """An address that goes back within a half, or lies outside the buffer: the whole stream ends."""
+        setup(d, 2)
+        d.sim.call("snd989", 100, d.sim.callback(1, args=3))
+        handle = play(d, "long")
+        play(d, "short", behind=handle, what="queued")
+        d.ticks(75)
+        at = base(d) + (0x20000 if outside else HEADER)
+        d.sim.call("libsd", 9, 0x2040, at)      # sceSdSetAddr, SSA of voice 0
+        d.sim.call("libsd", 7, 0x1500, 1)       # sceSdSetSwitch, KON of core 0
+        d.ticks(4)
+        d.check("ended", d.cmd(0x4F, handle), -1)
+        cause, *values = [(r.a0, d.handle(r.a1) == d.handle(handle), r.a2) for r in since(d) if r.kind == "callback"][0]
+        d.check("cause", [cause, values[0]], [0x35 if outside else 0x37, True])
+        d.check("its address", 0 <= values[1] - at < 0x1000 if outside else values[1] == 0, True)
+    return run
+
+
+new_scenario(name="voice goes back")(voice_written_by_others(False))
+new_scenario(name="voice leaves its buffer")(voice_written_by_others(True))
+
+
 @new_scenario(versions=SINCE_2913)
 def pair_starts_with_its_right_side(d):
     """Files that fit in one half: both voices start when the second file is in the chip."""
@@ -495,6 +520,32 @@ def queue_waits_for_the_first_header(d):
 
 
 @new_scenario()
+def vpk_with_a_queue(d):
+    """The next files get voices of their own when they are loaded, silent and without pitch until their turn."""
+    setup(d, 5)
+    errors(d)
+    handle = play(d, "vpk two")
+    d.ticks(30)
+    play(d, "vpk short", behind=handle, what="queued")
+    play(d, "short", behind=handle, what="queued")
+    d.ticks(35)
+    names = ("VOLL", "VOLR", "PITCH", "KON", "KOFF")
+    d.check("both sound", [v.number for v in d.sim.voices()], [0, 1, 2, 3])
+    d.check("one is silent", [d.sim.voice(n).pitch for n in range(4)], [0x1000, 0x1000, 0, 0])
+    d.check("files", d.cmd(0x30, handle), 2)
+    start = mark(d)
+    while d.cmd(0x30, handle) == 2:
+        d.ticks(1)
+    full = 0x3FFF
+    got = [w for w in writes(d, start, *names) if w[1] in (2, 3) or w[0] in ("KON", "KOFF") and w[2]]
+    d.check("the change", got[:7], [("PITCH", 2, 0x1000), ("PITCH", 3, 0x1000), ("VOLL", 2, full), ("VOLR", 2, 0),
+                                   ("VOLL", 3, 0), ("VOLR", 3, full), ("KOFF", 0, 3)])
+    finish(d, handle)
+    d.check("no errors", causes(d), [])
+    d.check("voices", (d.cmd(0x42, 0), d.cmd(0x42, 1)), (0, 0))
+
+
+@new_scenario()
 def vpk_behind_a_vag(d):
     """It plays if it is loaded when the present file has ended; loaded ahead it ends the stream."""
     setup(d, 3)
@@ -586,6 +637,26 @@ for _ticks, _half in ((80, 0), (110, 1)):
 
 
 @new_scenario()
+def pair_behind_a_file_behind_a_vpk(d):
+    """Queued while the VPK plays it counts as two files; queued when the file behind the VPK plays, as one."""
+    setup(d, 6)
+    errors(d)
+    handle = play(d, "vpk two")
+    d.ticks(20)
+    play(d, "middle", behind=handle, what="queued")
+    play(d, "short", "two", behind=handle, what="queued")
+    d.check("files", d.cmd(0x30, handle), 3)
+    while d.cmd(0x30, handle) > 2:
+        d.ticks(1)
+    d.ticks(5)
+    play(d, "short", "two", behind=handle, what="queued")
+    d.check("files then", d.cmd(0x30, handle), 3)
+    finish(d, handle)
+    d.check("starts", key_ons(d), [3, 4, 4, 4, 4])
+    d.check("no errors", causes(d), [])
+
+
+@new_scenario()
 def vpk_without_voices_in_its_turn(d):
     """Behind a VAG that has ended: the voice is given back without a key-off."""
     setup(d, 3)
@@ -597,6 +668,60 @@ def vpk_without_voices_in_its_turn(d):
     d.check("cause", causes(d), [(0x7A, 3)])
     d.check("key-offs", [w for w in writes(d, 0, "KOFF") if w[2]], [])
     d.check("voices", d.cmd(0x42, 1), 0)
+
+
+@new_scenario()
+def queued_at_once_behind_a_vpk(d):
+    """What is queued before the VPK's header has come gets no voices of its own."""
+    setup(d, 4)
+    errors(d)
+    handle = play(d, "vpk two")
+    play(d, "two", behind=handle, what="queued")
+    d.ticks(300)
+    d.check("VAG", [d.cmd(0x4F, handle), key_ons(d)], [1, [3]])
+    d.check("files left", d.cmd(0x30, handle), 1)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    start = mark(d)
+    handle = play(d, "vpk two")
+    play(d, "vpk short", behind=handle, what="queued")
+    finish(d, handle)
+    d.check("VPK", key_ons(d, start), [])
+    d.check("causes", causes(d), [(0x7A, 2)])
+    d.check("voices", (d.cmd(0x42, 0), d.cmd(0x42, 1)), (0, 0))
+
+
+@new_scenario()
+def vag_behind_a_vpk_not_loaded_ahead(d):
+    """It is loaded when the VPK has ended, and starts with a voice of its own."""
+    setup(d, 2)
+    handle = play(d, "vpk two", flags=PRELOAD_NOT)
+    d.ticks(30)
+    play(d, "two", behind=handle, what="queued", flags=PRELOAD_NOT)
+    finish(d, handle)
+    d.check("starts", key_ons(d), [3, 4])
+    d.check("pieces of the VPK first", [size for _, size in pieces(d)][:2], [2 * H, 2 * H])
+
+
+@new_scenario()
+def queued_file_keeps_the_values(d):
+    """With flag 0x40, a queued file whose pan is -1 or -2 and whose volume is 0x7FFFFFFF takes those of the stream as they
+    are when it is queued."""
+    setup(d, 2)
+    sector = FILES["short"][0]
+    handle = play(d, "two", volume=700, pan=30, flags=OWN_VOLUME)
+    d.ticks(40)
+    for pan in (-1, -2, 45):
+        d.check("queued", call(d, 49, sector, 0, 0, 0, 0x7FFFFFFF, pan, 2, handle, 0, OWN_VOLUME), 1)
+    d.cmd(0x1B, handle, 300, 60)        # too late for them
+    got = []
+    start = mark(d)
+    finish(d, handle)
+    for r in since(d, start):
+        if r.register in ("VOLL", "VOLR") and r.value:
+            got.append(r.value)
+    v = (700 * 127 >> 10) * 1024 // 127 * 127 >> 10     # to 1024ths and back
+    d.check("volumes", got, [x for pan in (30, 30, 45) for x in level(v, pan)])
 
 
 @new_scenario(versions=SINCE_2913)
@@ -624,6 +749,55 @@ def started_with(d, start=0):
         if r.register == "SSA" and r.where == 0:
             out.append(tuple(pair[-2:]))
     return out
+
+
+@new_scenario()
+def own_volume_comes_late(d):
+    """Flag 0x40 with a queued file: files that have their buffers keep the values of then, those in the list are silent."""
+    setup(d, 2)
+    first, last = level(86, 30), level(900 * 127 >> 10, 45)
+    handle = play(d, "two", volume=700, pan=30)
+    play(d, "short", behind=handle, what="queued")
+    play(d, "short", behind=handle, what="queued")
+    d.ticks(70)                         # the first one sounds, the second is loaded, the third is in the list
+    d.cmd(0x1B, handle, 500, 10)
+    play(d, "short", behind=handle, volume=900, pan=45, flags=OWN_VOLUME, what="queued")
+    d.cmd(0x1B, handle, 600, 20)
+    finish(d, handle)
+    d.check("late", started_with(d), [first, first, (0, 0), last])
+    start = mark(d)
+    handle = play(d, "two", volume=700, pan=30)
+    d.cmd(0x1B, handle, 300, 60)        # is lost
+    play(d, "short", behind=handle, volume=900, pan=45, flags=OWN_VOLUME, what="queued")
+    finish(d, handle)
+    d.check("before the start", started_with(d, start), [first, last])
+
+
+@new_scenario()
+def values_of_a_file_behind_a_vpk(d):
+    """They are made when it is keyed on silently; 0x1B and 0x63 come too late then, 0x09 and 0x20 do not."""
+    setup(d, 5)
+    mine, next_one = level(86, 30), level(900 * 127 >> 10, 45)
+    for flags in (0, OWN_VOLUME):
+        old_values = next_one if flags else mine
+        for words in ((0x1B, 300, 60), (0x63, -1, 200, 33), (0x09, 2, 700), (0x20, -256)):
+            begin = mark(d)
+            handle = play(d, "vpk two", volume=700, pan=30, flags=flags)
+            d.ticks(25)
+            play(d, "short", behind=handle, volume=900, pan=45, flags=flags, what="queued")
+            while len(key_ons(d, begin)) < 2:
+                d.ticks(1)
+            start = mark(d)
+            d.cmd(words[0], *([] if words[0] == 0x09 else [handle]), *words[1:])
+            now = [w[2] for w in writes(d, start, "VOLL", "VOLR") if w[1] == 2]
+            d.check(f"{words[0]:#x}, at once", len(now), 2 if words[0] == 0x09 else 0)
+            start = mark(d)
+            finish(d, handle)
+            got = tuple(w[2] for w in writes(d, start, "VOLL", "VOLR") if w[1] == 2)[:2]
+            d.check("in its turn", got, tuple(now) if now else old_values)
+            pitch = next(w[2] for w in writes(d, start, "PITCH") if w[1] == 2)
+            d.check("pitch", pitch, 3649 if words[0] == 0x20 else 0x1000)
+            d.cmd(0x09, 2, 1024)
 
 
 @new_scenario(versions=SINCE_2913)
@@ -664,6 +838,25 @@ def short_vpk_loops_121_times(d):
     d.check("three pieces go on", len(key_ons(d, start)) >= 125, True)
     d.cmd(0x2F, handle)
     finish(d, handle)
+
+
+@new_scenario()
+def very_short_vpk(d):
+    """Up to 48 bytes for each channel: cause 0x37 with two channels, the end after 120 ticks with one."""
+    setup(d, 2)
+    errors(d)
+    for channels in (1, 2):
+        for size in (16, 32, 48, 64):
+            at = d.sim.alloc(6 * H)
+            d.sim.write(at, old.vpk(size, channels))
+            start, begin = mark(d), d.sim.tick
+            finish(d, play(d, at, flags=IN_IOP), 200)
+            ended = d.sim.tick
+            given_up = size < 64
+            d.check(f"{size} bytes, {channels}", [cause for cause, _ in causes(d, start)],
+                    [0x37] if given_up and channels == 2 else [])
+            d.check("ticks", ended - begin > 120, given_up and channels == 1)
+            d.sim.free(at)
 
 
 def stopped_by_marks(channels, marks, cause, ticks, size=60000, beside=False):
@@ -893,6 +1086,23 @@ def own_volume_over_1024(d):
         d.check(f"{volume}", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), level(kept, 0))
         d.cmd(0x2F, handle)
         finish(d, handle)
+
+
+@new_scenario()
+def voices_that_die_away(d):
+    """A stream on the only voice of its channel ends or is stopped: no other gets it before the next tick."""
+    setup(d, 2)
+    d.cmd(0x4E, 3, 30, 30)
+    for stopped in (False, True):
+        handle = play(d, "two", channel=3)
+        d.ticks(40)
+        if stopped:
+            d.cmd(0x2F, handle)
+        while d.cmd(0x4F, handle) != -1:
+            d.ticks(1)
+        d.check("at once", play(d, "short", channel=3, what="none"), 0)
+        d.ticks(3)
+        finish(d, play(d, "short", channel=3))
 
 
 @new_scenario(versions=SINCE_2913)
@@ -1228,6 +1438,69 @@ def commands_to_a_stream_that_fails(d):
                     d.sim.free(s.at)
 
 
+@new_scenario()
+def voice_for_the_next_file_at_the_end_of_a_vpk(d):
+    """A tone gives its voice, up to priority 125. But if a voice of the VPK is the first of the range, dying away, there is
+    none, and the stream ends without reading the next file."""
+    for vpk_first in (False, True):
+        for priority in (20, 125, 126):
+            for queued in ("short", "vpk short"):
+                setup(d, 8)
+                errors(d)
+                d.cmd(0x4E, 3, 10, 13)
+                b = d.bank(bank(sound([tone(priority=priority), wait()], channel=3)))
+
+                def tones():
+                    for _ in range(2):
+                        d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+                    d.ticks(3)
+
+                if not vpk_first:
+                    tones()
+                handle = play(d, "vpk two", channel=3, flags=PRELOAD_NOT)
+                while d.cmd(0x4F, handle) != 1:
+                    d.ticks(1)
+                if vpk_first:
+                    tones()
+                start, sector = mark(d), FILES[queued][0]
+                play(d, queued, behind=handle, what="queued", channel=3, flags=PRELOAD_NOT)
+                finish(d, handle)
+                name, plays = f"{priority} {queued} {vpk_first}", not vpk_first and priority < 126
+                d.check(name, any(r[0] == sector for r in disc_reads(d, start)), plays)
+                d.check("its first voice", [w[2] & 0x400 for w in writes(d, start, "KON") if w[2] & 0x400], [0x400] if plays else [])
+                d.check("causes", causes(d, start), [])
+                d.cmd(0x18)
+                d.ticks(20)
+                d.cmd(0x35)
+
+
+@new_scenario()
+def range_set_while_a_vpk_plays(d):
+    """The next file's voice comes from the range of that moment: 0x4E leaves out the VPK's voices, and with 0x0D they are the
+    first ones again."""
+    for command, first in (([0x4E, 1, 2, 3], 2), ([0x0D, 1, 0], None)):
+        setup(d, 8)
+        errors(d)
+        d.cmd(0x4E, 1, 0, 3)
+        b = d.bank(bank(sound([tone(priority=20), wait()], channel=1)))
+        handle = play(d, "vpk two", channel=1, flags=PRELOAD_NOT)
+        while d.cmd(0x4F, handle) != 1:
+            d.ticks(1)
+        play(d, "short", behind=handle, what="queued", channel=1, flags=PRELOAD_NOT)
+        d.cmd(*command)
+        for _ in range(2 if first else 22):             # tones on all other voices of the new range
+            d.cmd(0x11, b, 0, 1024, 0, 0, 0)
+        d.ticks(3)
+        start = mark(d)
+        finish(d, handle)
+        d.check(f"{command[0]:x}: keyed on", [w[2] for w in writes(d, start, "KON") if w[2]], [1 << first] if first else [])
+        d.check("read", any(r[0] == FILES["short"][0] for r in disc_reads(d, start)), first is not None)
+        d.check("causes", causes(d, start), [])
+        d.cmd(0x18)
+        d.ticks(20)
+        d.cmd(0x35)
+
+
 @new_scenario(versions=SINCE_2913)
 def short_pair_when_the_present_one_ends(d):
     """The present pair's sound is over in the tick of its new key-on: the short one has its turn and does not start."""
@@ -1529,6 +1802,37 @@ def stop_of_all_with_a_failing_stream(d):
         d.ticks(20)
 
 
+@new_scenario(**CALLS)
+def piece_that_waits_for_a_bank_load(d):
+    """The end of the bank's transfer does not make it go, but export 89 does. Without that the stream ends."""
+    setup(d, 2)
+    errors(d)
+    data = makebank.block_bank([sound([tone(), wait()])], [vag(0x30000 // 16 * 28)[HEADER:]])
+    at = d.sim.alloc(len(data))
+    d.sim.write(at, data)
+    for given_back in (True, False):
+        handle = play(d, "long")
+        while not d.cmd(0x31, handle):
+            d.ticks(1)
+        d.ticks(33)                         # two before the first change of halves
+        d.check("a channel", call(d, 88), 0)
+        start = mark(d)
+        load = d.sim.rpc_start(harness.LOADS, 0x59, [at, 0, 0], 4)
+        d.ticks(20)
+        d.check("the bank", d.sim.rpc_poll(load) is not None, True)
+        d.check("the piece waits", [p[1] == H for p in pieces(d, start)], [False])
+        if given_back:
+            call(d, 89, 0)
+            d.ticks(1)
+            d.check("it goes", [p[1] == H for p in pieces(d, start)], [False, True])
+        else:
+            d.ticks(30)
+            d.check("too late", (causes(d, start), d.cmd(0x4F, handle)), ([(0x37, handle & 0xFFFFFFFF)], -1))
+            call(d, 89, 0)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
 @new_scenario(versions=SINCE_2913)
 def values_that_stay_in_a_buffer(d):
     """A VPK whose run of buffers begins elsewhere takes volume and pan from the first one of that run."""
@@ -1668,3 +1972,62 @@ def rounds_of_a_vpk_while_others_read(d):
         for h in others:
             finish(d, h)
         d.cmd(0x35)
+
+
+@new_scenario(versions=("3.1.3",), options=dict(spu_rate=1000000), **CALLS)
+def piece_put_on_the_list_twice(d):
+    """Export 88 has channel 0, and a bank has channel 1 from the first piece until just before the first change of halves.
+    The change puts the right file's first piece, which waits in front of all others, on the list once more, and the
+    others are lost."""
+    setup(d, 4)
+    errors(d)
+    data = makebank.block_bank([sound([tone(), wait()])], [vag(130000)[HEADER:]])
+    where = d.sim.alloc(len(data))
+    d.sim.write(where, data)
+    at = [d.sim.alloc(0x8000) for _ in range(2)]
+    for i, place in enumerate(at):
+        d.sim.write(place, vag(20000, seed=i))
+    before = d.cmd(0x2C, *at, 1024 << 16, 0, 2, 0, 0, IN_IOP)
+    d.ticks(60)                             # so that the buffers hold pieces with the jumps at their ends
+    d.cmd(0x2F, before)
+    finish(d, before)
+    d.ticks(4)
+    d.check("channel", call(d, 88), 0)
+    start = mark(d)
+    handle = d.cmd(0x2C, *at, 1024 << 16, 0, 2, 0, 0, IN_IOP)
+    load = d.sim.rpc_start(harness.LOADS, 0x59, [where, 0, 0], 4)
+    d.ticks(90)
+    d.check("the bank", d.sim.rpc_poll(load) is not None, True)
+    first = pieces(d, start)[0][0]
+    d.check("pieces", [(p[0] - first) // H for p in pieces(d, start) if p[1] == H], [0, 1])
+    d.check("state", (d.cmd(0x4F, handle), causes(d, start)), (-1, [(0x37, handle & 0xFFFFFFFF)]))
+    call(d, 89, 0)
+    d.cmd(0x34)
+
+
+@new_scenario()
+def pair_started_again_while_paused(d):
+    """The place of the last look before the pause still counts: from half 0 the voices have gone back, which is seen in
+    the first tick after the pause. From half 1 they have changed halves."""
+    setup(d, 4)
+    errors(d)
+    for ticks, ends in ((8, True), (45, False)):
+        handle = play(d, "long", "long2")
+        while d.cmd(0x4F, handle) != 1:
+            d.ticks(1)
+        d.ticks(ticks)
+        d.cmd(0x2D, handle)
+        start = mark(d)
+        play(d, "short", "short", behind=handle, what="queued")
+        while not key_ons(d, start):
+            d.ticks(1)
+        d.ticks(20)
+        d.check("not while paused", causes(d, start), [])
+        start = mark(d)
+        d.cmd(0x2E, handle)
+        d.ticks(2)
+        d.check("in half 0" if ends else "in half 1", causes(d, start), [(0x37, handle & 0xFFFFFFFF)] if ends else [])
+        d.check("the second voice", len([w for w in writes(d, start, "LSAX") if w[1] == 1]) > 0, not ends)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+        d.ticks(4)

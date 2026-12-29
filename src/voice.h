@@ -102,8 +102,13 @@ void voice_set_tone(struct voice *v, const struct tone *tone);
 void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, u32 sample);
 /* Queues the key-off; the owner then does not have the voice any more. */
 void voice_stop(struct voice *v);
-/* A voice of a stream or the ring goes through its release like any other. */
+/* A voice of a stream or the ring goes through its release like any other. As long as that is paused, or another
+ * stream in its place, the voice does not count for the volume channels. */
 void voice_let_go(struct voice *v);
+/* Before the memory of streams goes away. Voices that still die away then count for the volume channels as before,
+ * or, if their stream was paused, only once there is memory for new ones. */
+void voices_forget_streams(void);
+void voices_forget_paused(void);
 /* Cuts voices off at once, whatever they are used for. */
 void voices_silence(const u32 mask[CORES]);
 /* Stops, or cuts off, the voices of a mask. */

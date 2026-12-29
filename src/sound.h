@@ -60,8 +60,6 @@ static inline bool sound_plays(const struct sound *s) { return s->handle & SND_H
 struct sound *sound_find_place(enum sound_type type);
 /* Clears it but for its number. */
 void sound_clear(struct sound *s);
-/* Both */
-struct sound *sound_take_place(enum sound_type type);
 
 void sounds_reset(void);
 void blocks_reset(void);

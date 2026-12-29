@@ -65,15 +65,6 @@ void sound_clear(struct sound *s)
     s->type = type;
 }
 
-struct sound *sound_take_place(enum sound_type type)
-{
-    struct sound *s = sound_find_place(type);
-
-    if (s)
-        sound_clear(s);
-    return s;
-}
-
 /* The types that a command has a use for. Handles of others, and one that is none, are looked at only by
  * commands that do not go by the type, so that they are no errors elsewhere. */
 enum {

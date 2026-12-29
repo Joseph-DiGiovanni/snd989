@@ -119,7 +119,7 @@ static bool take_row(struct stream_file *f, s32 count)
 
     for (s32 first = 0; !found && first + count <= stream_memory.count; first++) {
         s32 i = 0;
-        while (i < count && (is_free(&all[first + i]) || &all[first + i] == own))
+        while (i < count && may_use(f, first + i) && (is_free(&all[first + i]) || &all[first + i] == own))
             i++;
         if (i < count)
             continue;
@@ -746,6 +746,8 @@ static bool start_vpk(struct stream_file *f, const struct vpk_head *head)
         b->pan = channels[i].pan;
     }
     f->buffers->feed = feed;
+    if (f == present_file(f->stream))
+        f->stream->channel_count = count;
     return true;
 }
 

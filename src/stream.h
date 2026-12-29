@@ -69,12 +69,14 @@ struct stream_buffer {
     u8 early_ticks;                     /* in which it was in the other half too soon after a change, or in neither */
     u8 idle_ticks;                      /* for which all is in the chip, but the voice has not got on */
     u32 last_address;                   /* in the chip */
+    u32 last_seen;                      /* the same, but a new start of the voice does not set it back */
     u32 played;                         /* bytes since the start, by the original's count */
     u32 changed_at;                     /* tick of the last change of halves */
 };
 
-/* SPENT is a file that never plays, though it has its turn; see stream_piece_arrived. */
-enum file_state { FILE_NONE, FILE_LOADING, FILE_SPENT, FILE_PLAYING, FILE_ENDED };
+/* READY is for a file behind a VPK: its voices have begun, silent and without pitch, and wait for its turn.
+ * SPENT is a file that never plays, though it has its turn; see stream_piece_arrived. */
+enum file_state { FILE_NONE, FILE_LOADING, FILE_READY, FILE_SPENT, FILE_PLAYING, FILE_ENDED };
 struct stream_file {
     volatile u8 state;
     volatile bool reads_header;
@@ -105,6 +107,12 @@ struct queued_file {
     u32 flags;
 };
 
+/* A part of a VPK, which the game can change by its number */
+struct stream_part {
+    s8 volume;
+    s16 pan;
+};
+
 struct stream {
     struct sound sound;
     struct stream_file files[2];        /* the present one and the next one */
@@ -114,7 +122,7 @@ struct stream {
     bool settled;                       /* the voices of the present file have had a tick for their key-ons */
     bool twin;                          /* a second voice plays the first one's data */
     bool not_ahead, own_volumes;        /* flags that hold for all of its files once one has them */
-    s8 parts[STREAM_PARTS];             /* volumes of the parts of a VPK */
+    struct stream_part parts[STREAM_PARTS];
     struct queued_file *queue;
 };
 

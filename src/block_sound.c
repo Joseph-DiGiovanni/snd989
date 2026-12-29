@@ -504,11 +504,12 @@ static s32 start_volume(const struct block_start *start)
 static struct block_sound *take_block(struct block_bank *bank, const struct block_record *record,
                                       const struct block_start *start)
 {
-    struct block_sound *b = block_of(sound_take_place(SOUND_BLOCK));
+    struct block_sound *b = block_of(sound_find_place(SOUND_BLOCK));
     size_t head = sizeof b->sound;
 
     if (!b)
         return NULL;
+    sound_clear(&b->sound);
     memset((u8 *)b + head, 0, sizeof *b - head);
     b->sound.record = b->first_record = record;
     b->sound.channel = record->channel;

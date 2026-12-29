@@ -408,6 +408,28 @@ def split(d):
     expect(d, "whole", [d.cmd(0x44, c, 126) for c in (1, 0)], [2, 3])
 
 
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def voices_a_stream_has_left(d):
+    """From the tick after the stop until it is silent such a voice can not be stolen: it is passed over, and as the first
+    of the range, with priority 0, it shields the others."""
+    for place, stolen in (0, False), (1, True):
+        streams.setup(d, 2) if not place else None
+        d.cmd(0x4E, 2, place, place)
+        d.cmd(0x4E, 0, 0, 1)
+        bank = d.bank(effect_bank(plain(priority=100), plain(priority=110)))
+        stream = streams.play(d, "long")
+        d.ticks(30)
+        sound = play(d, bank)
+        d.ticks(2)
+        d.cmd(0x15, stream)
+        d.ticks(1)
+        expect(d, "state", d.sim.call("snd989", 69, place), 1)
+        expect(d, f"started, the stream's was {place}", play(d, bank, 1) != 0, stolen)
+        expect(d, "the other is stolen", d.cmd(0x19, sound), 0 if stolen else sound)
+        d.cmd(0x18)
+        d.ticks(4)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def priority_of_a_byte(d):
     """With a game volume below 0 the priority that falls with it goes round below -128, and one below 0 neither steals nor

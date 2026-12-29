@@ -527,10 +527,26 @@ void voice_stop(struct voice *v)
 
 void voice_let_go(struct voice *v)
 {
-    v->owner = NULL;
     v->priority = 0;
+    v->tone_flags = TONE_KEPT;          /* nobody can take it until it is silent */
     enter_playing(v);
     voice_stop(v);
+}
+
+static struct sound closed_and_paused = {.type = SOUND_STREAM, .paused = true};
+
+void voices_forget_streams(void)
+{
+    for (struct voice *v = voices; v < voices + VOICES; v++)
+        if (v->owner && v->owner->type == SOUND_STREAM)
+            v->owner = v->owner->paused ? &closed_and_paused : NULL;
+}
+
+void voices_forget_paused(void)
+{
+    for (struct voice *v = voices; v < voices + VOICES; v++)
+        if (v->owner == &closed_and_paused)
+            v->owner = NULL;
 }
 
 void voices_silence(const u32 mask[CORES])
