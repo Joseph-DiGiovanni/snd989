@@ -6,8 +6,12 @@
 
 enum { SECTOR_BYTES = 2048 };
 
-/* Where a stream comes from. What is in the memory of either processor can be played, too. */
-enum medium { MEDIUM_DISC, MEDIUM_IOP, MEDIUM_MAIN, MEDIUM_FEED };
+/* Where a stream comes from. What is in the memory of either processor can be played, too. A feed is in the
+ * IOP's memory, or its control block or all of it is in the main processor's. */
+enum medium {
+    MEDIUM_DISC, MEDIUM_IOP, MEDIUM_MAIN, MEDIUM_FEED, MEDIUM_FEED_TOLD_BY_MAIN, MEDIUM_FEED_IN_MAIN
+};
+static inline bool is_feed(enum medium m) { return m >= MEDIUM_FEED; }
 
 struct feed;
 

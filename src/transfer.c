@@ -194,12 +194,17 @@ static void send_loop(void *arg)
 static bool follow_up(int channel)
 {
     struct transfer *t = under_way[channel];
+    bool early;
 
     if (!t || !is_over[channel])
         return false;
     /* No tick may end the stream and give its buffers away in between. */
+    early = tick_is_lent();
+    if (early)
+        t->arrived(t);
     tick_hold_inside();
-    t->arrived(t);
+    if (!early)
+        t->arrived(t);
     t->done(t);
     tick_release();
     under_way[channel] = NULL;

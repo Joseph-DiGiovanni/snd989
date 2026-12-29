@@ -54,8 +54,8 @@ can not really happen. In bytes:
 | bank loads | 4096 | 3440 | 656 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 408 | 1128 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 344 | 1704 | the start of a read |
-| disc results | 2048 | 640 | 1408 | the header of a file whose voices are taken from others |
+| disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
+| disc results | 2048 | 656 | 1392 | the header of a file whose voices are taken from others |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at
 a time, which stops the one that plays, whose release part starts another, and so on. Each of these takes

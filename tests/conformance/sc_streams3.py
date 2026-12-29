@@ -4,6 +4,7 @@
 The files and commands are those of sc_streams.py. What a scenario expects is worked out from the specification, not
 taken from a run."""
 import math
+import struct
 
 import harness
 import makebank
@@ -156,6 +157,26 @@ def stopped_voices_are_muted(d):
     d.check("ended", writes(d, start, "VOLL", "VOLR", "PITCH", "KOFF")[:1], [("KOFF", 0, 1)])
 
 
+@new_scenario()
+def volumes_are_squared_one_by_one(d):
+    """The stream's volume, and for a VPK those of the channel and the part."""
+    setup(d, 2)
+    for volume, pan in ((1024, 0), (512, 90), (700, 270), (100, 45), (7, 0)):
+        handle = play(d, "middle", volume=volume, pan=pan)
+        d.ticks(60)
+        v = d.sim.voice(0)
+        d.check(f"{volume} at {pan}", (v.volume_left, v.volume_right), level(volume * 127 >> 10, pan))
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    handle = play(d, "vpk parts", volume=900)
+    d.ticks(60)
+    d.check("second channel", (d.sim.voice(1).volume_left, d.sim.voice(1).volume_right), level(111, 0, 64, 90))
+    d.cmd(0x63, handle, 9, 512, 0)
+    d.check("and its part", (d.sim.voice(1).volume_left, d.sim.voice(1).volume_right), level(111, 0, 64, 90, 63))
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
 @new_scenario(versions=SINCE_2913)
 def volumes_over_1024(d):
     """The values overflow."""
@@ -168,6 +189,24 @@ def volumes_over_1024(d):
             d.check(f"{volume} at {pan}", (v.volume_left, v.volume_right), None)
             d.cmd(0x2F, handle)
             finish(d, handle)
+
+
+@new_scenario()
+def pan_of_a_part(d):
+    """0x63 turns a part of a VPK, by the angle as it is given."""
+    setup(d, 2)
+    handle = play(d, "vpk parts", pan=0)
+    d.ticks(60)
+    for part, volume, pan in ((3, 1024, 90), (3, 512, 45), (9, 1024, -90), (9, 1024, -2), (9, 1024, -1)):
+        d.cmd(0x63, handle, part, volume, pan)
+        voices(d, f"part {part}, {volume}, {pan}")
+        if part == 3:
+            d.check("left", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right),
+                    level(127, 0, 127, 270, volume * 127 >> 10, pan))
+    d.cmd(0x63, handle, 3, 2000, 0)     # 248 in 127ths, of which 8 bits with a sign stay: -8
+    d.check("too much is silent", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), (0, 0))
+    d.cmd(0x2F, handle)
+    finish(d, handle)
 
 
 @new_scenario()
@@ -488,6 +527,24 @@ def file_search_beside_a_data_read(d):
     d.ticks(100)
 
 
+# ---- buffers and voices ----
+
+@new_scenario()
+def vpk_keeps_to_the_buffers_of_its_channel(d):
+    """The range of 0x62 holds for all of its buffers."""
+    setup(d, 5)
+    errors(d)
+    d.cmd(0x62, 2, 0, 1)
+    d.cmd(0x62, 3, 2, 4)
+    finish(d, play(d, "vpk three", channel=2))
+    d.check("not enough", causes(d), [(0x44, 0)])
+    start = mark(d)
+    finish(d, play(d, "vpk three", channel=3))
+    d.check("enough", causes(d)[1:], [])
+    d.check("where", pieces(d, start)[0][1], 3 * H)
+    d.check("its first voice's buffer", writes(d, start, "SSA")[0][2] - d.sim.voice(0).ssa, 0)
+
+
 @new_scenario()
 def vpk_without_voices(d):
     """Too few voices for the channels: the stream ends, and all is given back."""
@@ -637,6 +694,25 @@ for _ticks, _half in ((80, 0), (110, 1)):
 
 
 @new_scenario()
+def pair_behind_a_vpk(d):
+    """Behind two channels or more its files play one after the other, each on one voice; behind one, only the first."""
+    setup(d, 5)
+    errors(d)
+    for name, ticks, files, starts in (("vpk two", 30, 2, [4, 4]), ("vpk mono", 60, 1, [2]), ("vpk three", 60, 2, [8, 8])):
+        handle = play(d, name)
+        d.ticks(ticks)
+        start = mark(d)
+        play(d, "short", "middle", behind=handle, what="queued")
+        d.check(f"{name}: files", d.cmd(0x30, handle), files)
+        while d.cmd(0x30, handle):
+            d.ticks(1)
+        d.check("the last one's length", d.cmd(0x33, handle), 1493 if files == 2 else 119)
+        finish(d, handle)
+        d.check("starts", key_ons(d, start), starts)
+    d.check("causes", causes(d), [])
+
+
+@new_scenario()
 def pair_behind_a_file_behind_a_vpk(d):
     """Queued while the VPK plays it counts as two files; queued when the file behind the VPK plays, as one."""
     setup(d, 6)
@@ -654,6 +730,60 @@ def pair_behind_a_file_behind_a_vpk(d):
     finish(d, handle)
     d.check("starts", key_ons(d), [3, 4, 4, 4, 4])
     d.check("no errors", causes(d), [])
+
+
+@new_scenario()
+def voice_that_becomes_free_behind_a_vpk(d):
+    """The next file asks again in every tick: when two tones of priority 126 have ended, it is read and keyed on silently while
+    the VPK plays on."""
+    for queued, voices_on in (("short", 0x1000), ("vpk short", 0x3000)):
+        setup(d, 6)
+        errors(d)
+        d.cmd(0x4E, 3, 10, 13)
+        b = d.bank(bank(sound([tone(priority=126), wait()], channel=3)))
+        handle = play(d, "vpk", channel=3)
+        while d.cmd(0x4F, handle) != 1:
+            d.ticks(1)
+        tones = [d.cmd(0x11, b, 0, 1024, 0, 0, 0) for _ in range(2)]
+        d.ticks(3)
+        start, sector = mark(d), FILES[queued][0]
+        play(d, queued, behind=handle, what="queued", channel=3)
+        d.ticks(40)
+        d.check(f"{queued}: not read", any(r[0] == sector for r in disc_reads(d, start)), False)
+        for h in tones:
+            d.cmd(0x15, h)
+        d.ticks(40)
+        d.check("read", any(r[0] == sector for r in disc_reads(d, start)), True)
+        d.check("keyed on", [w[2] for w in writes(d, start, "KON") if w[2]], [voices_on])
+        d.check("the VPK plays on", (d.cmd(0x4F, handle), d.cmd(0x30, handle)), (1, 1))
+        finish(d, handle)
+        d.check("causes", causes(d, start), [])
+        d.cmd(0x35)
+
+
+@new_scenario()
+def buffer_that_becomes_free_behind_a_vpk(d):
+    """The same for buffers: another stream has the last ones, and is stopped while the VPK plays."""
+    for queued, others in (("short", 1), ("vpk short", 2)):
+        setup(d, 2 + others)
+        errors(d)
+        handle = play(d, "vpk")
+        while d.cmd(0x4F, handle) != 1:
+            d.ticks(1)
+        other = play(d, "long", "long2" if others > 1 else None, channel=1)
+        d.ticks(60)
+        start, sector = mark(d), FILES[queued][0]
+        play(d, queued, behind=handle, what="queued")
+        d.ticks(30)
+        d.check(f"{queued}: not read", any(r[0] == sector for r in disc_reads(d, start)), False)
+        d.cmd(0x2F, other)
+        d.ticks(50)
+        d.check("read", any(r[0] == sector for r in disc_reads(d, start)), True)
+        d.check("the VPK plays on", (d.cmd(0x4F, handle), d.cmd(0x30, handle)), (1, 1))
+        d.check("keyed on", len([w for w in writes(d, start, "KON") if w[2]]), 1)
+        finish(d, handle)
+        d.check("causes", causes(d, start), [])
+        d.cmd(0x35)
 
 
 @new_scenario()
@@ -740,6 +870,27 @@ def list_without_room_for_a_pair(d):
     finish(d, handle)
 
 
+@new_scenario()
+def stopped_with_the_next_file_loaded(d):
+    """The voices of the file that waits are keyed off as well, and those of a mono file on two voices."""
+    setup(d, 4)
+    handle = play(d, "vpk")
+    d.ticks(40)
+    play(d, "vpk short", behind=handle, what="queued")
+    d.ticks(30)
+    d.check("four voices", [v.number for v in d.sim.voices()], [0, 1, 2, 3])
+    d.cmd(0x2F, handle)
+    start = mark(d)
+    finish(d, handle)
+    d.check("all off", [w[2] for w in writes(d, start, "KOFF") if w[2]], [0xF])
+    handle = play(d, "long", flags=TWO_VOICES)
+    d.ticks(40)
+    d.cmd(0x2F, handle)
+    start = mark(d)
+    finish(d, handle)
+    d.check("both off", [w[2] for w in writes(d, start, "KOFF") if w[2]], [3])
+
+
 def started_with(d, start=0):
     """(tick, VOLL, VOLR) of voice 0 each time it is set up for a file."""
     out, pair = [], []
@@ -798,6 +949,20 @@ def values_of_a_file_behind_a_vpk(d):
             pitch = next(w[2] for w in writes(d, start, "PITCH") if w[1] == 2)
             d.check("pitch", pitch, 3649 if words[0] == 0x20 else 0x1000)
             d.cmd(0x09, 2, 1024)
+
+
+@new_scenario()
+def volume_of_the_next_file_is_the_streams(d):
+    """With flag 0x40, once the next file behind a VPK has been keyed on: 0x1B for the pan alone takes its volume."""
+    setup(d, 5)
+    handle = play(d, "vpk mono", volume=700, pan=30, flags=OWN_VOLUME)
+    d.ticks(25)
+    play(d, "short", behind=handle, volume=900, pan=45, flags=OWN_VOLUME, what="queued")
+    while len(key_ons(d)) < 2:
+        d.ticks(1)
+    d.cmd(0x1B, handle, 0x7FFFFFFF, 20)
+    d.check("the VPK", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), level(900 * 127 >> 10, 20, 100, 45))
+    finish(d, handle)
 
 
 @new_scenario(versions=SINCE_2913)
@@ -950,6 +1115,21 @@ def later_channel_runs_out_of_its_half(d):
         d.check(f"{size} bytes", run_until_the_end(d, [contents]), wanted)
 
 
+@new_scenario(options={"crc_to_end": 1})
+def marks_when_all_is_in_the_chip(d):
+    """The first channel and both files of a pair are not looked at any more, the later channels of a VPK are."""
+    setup(d, 5)
+    errors(d)
+    plain = vag(10944)
+    many = [(14, 3), (256 + 7, 3), (512 + 82, 3)]
+    d.check("right file", run_until_the_end(d, [plain, with_marks(plain, many)]), (96, []))
+    d.check("left file", run_until_the_end(d, [with_marks(plain, many), plain]), (96, []))
+    d.check("right file silenced", run_until_the_end(d, [plain, with_marks(plain, [(512 + 60, 1)])]), (80, []))
+    for block, ticks in ((8, 73), (60, 81)):
+        contents = with_marks(old.vpk(10992, 2), [(1024 + 256 + block, 3)], SECTOR)
+        d.check(f"second channel, {block}", run_until_the_end(d, [contents]), (ticks, [(0x37, ticks)]))
+
+
 @new_scenario(versions=SINCE_2913, options={"crc_to_end": 1})
 def pair_with_a_short_piece_at_its_seam(d):
     """The right voice's early changes are counted over the rounds: cause 0x36."""
@@ -1089,6 +1269,75 @@ def own_volume_over_1024(d):
 
 
 @new_scenario()
+def volume_that_is_kept(d):
+    """0x1B with 0x7FFFFFFF, and 0x63 on a VPK: a stream started over 1024 is limited, and a ramp ends."""
+    setup(d, 2)
+    handle = play(d, "long", volume=2000)
+    d.ticks(45)
+    d.cmd(0x1B, handle, 0x7FFFFFFF, 0)
+    d.check("0x1B", d.sim.voice(0).volume_left, level(127, 0)[0])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    handle = play(d, "vpk", volume=2000)
+    d.ticks(45)
+    start = mark(d)
+    d.cmd(0x63, handle, 9, 1024, 0)
+    # 15 bits with a sign: in 3.1.3 the overflow at the start has turned it, and it stays so
+    d.check("0x63", [min(w[2], 0x8000 - w[2]) for w in writes(d, start, "VOLL", "VOLR")],
+            [*level(127, 0, 127, 270), *level(127, 0, 127, 90)])
+    d.cmd(0x22, handle, 100, 100, 0)
+    d.ticks(5)
+    d.cmd(0x63, handle, 9, 1024, 0)
+    start = mark(d)
+    d.ticks(20)
+    d.check("the ramp has ended", writes(d, start, "VOLL", "VOLR"), [])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@new_scenario(**CALLS)
+def no_stream_in_a_queue(d):
+    """0x4F goes back to 0 with the report, and then to -1."""
+    setup(d)
+    errors(d)
+    handle = play(d, "short", flags=PRELOAD_NOT)
+    play(d, "junk", behind=handle, what="queued")
+    seen = []
+    while not seen or seen[-1] != -1:
+        now = d.cmd(0x4F, handle)
+        if not seen or seen[-1] != now:
+            seen.append(now)
+        d.sim.run(1 / 960)
+    d.check("0x4F", seen, [0, 1, 0, -1])
+    d.check("cause", causes(d), [(0x45, FILES["junk"][0])])
+    source = Source(d, FILES["junk"][1])
+    handle = start_source(d, source, RING_IOP | 0)
+    d.ticks(1)
+    d.check("a ring's address", causes(d)[1][1] - source.ring, 0)
+    d.ticks(2)
+    d.check("ended", d.cmd(0x4F, handle), -1)
+
+
+@new_scenario()
+def refusal_drops_what_waits(d):
+    """The second piece is refused while the first one waits for a transfer channel."""
+    setup(d)
+    errors(d)
+    at = d.sim.alloc(32)        # counts down the word at 0x1C of the block and refuses at 0
+    d.sim.write(at, [0x8C88001C, 0, 0x2508FFFF, 0xAC88001C, 0x03E00008, 0x2D020001])
+    old.channels_taken(d)
+    source = Source(d, FILES["long"][1], before=at)
+    d.sim.write(source.at + 0x1C, [3])
+    handle = start_source(d, source)
+    d.check("cause", causes(d), [(0x7D, 1)])
+    call(d, 89, 0)
+    call(d, 89, 1)
+    d.ticks(5)
+    d.check("nothing sent", pieces(d), [])
+    d.check("ended", d.cmd(0x4F, handle), -1)
+
+
+@new_scenario()
 def voices_that_die_away(d):
     """A stream on the only voice of its channel ends or is stopped: no other gets it before the next tick."""
     setup(d, 2)
@@ -1124,6 +1373,23 @@ def two_short_pairs_behind_a_long_one(d):
     d.ticks(60)
     d.check("the last one waits", [d.cmd(n, handle) for n in (0x4F, 0x30)], [1, 1])
     d.check("no errors", causes(d), [])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@new_scenario(**CALLS)
+def passed_over_while_the_drive_is_busy(d):
+    """A VPK in a ring loops: the gap is passed over in the tick in which the voices end, the piece is taken in its turn."""
+    setup(d, 3)
+    source = Source(d, FILES["vpk short"][1].ljust(3 * H, b"\0") * 8, after=d.sim.callback(6, 0, 3))
+    handle = start_source(d, source, RING_IOP | LOOP)
+    d.ticks(24)
+    read_data(d, 30, 4)
+    d.ticks(30)
+    calls = [r for r in since(d) if r.kind == "callback"][2:4]
+    ended = next(r.time for r in since(d) if r.kind == "cd_done")
+    d.check("bytes", [r.a2 for r in calls], [H, 2 * H])
+    d.check("before and after the drive is done", [r.time < ended for r in calls], [True, False])
     d.cmd(0x2F, handle)
     finish(d, handle)
 
@@ -1243,6 +1509,81 @@ for _name, _more in (("middle", {}), ("vpk", {}), ("offset 512", {"offset": 512}
     new_scenario(name="ring source " + _name, versions=SINCE_300)(same_as_from_disc(_name, **_more))
 
 
+@new_scenario(**CALLS)
+def ring_source_calls_and_pointers(d):
+    """Both functions of the block, their arguments, and what the driver writes into it."""
+    setup(d, 2)
+    size = 0x2400                       # not a multiple of H: the second piece goes around
+    data = FILES["two"][1]
+    source = Source(d, data, size, before=d.sim.callback(5, 0, 3), after=d.sim.callback(6, 0, 3), place=0x1800)
+    source._write(0x4000)
+    start = mark(d)
+    handle = start_source(d, source)
+    d.ticks(2)
+    calls = [(r.id, r.a0 == source.at, d.handle(r.a1) == d.handle(handle), r.a2) for r in since(d, start)
+             if r.kind == "callback"]
+    rest = len(data) - H
+    d.check("calls", calls, [(5, True, True, 2048), (5, True, True, H), (6, True, True, H), (5, True, True, rest),
+                             (6, True, True, rest)])
+    ring = source.ring
+    d.check("block", [w - (ring if i in (1, 2) else 0) for i, w in enumerate(source.words(7)) if i not in (4, 5)],
+            [size, 0, (0x1800 + len(data)) % size, len(data), 0xFFFFFFFF])
+    finish(d, handle)
+
+
+@new_scenario()
+def ring_source_semaphore(d):
+    """It is signalled each time something has been taken, not for the look at the header."""
+    setup(d, 2)
+    at = d.sim.alloc(16)
+    d.sim.write(at, [0, 1, 0, 50])
+    semaphore = d.sim.call("thsemap", 4, at)
+    source = Source(d, FILES["middle"][1], semaphore=semaphore)
+    source.play(start_source(d, source))
+    signals = 0
+    while not d.sim.call("thsemap", 9, semaphore) >> 31:
+        signals += 1
+    d.check("signals", signals, -(-len(FILES["middle"][1]) // H))
+
+
+@new_scenario()
+def ragged_file_from_a_ring(d):
+    """Just the bytes that the file has are taken. Its last piece is played again and again, as from the disc."""
+    setup(d)
+    errors(d)
+    data = FILES["ragged"][1]
+    source = Source(d, data)
+    handle = start_source(d, source)
+    source.play(handle, 400)
+    d.check("taken", source.words()[3], len(data))
+    d.check("goes on", d.cmd(0x4F, handle), 1)
+    d.check("no errors", causes(d), [])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+def refused_by(which, result):
+    def run(d):
+        """A function that does not return 0 ends the stream."""
+        setup(d)
+        errors(d)
+        functions = {which: d.sim.callback(5, result, 3)}
+        source = Source(d, FILES["two"][1], **functions)
+        handle = start_source(d, source)
+        d.check("handle is good", d.cmd(0x4F, handle), 0)
+        d.ticks(2)
+        d.check("ended", d.cmd(0x4F, handle), -1)
+        times = 2 if which == "before" and result < 0 else 1
+        d.check("cause", causes(d), [(0x7D, result & 0xFFFFFFFF)] * times)
+        d.check("nothing sent", pieces(d), [])
+        d.ticks(3)
+    return run
+
+
+for _which, _result in (("before", 1), ("before", -3), ("after", 2), ("after", -3)):
+    new_scenario(name=f"ring source refused, {_which} {_result}", **CALLS)(refused_by(_which, _result))
+
+
 @new_scenario(versions=SINCE_300, **BLOCKS)
 def ring_source_of_the_main_processor(d):
     """The block is fetched once, 64 bytes, and sent back after each piece with zeros behind its four words."""
@@ -1282,6 +1623,72 @@ def ring_source_pair_and_queue(d):
     d.check("no errors", causes(d), [])
 
 
+@new_scenario(**CALLS)
+def ring_source_loop(d):
+    """At its end the reader goes on to the next multiple of H, where the file stands again."""
+    setup(d)
+    errors(d)
+    data = FILES["two"][1]
+    source = Source(d, data.ljust(2 * H, b"\0") * 40, 4 * H, after=d.sim.callback(6, 0, 3))
+    start = mark(d)
+    handle = start_source(d, source, RING_IOP | LOOP)
+    source.play(handle, 200)
+    taken = [r.a2 for r in since(d, start) if r.kind == "callback" and r.id == 6]
+    rest = len(data) - H
+    d.check("taken", taken[:6], [H, rest, H - rest] * 2)
+    _, ring, at, count = source.words()
+    rounds = count // len(data)
+    d.check("not counted", (at - ring) % (4 * H), (count + rounds * (H - rest)) % (4 * H))
+    d.check("no errors", causes(d), [])
+    state(d, handle)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@new_scenario(**CALLS)
+def ring_source_vpk_loop(d):
+    """The header's sector is passed over at each round, to a multiple of H and 2048 bytes more."""
+    setup(d, 2)
+    errors(d)
+    data = FILES["vpk two"][1]          # a sector and two groups of 2H
+    source = Source(d, data.ljust(5 * H, b"\0") * 40, 10 * H, after=d.sim.callback(6, 0, 3))
+    start = mark(d)
+    handle = start_source(d, source, RING_IOP | LOOP)
+    source.play(handle, 200)
+    taken = [r.a2 for r in since(d, start) if r.kind == "callback" and r.id == 6]
+    d.check("taken", taken[:6], [2048, 2 * H, 2 * H, H, 2 * H, 2 * H])
+    d.check("only the pieces are counted", source.words()[3], sum(x for x in taken if x == 2 * H))
+    d.check("no errors", causes(d), [])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+
+
+@new_scenario(**CALLS)
+def ring_source_one_piece_loop(d):
+    """With flag 4 a VAG that fits in one half is taken once; a VPK of one piece is taken again at each round."""
+    setup(d, 3)
+    errors(d)
+    calls = d.sim.callback(5, 0, 3), d.sim.callback(6, 0, 3)
+    data = FILES["short"][1]
+    for second in (None, Source(d, data)):
+        source = Source(d, data.ljust(H, b"\0") * 20, 0x3000)
+        handle = start_source(d, source, RING_IOP | LOOP, second)
+        source.play(handle, 200)
+        d.check("taken", [s.words()[3] for s in (source, second) if s], [len(data)] * (2 if second else 1))
+        d.check("plays on", d.cmd(0x4F, handle), 1)
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+    start = mark(d)
+    source = Source(d, FILES["vpk short"][1].ljust(3 * H, b"\0") * 20, 6 * H, *(False, False), *calls)
+    handle = start_source(d, source, RING_IOP | LOOP)
+    source.play(handle, 100)
+    got = [(r.id, r.a2) for r in since(d, start) if r.kind == "callback" and r.id != 1]
+    d.check("calls", got[:7], [(5, 2048), (6, 2048), (5, 2 * H), (6, 2 * H), (6, H), (5, 2 * H), (6, 2 * H)])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    d.check("no errors", causes(d), [])
+
+
 @new_scenario(versions=SINCE_300)
 def ring_source_how_far_ahead(d):
     """Four pieces at the start and one at each change of halves; the block is read when the file gets its buffers."""
@@ -1304,6 +1711,65 @@ def ring_source_how_far_ahead(d):
     finish(d, handle)
     ring, at, taken = wrong.words()[1:]
     d.check("taken from the other ring", [ring - right.ring, at - ring, taken], [0, len(right.data), len(right.data)])
+
+
+@new_scenario(**CALLS)
+def ring_source_vpk_between(d):
+    """A header that is not at a multiple of H: the data is looked for 2048 bytes behind the next one."""
+    setup(d, 2)
+    data = FILES["vpk two"][1]
+    data = bytes(H // 2) + data[:SECTOR] + data      # H / 2 bytes, a header, and the file at a multiple of H
+    source = Source(d, data, 8 * H, after=d.sim.callback(6, 0, 3))
+    source.d.sim.write(source.at + 8, [source.ring + H // 2])
+    start = mark(d)
+    finish(d, start_source(d, source))
+    d.check("taken", [r.a2 for r in since(d, start) if r.kind == "callback"], [H // 2 + SECTOR, 2 * H, 2 * H])
+
+
+@new_scenario()
+def ring_source_at_odd_places(d):
+    """In IOP memory only the block has to be at a multiple of 4."""
+    setup(d, 2)
+    errors(d)
+    data = FILES["two"][1]
+    source = Source(d, data)
+    odd = d.sim.alloc(0x4000) + 1
+    d.sim.write(odd + 2, data)
+    d.sim.write(source.at, [0x3001, odd, odd + 2])
+    start = mark(d)
+    finish(d, start_source(d, source))
+    size, ring, at, taken = source.words()
+    d.check("taken", [size, ring - odd, at - odd, taken], [0x3001, 0, 2 + len(data), len(data)])
+    d.check("no errors", causes(d), [])
+    crc = [r.crc for r in since(d, start) if r.kind == "voice_trans"]
+    start = mark(d)
+    finish(d, start_source(d, Source(d, data)))
+    d.check("the same", [r.crc for r in since(d, start) if r.kind == "voice_trans"][0] == crc[0], True)
+
+
+@new_scenario()
+def ring_source_order_of_steps(d):
+    """At the function after a piece the block has its new values and the semaphore has been signalled."""
+    setup(d, 2)
+    at = d.sim.alloc(16)
+    d.sim.write(at, [0, 0, 1, 50])
+    semaphore = d.sim.call("thsemap", 4, at)
+
+    def program(place):
+        """Copies the word at 0x0C and what PollSema says to the block, from `place` on, and returns 0."""
+        poll = 0x0C000000 | d.sim.function("thsemap", 9) >> 2 & 0x3FFFFFF
+        code = [0x27BDFFE8, 0xAFBF0014, 0xAFB00010, 0x00808021, 0x8E08000C, 0, 0xAE080000 | place, 0x8E040018,
+                poll, 0, 0xAE020000 | place + 4, 0x00001021, 0x8FBF0014, 0x8FB00010, 0x03E00008, 0x27BD0018]
+        to = d.sim.alloc(4 * len(code))
+        d.sim.write(to, code)
+        return to
+    source = Source(d, FILES["short"][1], before=program(0x20), after=program(0x28), semaphore=semaphore)
+    handle = start_source(d, source)
+    d.ticks(2)
+    before, polled, after, signalled = source.words(12)[8:]
+    d.check("bytes taken", (before, after), (0x1234, len(FILES["short"][1])))
+    d.check("not signalled, signalled", (polled >> 31, signalled), (1, 0))
+    finish(d, handle)
 
 
 @new_scenario(versions=SINCE_300, **BLOCKS)
@@ -1334,6 +1800,53 @@ def ring_source_waits_for_the_drive(d):
     d.ticks(5)
 
 
+@new_scenario()
+def as_the_games_set_up(d):
+    """Ten buffers of 8 KiB and none for data, in three groups; music of two pairs and one voice from rings in the IOP."""
+    d.start()
+    d.check("set up", call(d, 48, 10, 0x2000, 0, 0), 1)
+    for channel, first, last in ((0, 0, 3), (1, 4, 8), (2, 9, 9)):
+        call(d, 121, channel, first, last)
+    flags = RING_IOP | CUED | 0
+
+    def endless(name):
+        """A file whose header tells of more than there is, which the game goes on writing."""
+        audio = FILES[name][1][HEADER:]
+        head = b"VAGp" + struct.pack(">IIII", 0, 0, 0x7FFFFFFF, 44100)
+        return head.ljust(HEADER, b"\0") + audio * 4
+    sources = [Source(d, endless(n)) for n in ("long", "long2", "long", "long2", "middle")]
+    handles = []
+    for left, right, pan in ((0, 1, 0), (2, 3, 180), (4, None, 0)):
+        handle = call(d, 49, sources[left].at, sources[right].at if right else 0, 0, 0, 1024, pan, 0 if left < 4 else 1, 0,
+                      0, flags)
+        d.check("handle", handle)
+        handles.append(handle)
+    d.check("a third pair has no buffers", call(d, 49, sources[0].at, sources[1].at, 0, 0, 1024, 0, 0, 0, 0, flags), 0)
+    d.ticks(4)
+    d.check("ready", [call(d, 99, h) for h in handles], [1, 1, 1])
+    d.check("no data read", d.cmd(0x36, 0), 1)
+    start = mark(d)
+    for h in handles:
+        call(d, 28, h)
+    d.check("all five start together", len([w for w in writes(d, start, "PITCH") if w[2] == 44100 * 4096 // 48000]), 5)
+    for i in range(200):
+        d.ticks(1)
+        for s in sources:
+            s.go_on()
+        if i == 100:
+            for h in handles:
+                call(d, 126, h, 3, 400, 20, 0, 0)
+            voices(d, "quieter")
+        if i == 150:
+            call(d, 27, handles[0])
+    d.check("there", [call(d, 25, h) == h for h in handles], [True] * 3)
+    d.check("taken", [s.words()[3] for s in sources])
+    for h in handles:
+        call(d, 29, h)
+    d.ticks(3)
+    d.check("gone", [call(d, 25, h) for h in handles], [0, 0, 0])
+
+
 @new_scenario(versions=SINCE_2913)
 def read_errors_left_alone(d):
     """Flag 0x1000: a piece that can not be read does not end the stream."""
@@ -1352,6 +1865,58 @@ def read_errors_left_alone(d):
 
 # A VAG and a VPK with two channels.
 RETAIL = {"3.1.3": (1206343, 351520)}
+
+
+@scenario(iso=True, versions=NEW)
+def retail_streams3(d):
+    """Each for some seconds."""
+    setup(d, 2)
+    for sector in RETAIL[d.version]:
+        handle = play(d, sector, flags=CUED)
+        d.ticks(100)
+        state(d, handle, "loaded")
+        d.cmd(0x2E, handle)
+        for _ in range(4):
+            d.ticks(200)
+            state(d, handle, "goes on")
+        d.cmd(0x2F, handle)
+        finish(d, handle)
+
+
+@scenario(iso=True, versions=("3.1.3",))
+def retail_music_as_the_games_play_it(d):
+    """The game reads its VPK itself, and gives each channel to the driver in a ring, as a VAG."""
+    d.start()
+    d.check("set up", d.cmd(0x2A, 10, 0x2000, 0, 0), 1)
+    group, sector = d.sim.alloc(4 * SECTOR), RETAIL[d.version][1]
+    mode = d.sim.alloc(4)
+    d.sim.write(mode, [0x0164])
+
+    def fetch(first, count):
+        d.check("read", d.sim.call("cdvdman", 6, first, count, group, mode), 1)
+        d.sim.call("cdvdman", 11, 0)
+        return d.sim.read(group, count * SECTOR)
+    head = fetch(sector, 1)
+    size, begin, buffer, rate, channels = struct.unpack_from("<5I", head, 4)
+    d.check("header", (head[:4], begin, buffer, rate, channels), (b" KPV", SECTOR, 0x2000, 44100, 2))
+    data = [bytearray(b"VAGp" + struct.pack(">IIII", 0, 0, size, rate)).ljust(HEADER, b"\0") for _ in range(2)]
+    for i in range(16):
+        both = fetch(sector + 1 + 4 * i, 4)
+        for c in range(2):
+            data[c] += both[c * H:c * H + H]
+    left, right = Source(d, bytes(data[0])), Source(d, bytes(data[1]))
+    handle = start_source(d, left, RING_IOP | CUED, second=right, channel=0)
+    d.ticks(4)
+    d.check("ready", d.cmd(0x4F, handle), 1)
+    d.cmd(0x2E, handle)
+    for _ in range(300):
+        d.ticks(1)
+        left.go_on()
+        right.go_on()
+    voices(d)
+    d.check("taken", [s.words()[3] % H for s in (left, right)], [0, 0])
+    d.cmd(0x2F, handle)
+    finish(d, handle)
 
 
 # ---- several things at once ----

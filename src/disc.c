@@ -211,10 +211,13 @@ static void request_done(struct disc_request *r, s32 error)
         user = NOBODY;
     if (!with_tick)
         tick_release();
+    tick_lend(with_tick);
     if (next)
         start_stream_read(next);
-    if (with_tick)
+    if (with_tick) {
+        tick_lend(false);
         tick_release();
+    }
 }
 
 static void finish_stream_read(s32 error)

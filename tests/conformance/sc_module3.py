@@ -139,6 +139,26 @@ def assembled(d, *code):
     return at
 
 
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def one_thread_holds_the_tick(d):
+    """A ring's function runs while the tick is held: calls of its own thread go through, those of another one wait."""
+    streams.setup(d, 2)
+    sound = play(d, d.bank(effects(1))) & 0xFFFFFFFF
+    d.ticks(2)
+    pause, go_on = d.sim.function("snd989", 27), d.sim.function("snd989", 28)
+    slow = library.caller(d, (pause, sound), (d.sim.callback(5, args=1), 0), (d.sim.function("thbase", 33), 20000))
+    source = streams.Source(d, streams.FILES["two"][1], before=slow)
+    d.sim.rpc_start(harness.COMMANDS, 0x2C, [source.at, 0, 1024 << 16, 0, 2, 0, 0, streams.RING_IOP], 12)
+    d.sim.run_until(lambda: any(r.id == 5 for r in d.sim.trace("callback")))
+    d.check("paused by the function", d.playing(), [0])
+    d.check("in its thread", d.voice(0)["volume_left"], 0)
+    thread, tick = d.sim.start_call(go_on, sound), d.sim.tick
+    d.run(0.01)
+    d.check("another thread waits", library.returned(d, thread), None)
+    d.run(0.2)
+    d.check("and goes on", library.returned(d, thread) is not None, True)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
@@ -283,3 +303,31 @@ def key_off_by_export(d):
     d.check("nothing more", (d.playing(), d.voice(0)["starts"] - starts, d.voice(1)["starts"]), ([], 0, 1))
     d.check("ended", d.cmd(0x19, h), 0)
     export(d, 128, h)
+
+
+# ---- the main processor's memory that can not be read ----
+
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def control_block_that_can_not_be_read(d):
+    """Cause 0x72 and then 0x6E, and the stream ends."""
+    streams.setup(d, 2)
+    streams.errors(d)
+    source = streams.Source(d, streams.FILES["two"][1], block_in_ee=True, data_in_ee=True)
+    d.sim.option("other_fault", source.at)
+    h = streams.start_source(d, source, streams.RING_EE)
+    d.ticks(5)
+    d.check("causes", streams.causes(d))
+    d.check("ended", d.cmd(0x4F, h), -1)
+
+
+@scenario(streams=True, versions=NEW, iso=streams.disc)
+def ring_that_can_not_be_read(d):
+    """Cause 0x7D with the kernel's result, and the stream ends."""
+    streams.setup(d, 2)
+    streams.errors(d)
+    source = streams.Source(d, streams.FILES["two"][1], block_in_ee=True, data_in_ee=True)
+    d.sim.option("other_fault", source.ring + 0x1200)
+    h = streams.start_source(d, source, streams.RING_EE)
+    d.ticks(5)
+    d.check("causes", streams.causes(d)[:1], [(0x7D, 0xFFFFFFFF)])
+    d.check("ended", d.cmd(0x4F, h), -1)

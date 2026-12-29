@@ -19,6 +19,9 @@ bool tick_hold(void);
 void tick_release(void);
 /* The same for the driver's own threads, where that can not be */
 void tick_hold_inside(void);
+/* Whoever holds the tick and waits says that a more urgent thread may do meanwhile what no tick may come into. */
+void tick_lend(bool on);
+bool tick_is_lent(void);
 /* For the thread that holds it: whether the next release lets it go. */
 bool tick_is_held_once(void);
 /* Between two parts of a function: a tick that is due and other threads have their turn, unless the thread holds it

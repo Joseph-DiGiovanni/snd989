@@ -129,6 +129,11 @@ u32 snd_get_ticks(void) { return tick_count; }
 void tick_init(void) { hold_semaphore = sema_make(1); }
 void tick_reset(void) { stopped = false; }
 
+static volatile bool lent;
+
+void tick_lend(bool on) { lent = on; }
+bool tick_is_lent(void) { return lent; }
+
 void tick_hold_inside(void)
 {
     int self = GetThreadId();

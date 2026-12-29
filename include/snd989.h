@@ -153,7 +153,9 @@ enum {
     SND_STREAM_IN_IOP = 0x800,
     SND_STREAM_IGNORE_ERRORS = 0x1000,
     SND_STREAM_IN_MAIN = 0x2000,
-    SND_STREAM_FROM_RING = 0x4000               /* a ring in the main processor's memory that the game fills */
+    SND_STREAM_RING_IN_MAIN = 0x4000,           /* a ring that the game fills, and its control block */
+    SND_STREAM_RING_MAIN_CONTROL = 0x8000,      /* the ring in the IOP's memory */
+    SND_STREAM_RING_IN_IOP = 0x10000            /* both there */
 };
 
 /* What the start takes */
@@ -242,7 +244,7 @@ enum snd_error {
     ERR_RING_VOICES, ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY, ERR_FUNCTION_GONE = 0x6C,
     ERR_STREAM_NOT_FETCHED = 0x6E, ERR_RING_OPEN = 0x70, ERR_OLD_BLOCK_BANK, ERR_CONTROL_NOT_FETCHED,
     ERR_NO_LOAD_SEMAPHORE, ERR_NOT_A_CHILD, ERR_CHILD_OF_TWO, ERR_CHILDREN_LEFT = 0x78, ERR_OLD_MUSIC,
-    ERR_FILE_VOICES, ERR_WAIT_IN_INTERRUPT = 0x7C
+    ERR_FILE_VOICES, ERR_WAIT_IN_INTERRUPT = 0x7C, ERR_SOURCE_REFUSED
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_REVERB_PLACE == 0x58 &&
                    ERR_RING_VOICES == 0x68,
