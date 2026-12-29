@@ -6,12 +6,11 @@
 #include "error.h"
 #include "iop.h"
 #include "spu_memory.h"
+#include "thread.h"
 #include "tick.h"
 #include "transfer.h"
 #include "voice.h"
 
-/* Clearing the memory of a new type is given this many ticks before the reverb is switched on. */
-enum { SETTLE_TICKS = 10 };
 enum side { LEFT, RIGHT, SIDES };
 
 /* What each type needs, the sizes of the chip's well-known presets */
@@ -28,9 +27,9 @@ static struct core_reverb {
     struct fade fades[SIDES];
     u32 memory;                         /* 0 for none */
     s32 reserved_type;                  /* the memory is kept for all up to the size of this one */
-    u8 settling;                        /* ticks until it is switched on */
+    enum { SETTLED, TO_CLEAR, CLEARING } state;     /* until it is settled the depth is only kept */
+    int channel;                        /* that clears the memory */
 } cores[CORES];
-static u8 channel_ticks[TRANSFER_CHANNELS];     /* until a channel that clears memory is given back */
 
 /* Memory that was reserved belongs to the driver that has been shut down, whose list of free memory is
  * gone. */
@@ -43,7 +42,6 @@ void reverb_reset(void)
     restarted = true;
     for (int core = 0; core < CORES; core++)
         cores[core] = (struct core_reverb){.type = type};
-    memset(channel_ticks, 0, sizeof channel_ticks);
 }
 
 static bool type_exists(s32 type) { return type >= 0 && type < REVERB_TYPES; }
@@ -56,7 +54,7 @@ static void write_depth(int core, s32 left, s32 right)
 
 static void show_depth(int core)
 {
-    if (!cores[core].settling)
+    if (cores[core].state == SETTLED)
         write_depth(core, cores[core].depth[LEFT], cores[core].depth[RIGHT]);
 }
 
@@ -70,17 +68,20 @@ static void set_depth(int core, s32 left, s32 right)
     show_depth(core);
 }
 
-/* Without the bytes a smaller type leaves at its end the area would not end where the chip ends it, but the
- * chip only looks at the unit of 128 KB. */
-static void clear_memory(int core, s32 type)
+/* Lets the clearing for a type that is given up come to its end, before its memory goes to others. */
+static void finish_clearing(struct core_reverb *r)
 {
-    enum { CHANNEL_POLL = 1000000 / 30 };       /* microseconds */
-    int channel;
+    bool clears;
 
-    while ((channel = snd_take_transfer_channel()) == NO_TRANSFER_CHANNEL)
-        DelayThread(CHANNEL_POLL);
-    sceSdClearEffectWorkArea(core, channel, type);
-    channel_ticks[channel] = SETTLE_TICKS;
+    tick_hold_inside();
+    clears = r->state == CLEARING;
+    r->state = SETTLED;
+    tick_release();
+    if (!clears)
+        return;
+    while (!sceSdVoiceTransStatus(r->channel, 0))
+        wait_a_little();
+    snd_give_transfer_channel(r->channel);
 }
 
 static void switch_off(int core)
@@ -110,6 +111,7 @@ static void set_type(int core, s32 type, s32 delay, s32 feedback)
         report_error(ERR_REVERB_TOO_LARGE);
         return;
     }
+    finish_clearing(r);
     switch_off(core);
     if (type != REVERB_OFF && r->reserved_type == REVERB_OFF) {
         r->memory = spu_alloc_reverb(type_bytes[type]);
@@ -119,18 +121,17 @@ static void set_type(int core, s32 type, s32 delay, s32 feedback)
             return;
         }
     }
-    tick_hold();
+    tick_hold_inside();
     r->type = type;
     drop_fades(r);
-    r->settling = 0;
-    tick_release();
+    /* A smaller type leaves bytes at the end of reserved memory, and the area then does not end where the
+     * chip ends it, but the chip only looks at the unit of 128 KB. */
     if (type != REVERB_OFF)
         sceSdSetAddr(SD_EEA | core, r->memory + type_bytes[type] - 1);
     sceSdSetEffectAttr(core, &effect);
-    if (type != REVERB_OFF) {
-        clear_memory(core, type);
-        r->settling = SETTLE_TICKS;
-    }
+    if (type != REVERB_OFF)
+        r->state = TO_CLEAR;
+    tick_release();
 }
 
 #define FOR_EACH_CORE(core, mask) for (int core = 0; core < CORES; core++) if ((mask) >> core & 1)
@@ -246,29 +247,32 @@ static void step_fade(int core, enum side side)
     show_depth(core);
 }
 
+/* A new type begins with the clearing of its memory, as soon as there is a transfer channel for that, and is
+ * switched on when it is over. */
+static void settle(int core)
+{
+    struct core_reverb *r = &cores[core];
+
+    if (r->state == TO_CLEAR) {
+        r->channel = snd_take_transfer_channel();
+        if (r->channel == NO_TRANSFER_CHANNEL)
+            return;
+        sceSdCleanEffectWorkArea(core, r->channel, r->type);
+        r->state = CLEARING;
+    } else if (r->state == CLEARING && sceSdVoiceTransStatus(r->channel, 0)) {
+        r->state = SETTLED;
+        show_depth(core);
+        sceSdSetCoreAttr(SD_CORE_EFFECT_ENABLE | core, 1);
+        snd_give_transfer_channel(r->channel);
+    }
+}
+
 void reverb_tick(void)
 {
-    for (int core = 0; core < CORES; core++) {
-        struct core_reverb *r = &cores[core];
-        if (r->settling && --r->settling == 0) {
-            show_depth(core);
-            sceSdSetCoreAttr(SD_CORE_EFFECT_ENABLE | core, 1);
-        }
-    }
+    for (int core = 0; core < CORES; core++)
+        settle(core);
     for (int core = 0; core < CORES; core++) {
         step_fade(core, LEFT);
         step_fade(core, RIGHT);
     }
-    for (int channel = 0; channel < TRANSFER_CHANNELS; channel++)
-        if (channel_ticks[channel] && --channel_ticks[channel] == 0)
-            snd_give_transfer_channel(channel);
-}
-
-void reverb_give_transfer_channels(void)
-{
-    for (int channel = 0; channel < TRANSFER_CHANNELS; channel++)
-        if (channel_ticks[channel]) {
-            channel_ticks[channel] = 0;
-            snd_give_transfer_channel(channel);
-        }
 }

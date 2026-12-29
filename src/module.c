@@ -148,7 +148,6 @@ s32 snd_stop(void)
         sceSdSetSwitch(SD_VMIXR | core, 0);
     }
     snd_set_channel_volume(MASTER_CHANNEL, 0);
-    reverb_give_transfer_channels();
     transfers_wait_until_free();
     started = false;
     return 0;

@@ -678,6 +678,65 @@ def reverb_writes(d, since=0):
     return out
 
 
+@scenario(versions=("3.1.7",))
+def reverb_by_the_tick(d):
+    """The command does not wait: the tick clears the memory, asks for the end of it, and only then switches the
+    effect on."""
+    d.start()
+    d.ticks(2)
+    since, tick = d.sim.time, d.sim.tick
+    d.cmd(0x0E, 2, 3)
+    d.cmd(0x0F, 2, 100, 200)
+    expect(d, "at once", [w[1:] for w in reverb_writes(d, since)],
+           [("EEA[1]", 0x1FFFFF), ("effect", (1, 3, 0, 0, 0, 0))])
+    d.ticks(1)
+    w = reverb_writes(d, since)[2:]
+    expect(d, "cleared", w, [(tick + 1, "clean_effect", (1, 0, 3))])
+    d.ticks(4)
+    w = reverb_writes(d, since)[3:]
+    expect(d, "switched on", [x[1:] for x in w], [("EVOLL[1]", 100), ("EVOLR[1]", 200), ("EFFECT_ENABLE[1]", 1)])
+    d.check("when", w[0][0] - tick)
+    since = d.sim.time
+    d.cmd(0x0F, 2, 300, 400)
+    expect(d, "depth at once", [x[1:] for x in reverb_writes(d, since)], [("EVOLL[1]", 300), ("EVOLR[1]", 400)])
+    d.ticks(12)
+
+
+@scenario(versions=("3.1.7",), options={"spu_rate": 200000})
+def reverb_waits_for_the_memory(d):
+    """However long the clearing takes: the depth is held back until it is over, both cores by themselves."""
+    d.start()
+    d.ticks(2)
+    since, tick = d.sim.time, d.sim.tick
+    d.cmd(0x50, 3, 1, 0x700, 5, 6)
+    d.ticks(40)
+    w = reverb_writes(d, since)
+    d.check("writes", w)
+    expect(d, "order", [n for _, n, _ in w],
+           ["EEA[0]", "effect", "EEA[1]", "effect", "clean_effect", "clean_effect", "EVOLL[0]", "EVOLR[0]",
+            "EFFECT_ENABLE[0]", "EVOLL[1]", "EVOLR[1]", "EFFECT_ENABLE[1]"])
+    expect(d, "channels", [v for _, n, v in w if n == "clean_effect"], [(0, 0, 1), (1, 1, 1)])
+    ticks = SIZES[1] / 200000 * 240
+    expect(d, "waited", ticks < w[6][0] - tick < ticks + 3, True)
+
+
+@scenario(versions=("3.1.7",))
+def reverb_without_a_channel(d):
+    """With both transfer channels taken the command returns, and the tick tries until it gets one."""
+    d.start()
+    call = lambda n, *a: harness.signed(d.sim.call("snd989", n, *a))
+    expect(d, "channels", [call(88) for _ in range(3)], [0, 1, -1])
+    since = d.sim.time
+    d.cmd(0x0E, 1, 2)
+    d.ticks(20)
+    expect(d, "nothing", [n for _, n, _ in reverb_writes(d, since)], ["EEA[0]", "effect"])
+    call(89, 1)
+    d.ticks(5)
+    expect(d, "then", [(n, v) for _, n, v in reverb_writes(d, since)][2:],
+           [("clean_effect", (0, 1, 2)), ("EVOLL[0]", 0), ("EVOLR[0]", 0), ("EFFECT_ENABLE[0]", 1)])
+    expect(d, "given back", call(88), 1)
+
+
 @scenario(versions=("3.1.3", "3.1.4"))
 def reverb_waits_for_a_channel(d):
     """With both transfer channels taken the command looks again every 33 ms."""
@@ -695,6 +754,22 @@ def reverb_waits_for_a_channel(d):
     expect(d, "within 34 ms", d.sim.time - before < 0.034, True)
     expect(d, "cleared", [(n, v) for _, n, v in reverb_writes(d, since)][-1], ("clear_effect", (0, 0, 2)))
     d.ticks(12)
+
+
+@scenario(versions=("3.1.7",))
+def reverb_type_twice(d):
+    """Of two types in the same tick only the last one is cleared, once; a type that the core has already clears nothing."""
+    d.start()
+    d.ticks(2)
+    d.cmd(0x0E, 2, 3)
+    d.cmd(0x0E, 2, 1)
+    d.ticks(20)
+    expect(d, "cleared", [v for _, n, v in reverb_writes(d) if n == "clean_effect"], [(1, 0, 1)])
+    since = d.sim.time
+    d.cmd(0x0E, 2, 1)
+    d.ticks(20)
+    expect(d, "the same", [w[1:] for w in reverb_writes(d, since)], [("effect", (1, 1, 0, 0, 0, 0))])
+    expect(d, "channels", [harness.signed(d.sim.call("snd989", 88)) for _ in range(3)], [0, 1, -1])
 
 
 @scenario(versions=[v for v in ("3.0.0", "3.0.1", *FROM_13) if v not in harness.NO_REVERB])

@@ -173,7 +173,7 @@ int sceSdBlockTrans(s16 channel, u16 mode, void *iop, u32 size, void *from);
 u32 sceSdVoiceTransStatus(s16 channel, s16 wait);
 u32 sceSdBlockTransStatus(s16 channel, s16 wait);
 int sceSdSetEffectAttr(int core, const struct sd_effect *effect);
-int sceSdClearEffectWorkArea(int core, int channel, int mode);
+int sceSdCleanEffectWorkArea(int core, int channel, int mode);
 sd_transfer_handler sceSdSetTransIntrHandler(int channel, sd_transfer_handler handler, void *arg);
 
 #endif

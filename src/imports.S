@@ -26,7 +26,7 @@
         .word   0, 0
         .endm
 
-        library "sysmem", 0x101
+        library "sysmem", 0x102
         function AllocSysMemory, 4
         function FreeSysMemory, 5
         function QueryMaxFreeMemSize, 7
@@ -123,8 +123,8 @@
         function sceSdVoiceTransStatus, 19
         function sceSdBlockTransStatus, 20
         function sceSdSetEffectAttr, 23
-        function sceSdClearEffectWorkArea, 25
         function sceSdSetTransIntrHandler, 26
+        function sceSdCleanEffectWorkArea, 31
         end_library
 
         library "cdvdman", 0x101
