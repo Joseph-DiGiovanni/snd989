@@ -180,7 +180,7 @@ def first_delta_time_of_a_part(d):
     d.check("key ons", ticks_of(d), [1, 43])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=harness.SINCE_293)
 def first_delta_time_of_a_part_long(d):
     """Of a first delta time of two bytes the second is then an event without a status."""
     play(d, bank([on(240) + end()]))
@@ -344,7 +344,7 @@ def ignored_controllers(d):
     playing(d, True)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=harness.SINCE_293)
 def unknown_events(d):
     """What ends the sequence, and the system-exclusive event that is only passed over."""
     d.start()
@@ -450,9 +450,13 @@ def level_in_mono(d):
     d.cmd(0xB, 1)
     play(d, bank([program(2) + control(0, 7, 90) + on(velocity=77) + end()], volume=113), start=False, volume=700)
     d.ticks(3)
-    factor, full = (256, 0x7F00) if d.version < "2.9.3" else (258, 0x7FFE)
-    level = 77 * 90 // 127 * factor * 60 // 127 * 80 // 127 * (700 * 113 >> 10) // 127
-    level = level * level // full >> 1
+    if d.version < "3.1.3":
+        factor, full = (256, 0x7F00) if d.version < "2.9.3" else (258, 0x7FFE)
+        level = 77 * 90 // 127 * factor * 60 // 127 * 80 // 127 * (700 * 113 >> 10) // 127
+        level = level * level // full >> 1
+    else:                       # each volume is squared by itself
+        a, b, c, e = (x * x // 127 for x in (77 * 90 // 127, 60, 80, 700 * 113 >> 10))
+        level = 258 * a * b // 127 * c // 127 * e // 127 >> 1
     v = d.voice(d.playing()[0])
     d.check("volume", (v["volume_left"], v["volume_right"]), (level, level))
 
@@ -912,7 +916,7 @@ def registers_stay(d):
     d.check("afterwards", d.cmd(0x28, d.h, 2), 33)
 
 
-@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1", "3.1.7m"))
 def register_out_of_range(d):
     """PAL's command 0x29 leaves everything alone above register 15."""
     play(
@@ -933,7 +937,7 @@ def register_out_of_range(d):
     registers(d, 16, [7] + [0] * 15)
 
 
-@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1", "3.1.7m"))
 def newer_register_commands(d):
     """PAL's commands 0x5D to 0x5F on a group."""
     play(d, bank([end()]))

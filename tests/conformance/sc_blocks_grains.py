@@ -232,7 +232,7 @@ def failing_grains(d):
             alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.8.2", "2.9.3"))
+@scenario(versions=("2.8.2", "2.9.3",))
 def type_7_fails(d):
     d.start()
     errors(d)

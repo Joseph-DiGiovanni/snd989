@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Music from 3.0.0 on, where it differs from 2.9.8 (docs/spec/50-midi.md, "3.0.0"). The scenarios of sc_midi.py hold too."""
+"""Music in the build of 3.1.7 that has it, and in part in 3.0.0, where it differs from 2.9.8 (docs/spec/50-midi.md, "3.0.0"
+and "3.1.7 with music"). The
+scenarios of sc_midi.py hold too."""
 import functools
 import struct
 import tempfile
@@ -8,10 +10,10 @@ import harness
 import makebank as mb
 from sc_banks import files, name
 from sc_banks3 import catch_errors, disc, errors, export
-from sc_midi import SLOW, bank, end, on, play, tone
+from sc_midi import KEY, LONG, SLOW, bank, end, on, play, playing, program, tone
 
-scenario = functools.partial(harness.scenario, versions=())
-WITH_3_0 = ("3.0.0", "3.0.1")
+scenario = functools.partial(harness.scenario, versions=("3.1.7m",))
+WITH_3_0 = ("3.0.0", "3.0.1", "3.1.7m")
 FREE = 0x1FAFC0
 
 

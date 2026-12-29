@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The module in versions 2.9.13 to 3.1.4 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
+"""The module in versions 3.1.3 to 3.1.7 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
 exports that are new, changed or gone."""
 import harness
 import makebank as mb
@@ -9,8 +9,8 @@ from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
 
-NEW = ("3.1.3", "3.1.4", "3.1.4p24")
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24")
+NEW = ("3.1.3", "3.1.4", "3.1.4p24", "3.1.7")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", *NEW)
 EE = 0x300000
 
 
@@ -91,13 +91,13 @@ def shutdown_with(command, silenced):
         d.cmd(1)
         d.check("volumes", [(r.register, r.where, r.value) for r in d.sim.trace()
                             if r.time >= since and r.register in ("VOLL", "VOLR")],
-                [("VOLL", 0, 0), ("VOLR", 0, 0)] if d.version in silenced else [])
+                [("VOLL", 0, 0), ("VOLR", 0, 0)] if d.version in silenced or d.version.number in silenced else [])
     return run
 
 
-SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4p24")
+SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4p24", "3.1.7")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
-                                   ("is being stopped", 0x15, ("3.1.4", "3.1.4p24"))):
+                                   ("is being stopped", 0x15, ("3.1.4", "3.1.4p24", "3.1.7"))):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
@@ -268,7 +268,7 @@ def exports_gone(d):
     for number in (44, 81, 82, 83, 85, 86) + ((14,) if d.version >= "3.1.4" else ()):
         export(d, number, 0, 0, 0)
     errors(d, "errors", *[0x6C] * d.version.streams)
-    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130, "3.1.4": 133, "3.1.4p24": 133}[d.version])
+    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130, "3.1.4": 133, "3.1.4p24": 133, "3.1.7": 134}[d.version.number])
 
 
 @scenario(versions=SINCE_2913)

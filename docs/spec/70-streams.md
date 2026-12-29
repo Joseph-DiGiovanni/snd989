@@ -299,9 +299,10 @@ A looping stream never ends by itself, so files queued behind it never play.
 
 ## Sizes that are not a multiple of 16
 
-The size in a header may be any number, also one that is not a multiple of 16. **Such a file has no end mark,
-and as a rule it plays on until it is stopped.** All of this is the same in all versions, unless a version is
-named, and for every kind of file. A replacement has to do the same but for what is said below.
+The size in a header may be any number, and there are such files on a game's disc: one of *Ratchet:
+Deadlocked* has 0x5151 bytes. **Such a file has no end mark, and as a rule it plays on until it is stopped.**
+All of this is the same in all versions, unless a version is named, and for every kind of file. A replacement
+has to do the same but for what is said below.
 
 T, the number of pieces, the reads, the length and the times are as above, with one exception. *0x31 and 0x32
 before 2.9.13:* of a file that loops they are not checked from the first seam on, and of a VPK, or a VAG without
@@ -344,8 +345,9 @@ block there stops it or takes it elsewhere. That is, in this order:
   is stopped. A block with flag 1 alone that it meets first, there or in its own half, ends the file. With one
   buffer the way is half 0, half 1 and back; also with more, if the others are empty and the file is in the
   first.
-- *The file has a flag 1 of its own* in the last piece, not in its block 0: it ends there, like any file. A mark
-  in block 0 of the last piece is lost, because the driver overwrites that flag.
+- *The file has a flag 1 of its own* in the last piece, not in its block 0: it ends there, like any file. A
+  mark in block 0 of the last piece is lost, because the driver overwrites that flag. (The file of Deadlocked
+  has its only marks in that block and so never ends, with H = 4096.)
 - *T <= 2H:* what is heard behind the data depends on the file that had the buffer before. If that one ended
   with this half, its end mark ends this file, too, if it lies behind the new data. If nobody has used the half
   since 0x2A, the driver plays memory that nobody has set. What a replacement does then is free, and nothing is
@@ -466,8 +468,9 @@ answer into the next tick.
 
 **0x34** stops all streams as 0x2F and waits until all are gone, holding up the commands behind it. It tries 5
 times 480 ticks (2 seconds each), and marks all again each time. After the 4th time it breaks off the drive's
-work (`sceCdBreak`). After the 5th it gives up without a message. While it waits, the tick runs and other threads of
-the IOP go on: a stream that one of them starts then plays until 0x34 marks all again, and is stopped with that.
+work (`sceCdBreak`). After the 5th it gives up without a message. While it waits, the tick
+runs and other threads of the IOP go on: a stream that one of them starts then plays until 0x34 marks all again, and is
+stopped with that.
 
 **Volume and pan** (0x1B, export 54): v is limited to 127 here. A pan of -1 means 0, and -2 leaves the pan.
 Volume 0x7FFFFFFF leaves the volume, but limits it to 127 too, so that a stream started over 1024 becomes as
@@ -520,8 +523,10 @@ It does not go back to 0 for queued files.
 
 It also becomes 1, while the first file is still being loaded, as soon as a *queued* file that fits in one half
 (T <= H) is in the chip. That can happen when a file is queued at once and there are buffers for it. A longer
-queued file does not do that. Of a pair up to PAL the left file counts; from 2.9.13 on a queued pair does not do
-it. A replacement has to do the same.
+queued file does not do that. The same goes for a VPK of that size (S <= H) behind a VPK, with its silent key-on
+("Queues" under 3.1.3); it was seen in 3.1.7 only, where the queued file was read before the third piece of the
+first one. Of a pair up to PAL the left file counts; from 2.9.13 on a queued pair does not do it. A replacement
+has to do the same.
 
 ## Reading data
 
@@ -752,14 +757,11 @@ The handle must go stale at the end in every case: games wait for that.
 
 ## 2.6.8
 
-The oldest version described, older than 2.8.2. This section gives its differences from "2.8.2" below; what is not named
-here
+The oldest version described, older than 2.8.2. This section gives its differences from "2.8.2" below; what is not named here
 is as there. Nearly all of the scenarios of 2.8.2 hold for it, those of `sc_streams28.py` included.
 
-**0x2A has no result.** The reply keeps what it had ([10-module.md](10-module.md)); export 48 returns nothing either. A
-main
-processor sees only by the error report, or by 0x2C, that streaming could not be set up. The causes 0x25 to 0x2E are the
-same.
+**0x2A has no result.** The reply keeps what it had ([10-module.md](10-module.md)); export 48 returns nothing either. A main
+processor sees only by the error report, or by 0x2C, that streaming could not be set up. The causes 0x25 to 0x2E are the same.
 And it does not wait for the drive: a read of another module goes on, and is the end of a stream's first read if it still
 does then ("The drive is not waited for").
 
@@ -767,39 +769,29 @@ does then ("The drive is not waited for").
 before the state, as in 2.8.2.
 
 **0x38 without an answer.** If streaming is not set up (0x39), or without the buffer of word 3 (0x3A), only the cause is
-reported; the status stays as it was. A read of 0 sectors is taken for a read (there is no cause 0x5E) and never
-answered:
-nothing is read, export 64 says at once that no read is under way, and later reads are done as usual. Only a read that
-comes
+reported; the status stays as it was. A read of 0 sectors is taken for a read (there is no cause 0x5E) and never answered:
+nothing is read, export 64 says at once that no read is under way, and later reads are done as usual. Only a read that comes
 while another is under way is answered, with 0x13 (0x3B). A main processor must not wait after the others.
 
-**Volume in a pause.** 0x1B and export 54, ramps and what else sets the volume of a stream write VOLL and VOLR at once,
-also
+**Volume in a pause.** 0x1B and export 54, ramps and what else sets the volume of a stream write VOLL and VOLR at once, also
 if it is paused or cued. The voice keeps pitch 0. What is written before the
-header has been read is in "Pausing, stopping, changing". 0x2F, 0x15, 0x34 and 0x18 write two zeros for each voice of a
-stream that is paused, cued or still loading as well.
+header has been read is in "Pausing, stopping, changing". 0x2F, 0x15, 0x34 and 0x18 write two zeros for each voice of a stream that is paused, cued or still loading as well.
 
 **VPKs.** Two things that differ from a VAG:
 
-- *Flags 1 and 2 of 0x2C are lost* when the header has been read. A cued VPK sounds as soon as it is loaded, and it does
-  not
-  go to the reverb. But the stream still counts as paused: 0x2D and 0x13 do nothing, until 0x2E has written pitch and
-  volume
+- *Flags 1 and 2 of 0x2C are lost* when the header has been read. A cued VPK sounds as soon as it is loaded, and it does not
+  go to the reverb. But the stream still counts as paused: 0x2D and 0x13 do nothing, until 0x2E has written pitch and volume
   once more. 0x30 does not count the file. A replacement does the same.
 - *More than two channels (defect).* The channels from the third on are not played: they are read and sent to the chip,
-  without the driver's flags, but their voices are never keyed on. Their voices and stream buffers are not given back
-  when the
+  without the driver's flags, but their voices are never keyed on. Their voices and stream buffers are not given back when the
   stream ends. The buffers come back when streaming is set up again, the voices only with a shutdown of the module.
-  0x4F, 0x31, 0x33 and the end of the stream go by the first channel, as in 2.8.2, and are the same. A replacement plays
-  all
+  0x4F, 0x31, 0x33 and the end of the stream go by the first channel, as in 2.8.2, and are the same. A replacement plays all
   channels, as 2.8.2 does. No scenario plays such a file.
 
-**Registers** are written in groups with one call (`sceSdProcBatch`), in the same order as in 2.8.2: for each voice
-VOLL, VOLR
+**Registers** are written in groups with one call (`sceSdProcBatch`), in the same order as in 2.8.2: for each voice VOLL, VOLR
 and PITCH at 0x2D; the eight of "What the voices get" at the start; VOLL and VOLR at 0x2E. How they are written is free.
 
-*The game.* The disc of *Jak and Daxter* has 4,511 different VAGs, all of whole blocks, 3,677 with 48,000 Hz and the
-others
+*The game.* The disc of *Jak and Daxter* has 4,511 different VAGs, all of whole blocks, 3,677 with 48,000 Hz and the others
 with 44,100 Hz, and no VPK.
 
 ## 2.8.2
@@ -903,8 +895,7 @@ queue, and a line is printed (free).
   Otherwise the voice counts as being at the start of half 0.
 - *Apart.* When all voices of a stream that is not paused have been looked at without an error, the bytes they have
   moved on by since the start are compared, each as "The bytes played" counts them, as numbers from 0 to 2^32 - 1: if
-  any differs from the first one's by more than 2048, the stream ends with cause 0x32. That holds for pairs and for
-  VPKs, up to the end of the file.
+  any differs from the first one's by more than 2048, the stream ends with cause 0x32. That holds for pairs and for VPKs, up to the end of the file.
 - *Too far ahead.* For a voice of a pair: if the sectors read of its file, less floor(its bytes played / 2048), are
   more than H / 512 + 1, the stream ends with cause 0x33. The driver reads at most three halves ahead, which are fewer.
   But the numbers are again from 0 to 2^32 - 1. So this cause comes when the counts of both voices have fallen below 0
@@ -1122,7 +1113,7 @@ was queued before that file and gets its buffers after it:
 
 It lasts until the buffer is used for something else or streaming is set up again. Nothing relies on it. A new
 driver must set the flags in every piece it sends, and must not write to a file's memory after the file has
-ended. This is so in every version from PAL on.
+ended. This is so in every version from PAL to 3.1.7.
 
 **A third, from the same note: 0x35 frees the wrong memory.** The driver has the address of all stream
 buffers in the IOP (N * 2H bytes, one block) only in the first buffer, in the place where the note is kept.
@@ -1215,85 +1206,59 @@ voices from the second channel on are lost, see "VPK voices".
 
 ## 3.0.0
 
-The differences from 2.9.13; what is not named here is as in "2.9.13", so partly as in PAL and partly as "3.1.3"
-describes it.
+The differences from 2.9.13; what is not named here is as in "2.9.13", so partly as in PAL and partly as "3.1.3" describes it.
 The checks are the scenarios of `sc_streams.py`, `sc_streams3.py` and `sc_streams13.py` that name the version, and
 `sc_streams30.py`. No command or export has been removed; 0x69 and the exports 126 and 127 do not exist yet.
 
-**Files from a ring** are new, in a first form. Flag 0x4000 of 0x2C means that the file comes from a ring in the main
-processor's
-memory, and words 0 and 1 are the addresses of control blocks there. All that "Files from a ring" under 3.1.3 says of
-this flag
+**Files from a ring** are new, in a first form. Flag 0x4000 of 0x2C means that the file comes from a ring in the main processor's
+memory, and words 0 and 1 are the addresses of control blocks there. All that "Files from a ring" under 3.1.3 says of this flag
 holds: the block, its places, what is taken and when, pairs, queues, VPKs and loops. But:
 
 - The flags 0x8000 and 0x10000 are not looked at. Without 0x4000 such a file comes from the disc.
-- So there are no functions and no semaphore. The words from 0x10 on mean nothing: the driver fetches them with the
-  block and
+- So there are no functions and no semaphore. The words from 0x10 on mean nothing: the driver fetches them with the block and
   writes zeros back.
-- What is passed over, up to a multiple of H and a VPK's sector with the header, shows in the block only when the next
-  piece has
+- What is passed over, up to a multiple of H and a VPK's sector with the header, shows in the block only when the next piece has
   been taken, and never in the word at 0x0C.
-- *Errors.* If the block cannot be fetched: cause 0x72, then 0x6E when the header's turn comes, and the stream ends. If
-  a part of
-  the ring cannot be fetched: cause 0x6E, and the stream ends; the block then says what had been taken before. Neither
-  has a value.
-- *Defect, as under 3.1.3:* a VPK whose run of buffers does not begin with the one of its header forgets the ring
-  *(read, not
+- *Errors.* If the block cannot be fetched: cause 0x72, then 0x6E when the header's turn comes, and the stream ends. If a part of
+  the ring cannot be fetched: cause 0x6E, and the stream ends; the block then says what had been taken before. Neither has a value.
+- *Defect, as under 3.1.3:* a VPK whose run of buffers does not begin with the one of its header forgets the ring *(read, not
   run)*. A replacement must not do this.
 
-**As in 3.1.3:** when a voice is taken, VOLL, VOLR and the voice's bit in NON are written with 0 at once. That is with
-0x2C, and
+**As in 3.1.3:** when a voice is taken, VOLL, VOLR and the voice's bit in NON are written with 0 at once. That is with 0x2C, and
 when a VPK's header or a queued file is read.
 
 **As in PAL**, where 2.9.13 is as 3.1.3 already:
 
-- *A VPK is played from 48 bytes behind the beginning of its buffers*: SSA is the beginning of half 0 + 0x30 for each
-  channel. All
+- *A VPK is played from 48 bytes behind the beginning of its buffers*: SSA is the beginning of half 0 + 0x30 for each channel. All
   else follows from that. 0x31 goes as before. A VPK that is stopped with 0x36 gets it a tick earlier than with the rule
-  under "Marks in the data" from its first byte: after 117 ticks in place of 118 in the scenarios with marks, and with
-  the bends of
-  3000 and 2700 of 0x20 after 39 and 85, as a pair. And a voice of a later channel that is outside its buffer from its
-  key-on has
+  under "Marks in the data" from its first byte: after 117 ticks in place of 118 in the scenarios with marks, and with the bends of
+  3000 and 2700 of 0x20 after 39 and 85, as a pair. And a voice of a later channel that is outside its buffer from its key-on has
   been "looked at" before, so that cause 0x35 comes in the second tick, not 0x34 in the ninth.
-- *LSAX after the start* is written in the first tick in which the file plays and is not paused; the tick of the key-on
-  does not
-  count. So it comes one tick after the key-on, as in 2.9.13, but of a file that was cued already in the first tick
-  after 0x2E.
+- *LSAX after the start* is written in the first tick in which the file plays and is not paused; the tick of the key-on does not
+  count. So it comes one tick after the key-on, as in 2.9.13, but of a file that was cued already in the first tick after 0x2E.
 - *A cued file and 0x30:* 0x2E takes it off the count at once, not in the next tick.
-- *While the first file does not play yet*, 0x1B and the steps of 0x22 write VOLL and VOLR, with the values that
-  "Pausing,
+- *While the first file does not play yet*, 0x1B and the steps of 0x22 write VOLL and VOLR, with the values that "Pausing,
   stopping, changing" gives: 0, or what follows from the file that was in the buffer before. 0x2F writes them with 0, and
   0x20 PITCH with 0. 0x2E and 0x63 write nothing.
-- *There is no end after 121 ticks.* The envelope is looked at from the second tick on, however little has been played.
-  So a VAG with
-  32 bytes of data or more, or a VPK with S of 80 or more, ends as soon as it is played, and its queue goes on. A VPK
-  with two
-  channels and S of 16 to 48 bytes ends 36 ticks after its key-on, without a cause (H = 4096, 48000 Hz). A VPK that fits
-  in its
-  halves loops with flag 4 for ever, not 121 times. No count of ticks stays in a buffer; the volume and pan of flag 0x40
-  do, as
+- *There is no end after 121 ticks.* The envelope is looked at from the second tick on, however little has been played. So a VAG with
+  32 bytes of data or more, or a VPK with S of 80 or more, ends as soon as it is played, and its queue goes on. A VPK with two
+  channels and S of 16 to 48 bytes ends 36 ticks after its key-on, without a cause (H = 4096, 48000 Hz). A VPK that fits in its
+  halves loops with flag 4 for ever, not 121 times. No count of ticks stays in a buffer; the volume and pan of flag 0x40 do, as
   in 2.9.13.
-- *Defect: files that never end.* A VAG with 16 bytes of data, a VPK with one channel and S of 16 to 64 bytes and one
-  with two
+- *Defect: files that never end.* A VAG with 16 bytes of data, a VPK with one channel and S of 16 to 64 bytes and one with two
   channels and S of 64 play on until they are stopped, partly through memory that is not theirs. That is "A file of one
-  block" under "Defects of the original", and holds for a replacement here too: it ends such a file at once, as one of
-  32 bytes,
+  block" under "Defects of the original", and holds for a replacement here too: it ends such a file at once, as one of 32 bytes,
   and its queue goes on. No check expects anything.
 
 **Only here:**
 
-- *A piece that waits for a bank load* goes as soon as the bank's transfer is done: the driver follows up on the end of
-  that transfer
-  as on one of its own, and starts what waits. The other cases under "A piece that waits for a bank load" remain, export
-  88 and
+- *A piece that waits for a bank load* goes as soon as the bank's transfer is done: the driver follows up on the end of that transfer
+  as on one of its own, and starts what waits. The other cases under "A piece that waits for a bank load" remain, export 88 and
   the ring: a piece waits until such a channel is given back with export 89, or something else of the streams happens.
-- *Others that want a channel:* a bank load, 0x3B and the command that sets a reverb type all try again and again
-  without sleeping.
+- *Others that want a channel:* a bank load, 0x3B and the command that sets a reverb type all try again and again without sleeping.
 
-As in 2.9.13, not as in 3.1.3, are the volumes and their ramps, 0x63 for a part's pan, the queues with a VPK, data
-reads, that there
-is no cause 0x37 and what happens in its place, and that 0x35 ends only the file. ***The defect that a VPK without
-voices hangs
+As in 2.9.13, not as in 3.1.3, are the volumes and their ramps, 0x63 for a part's pan, the queues with a VPK, data reads, that there
+is no cause 0x37 and what happens in its place, and that 0x35 ends only the file. ***The defect that a VPK without voices hangs
 the driver is there too***, and what a replacement does is the same: cause 0x7A and the end of the stream.
 
 *The game.* The disc of *Jak II* has 18,530 different VAGs, all of whole blocks and all but 48 with
@@ -1317,8 +1282,7 @@ The commands are still there and do nothing, whatever their words:
 | 0x2D, 0x2E, 0x2F, 0x34, 0x35, 0x62, 0x63 | none |
 | 0x38 | none. **The status packet is not written**, so a main processor that waits for it waits for ever |
 
-The exported functions are there as well. 48, 49, 53, 58, 59, 60, 99 and 120 return 0 and do nothing; 50, 51, 52, 54,
-55, 56,
+The exported functions are there as well. 48, 49, 53, 58, 59, 60, 99 and 120 return 0 and do nothing; 50, 51, 52, 54, 55, 56,
 57, 121 and 122 do nothing. **61 to 66** return 0 and print one line, that the function is not in this
 build. The text is free. So 62 does not read, 64 says that no read is under way, and 65 does not call
 `sceCdBreak`. The commands 0x36 to 0x38 print nothing.
@@ -1333,10 +1297,9 @@ A new driver leaves the whole of streams out here and answers as above.
 ## 3.1.3
 
 This section gives the differences from PAL; which of them 2.9.13 has already is said there. What is not named
-here is as in PAL, flags and new commands of PAL included. No command or export of this page has been removed.
-The checks are in `tests/conformance/sc_streams3.py`; those in `sc_streams.py` hold too, but for the queue of
-pairs. What is not marked was run on the originals of 3.1.3 and 3.1.4. Where the original does something wrong,
-the text says whether a replacement has to do the same; what it must not do has no check.
+here is as in PAL, flags and new commands of PAL included. No command or export of this page has been removed. The checks are in `tests/conformance/sc_streams3.py`; those in `sc_streams.py` hold too, but
+for the queue of pairs. What is not marked was run on the originals of 3.1.3 and 3.1.7. Where the original does
+something wrong, the text says whether a replacement has to do the same; what it must not do has no check.
 
 New are:
 
@@ -1353,8 +1316,8 @@ New are:
 ### Files from a ring
 
 A program can hand over a file piece by piece: it writes the file into a ring in memory, and the driver takes
-from there what it would otherwise read from the disc. This is how the game plays all its music and speech: it
-reads the disc itself and uses none of the driver's disc reads.
+from there what it would otherwise read from the disc. This is how both games play all their music and speech:
+they read the disc themselves and use none of the driver's disc reads.
 
 The *control block* has these words. A pair has two blocks and two rings, a VPK one.
 
@@ -1434,7 +1397,7 @@ none, nothing is called or signalled. For a VPK they are passed over when the ne
 its voices have ended, together with the 2048 bytes of the header: one call for both. That is in the tick in
 which the voices end, though the drive may be busy; the first piece of the round is taken when its turn comes.
 
-**What the game does.** *Sly 2* sets up 10 buffers of 0x2000 bytes and none for 0x38 (export 48 with 10, 0x2000,
+**What the games do.** *Sly 2* sets up 10 buffers of 0x2000 bytes and none for 0x38 (export 48 with 10, 0x2000,
 0, 0), and gives volume channel 0 the buffers 0 to 3, channel 1 buffers 4 to 8 and channel 2 buffer 9 (export
 121). Every channel of a VPK on the disc becomes a VAG in a ring of 0xC000 bytes; two neighboring channels of
 the same part are started as a pair. Flag 0x10000 is always given, no functions and no semaphore. For music that
@@ -1475,7 +1438,7 @@ was stopped so early ends, its voices are muted and keyed off like others.
 With a negative one the ramp goes on from the new volume. The goal of a volume ramp (0x22) is min(floor(volume *
 127 / 1024), 127), whatever volume the stream was started with; in PAL it depends on that. 0x2F, 0x34 and 0x15
 end a ramp at once. A volume that is kept (0x7FFFFFFF) is limited to 127 as well, so that a stream started over
-1024 becomes as loud as 1024. (A side whose value has overflowed into the sign bit of VOLL or VOLR,
+1024 becomes as loud as 1024. (In 3.1.3 a side whose value has overflowed into the sign bit of VOLL or VOLR,
 0x4000, keeps that sign through later commands: 0x4001 in place of 0x3FFF, as loud.) Each step of a pan ramp
 (0x23, or export 126) ends a volume ramp as well. If both run, whichever was started first, the volume takes one
 step and then stays where it is, while the pan goes on to its end.
@@ -1599,7 +1562,7 @@ from the disc and from memory. A replacement must not do this. It starts the fil
 it did the first time, so that the stream stays and is silent from the mark on in each round. No check expects
 it.
 
-*The game's files of several channels have no such marks* (100 on the disc). Right behind
+*The games' files of several channels have no such marks* (100 on Sly 2's disc, 184 on Sly 3's). Right behind
 the end of each of them its header stands once more, and what follows that copy is something else. A search for
 headers takes the copy for a file, often one with marks everywhere. Do not test with those.
 
@@ -1758,8 +1721,7 @@ the report is the ring's address.
 they are not sent any more.
 
 **Voices that die away** after the end or a stop of a stream can not be taken by any sound until they are silent
-and free ([20-voices.md](20-voices.md)). In PAL a new stream gets them at once. What 0x09 and the ducking do with them
-is there, too.
+and free ([20-voices.md](20-voices.md)). In PAL a new stream gets them at once. What 0x09 and the ducking do with them is there, too.
 
 **A VPK for a stream on two voices** (flag 0x20; cause 0x6A): the second voice is given back as soon as the
 header is read, without a key-off, and the VPK can take it for one of its channels.
@@ -1794,6 +1756,8 @@ The order of reads, copies and register writes within a tick follows from this *
   not wait in the list: p+3 starts them itself at once, and does the copy if the file is in memory.
 - The tick and the lock of the voices are held while the header of a *VPK* is dealt with, from the search for its
   buffers to the start of its first read, that included. They are not for a VAG, a pair or a joined read.
+- *3.1.7 only:* the pause of 1 ms before a read, see its section, comes before disc reads only, not before copies. For
+  a VPK's first piece it falls into that time, so that a tick can come late.
 - After each part of the status packet of a data read or a bank load the thread asks whether its DMA is done, and
   sleeps only if it is not. If it sleeps, a piece whose read is done at the same time takes a free transfer channel
   before the bank's samples; if not, after them. With a DMA time of 0 the bank was first, with 1 µs and more the piece.
@@ -1808,9 +1772,10 @@ The order of reads, copies and register writes within a tick follows from this *
   30 µs all were. A replacement sends the packets of both, one after the other, and never hangs.
   No check expects anything here; a game waits for the 0 in the packet before it loads a bank.
 
-**Many pieces at once.** When both channels end at the same moment while more pieces wait, only one piece goes
-at a time from then on, by turns on the two channels, until none waits. The reads that should follow are not
-started before that. The rule, which a replacement has to follow but for the last paragraph:
+**Many pieces at once, before 3.1.7.** When both channels end at the same moment while more pieces wait, only one
+piece goes at a time from then on, by turns on the two channels, until none waits. The reads that should follow are
+not started before that. In 3.1.7 both channels go on together, and the reads with them. The rule of 3.1.3 and
+3.1.4, which a replacement has to follow but for the last paragraph:
 
 - A channel is *busy* from the moment it is taken, by anyone, until its transfer is done. It is *held* by a stream's
   piece from the start of its transfer until p+1 has followed up on it, so for a while after it is done. Only a channel
@@ -1836,10 +1801,12 @@ started before that. The rule, which a replacement has to follow but for the las
   gets to the other channel.
 
 *Others that want a channel* try in the same way as export 88: channel 0 if it is not busy, else channel 1;
-"held" does not count for them, so they can take a channel whose piece has not been followed up. 0x3B, and but
-for 2.9.13 a bank load, try again and again without sleeping, so that no thread below them runs, the four of the
-streams among them, until an interrupt has ended a transfer. In 3.1.3 and 3.1.4 the command that sets a reverb
-type sleeps 33 ms between two tries.
+"held" does not count for them, so they can take a channel whose piece has not been followed up. Before 3.1.7
+0x3B, and but for 2.9.13 a bank load, try again and again without sleeping, and up to 3.0.0 the command that sets a
+reverb type too, so that no thread below them runs, the four of the streams among them, until an interrupt has ended
+a transfer. In 3.1.3 and 3.1.4 the command that
+sets a reverb type sleeps 33 ms between two tries. In 3.1.7 that command does not wait, and the others sleep: a
+bank load 33 ms, 0x3B 3.3 ms *(read, not run)*.
 
 *A piece that is put on the list twice.* This holds for all versions from 2.9.13 on. Each piece knows only the one that
 comes behind it. Putting a piece on makes it the follower of the last one, takes its own follower away and makes it
@@ -1870,8 +1837,7 @@ lets p sleep if the busy channel is not a stream's.
 - *A read that waits* when 0x37 comes ("0x37: break off") ends only when the drive is free: when the present read has
   ended, before the next in the queue is started. A stream that starts or ends and a transfer that is done do not
   bring it on. And the reads that follow at once on another count as one with it: with a header, it is the end of the
-  first piece, and with the last piece of a loop the end of the read of the file's start. So with a header's read at the
-  drive the packet comes one read later than before.
+  first piece, and with the last piece of a loop the end of the read of the file's start. So with a header's read at the drive the packet comes one read later than before.
 - The thread that waits in export 64 is woken before the packet is sent. A thread more urgent than the driver's
   goes on at once and sees the old packet.
 
@@ -1907,8 +1873,7 @@ at the same tick, and so is a pair or a VPK that is too fast ("The same without 
 the data". And *"Position after a very short piece"*, whose rule is
 under "The position in detail".
 
-**A piece that waits for a bank load** is in 2.9.13 too, but not in 3.0.0. If a piece of a stream is due while no
-transfer channel of the
+**A piece that waits for a bank load** is in 2.9.13 too, but not in 3.0.0. If a piece of a stream is due while no transfer channel of the
 chip is free, and a bank load has one of them, the end of the bank's transfer does not make the piece go. It is
 sent only when another piece of a stream is to be sent, a stream's transfer ends, a stream changes halves or export
 89 gives a channel back. Without that the voice runs back to the start of its half, and the stream ends with cause
@@ -1924,23 +1889,23 @@ expects it.
 
 **More, which a new driver must not have.** No check expects them.
 
-- A VPK from a ring whose run of buffers does not begin with the one of its header forgets the ring. It goes on
-  with what the first buffer of the run knows of an older ring, or with address 0. Seen after 0x2A: it took its
-  pieces from the IOP's addresses 0x800 and up, which is the kernel's memory, and played that as sound. The
-  control block is not written any more. A new driver must not do this. It takes no more than a file queued
-  behind the VPK before its header has been read, if that gets the next buffer.
-- A VPK loaded ahead behind a VPK is lost if its run of buffers does not begin with the one its header was read
-  into. That takes a gap in the free buffers, or for one channel a buffer before it that becomes free while the
-  header waits to be read. Its voices are keyed on silently, but it never sounds: in its turn the stream stands
-  still until it is stopped. Its voices are never given back, whether the stream is stopped before or in that
-  turn: no 0, no key-off, and 0x42 goes on showing the voices as taken, after 0x18, 0x34, 0x35 and a new 0x2A
-  too. The buffers come back with 0x35. Because voices are lost for good, a new driver must not do the same: it
-  plays the VPK, and mutes, keys off and frees all of it on a stop. With flag 8 it does not happen.
+- *Before 3.1.7, 3.0.0 included:* a VPK from a ring whose run of buffers does not begin with the one of its header forgets the ring. It
+  goes on with what the first buffer of the run knows of an older ring, or with address 0. Seen after 0x2A: it took its
+  pieces from the IOP's addresses 0x800 and up, which is the kernel's memory, and played that as sound. The control
+  block is not written any more. A new driver must not do this; 3.1.7 does it right. It takes no more than a file
+  queued behind the VPK before its header has been read, if that gets the next buffer.
+- *3.1.3 only:* a VPK loaded ahead behind a VPK is lost if its run of buffers does not begin with the one its
+  header was read into. That takes a gap in the free buffers, or for one channel a buffer before it that becomes
+  free while the header waits to be read. Its voices are keyed on silently, but it never sounds: in its turn the
+  stream stands still until it is stopped. Its voices are never given back, whether the stream is stopped before or
+  in that turn: no 0, no key-off, and 0x42 goes on showing the voices as taken, after 0x18, 0x34, 0x35 and a new 0x2A
+  too. The buffers come back with 0x35. Because voices are lost for good, a new driver must not do the same: it plays
+  the VPK, and mutes, keys off and frees all of it on a stop. With flag 8 it does not happen.
 - A VPK behind a VPK with another number of channels, loaded ahead, is read and sent in groups of the present
-  one's number: the sectors of each read and the bytes of each transfer go by it, in 3.1.3 and 3.1.4, also for
-  the groups that follow in its own turn. With fewer channels of its own its pieces go over buffers that are not
-  its own; with more, some of its channels are not loaded, and the stream may never end. Each VPK must be read
-  by its own header. No check queues VPKs of different numbers loaded ahead.
+  one's number: the sectors of each read and the bytes of each transfer go by it, in 3.1.3, 3.1.4 and 3.1.7,
+  also for the groups that follow in its own turn. With fewer channels of its own its pieces go over buffers
+  that are not its own; with more, some of its channels are not loaded, and the stream may never end. Each VPK
+  must be read by its own header. No check queues VPKs of different numbers loaded ahead.
 - If a stream on two voices gets a VPK loaded ahead that has no voices (causes 0x6A and 0x7A), only its first
   voice is keyed off. The second one counts as free and sounds on. Both must be keyed off.
 
@@ -1968,7 +1933,8 @@ its file's end or gone back.
 its voices have just been keyed on again. The short pair has its turn: 0x33 gives its length, and 0x30 still
 counts it. But it does not start, and half 0 of the present pair is repeated until the stream is stopped; what
 is queued behind does not play either. A pair "H + 16" (T = H + 64) at 48000 Hz with a short pair queued at once
-behind it comes to this, 36 ticks after its key-on.
+behind it comes to this, 36 ticks after its key-on. In 3.1.7 the new key-on comes a tick later there, the
+present pair has ended by then, and the short pair starts as it should.
 
 *A second short pair* behind the one that is not heard is loaded when that one has its turn. It starts that
 pair's voices "again", and so that pair plays after all, as it should. The second one is then the one that does
@@ -2022,3 +1988,26 @@ and the VPK that forgets its ring among them.
 **This build has no streams**, and what "3.0.1" says holds here too, but for this:
 
 - 0x69 does nothing and has no result. Export 127 returns 0 and prints a line like 61 to 66.
+
+## 3.1.7
+
+What is not named here is as in 3.1.4, the order and number of register writes and calls included. No command or
+export has been removed. The words of 0x2C are the same.
+
+*Sly 3* gives flag 0x40000, with 4 and 0x10000, for music that loops, and leaves the header's size as it is.
+Otherwise it does the same as *Sly 2*.
+
+**Registers.** ADSR1 is 0x88FF and ADSR2 0x9FC6: an exponential attack over some samples, full level kept, and a
+short release after the key-off in place of a cut.
+
+**The drive.**
+
+- If the last read from the disc was of a single sector, a stream or data read that follows in the same tick as
+  the end of any read (that is, before the next tick counts up) is started 1 ms later. "Any read" includes
+  pieces taken from memory. Before the first read the last one counts as one of a single sector. Neither is
+  forgotten with 0x35. It seems meant for the drive; a replacement has to do the same.
+- `spindlctrl` for exports 62 and 64 before the first 0x2A is 0, not 1.
+
+**Defects.** The first one only seen in PAL, streams that stop for good when the ring takes a channel, is gone, and
+so is the VPK that forgets its ring. All others of 3.1.4 are still there, a piece that waits for a bank load among
+them.

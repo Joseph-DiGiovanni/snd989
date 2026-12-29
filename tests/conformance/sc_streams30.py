@@ -233,7 +233,7 @@ def refused(offset, *wanted):
     return run
 
 
-@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"), options=dict(other_fault=0x400000))
+@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.7"), options=dict(other_fault=0x400000))
 def file_in_main_memory_that_can_not_be_read(d):
     """The stream ends with cause 0x6E."""
     setup(d)
@@ -274,7 +274,7 @@ def paused_streams_are_written(d):
         d.check(f"{name}, ducker", [(r, v) for r, w, v in writes(d, start, "VOLL", "VOLR") if w == 0][:2],
                 [("VOLL", 8190 // 16), ("VOLR", 8190 // 16)])
         d.cmd(0x15, other)
-        d.cmd(0x60, 0, -1)
+        d.cmd(0x61, 0)
         d.ticks(10)
 
     handle = play(d, "long", flags=CUED)

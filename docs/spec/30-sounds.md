@@ -404,8 +404,9 @@ In full, D and the way are found like this:
 
 "Starting one" looks at this D, so a way of a whole turn is none: from 360 to 0 with direction 0 or 1, D is 0, a
 running ramp ends, and the pan is not set. In mode 4, and so with flag 4 of 0x21, D = 0 gives 0 ticks: the pan
-is set at once, which writes the volumes of a sequence once more. In pre-release 24 of 3.1.4 it is not set then
-either *(read, not run)*: a block sound writes nothing in any version when its volumes stay the same.
+is set at once, which writes the volumes of a sequence once more. From pre-release 24 of 3.1.4 on it is not set
+then either. Only a sequence in 3.1.7 with music shows that; for pre-release 24 it is *(read, not run)*, as a
+block sound writes nothing in any version when its volumes stay the same.
 
 In mode 3 the distance between the old and the new target is made to match **the way** as in step 2, for
 direction 0, too: the way counts there, not the sign of D. The two differ only if the present pan lies outside
@@ -418,7 +419,7 @@ of 0 sets the pan at once.
 
 P is the pan as it was last set. For block sounds it was brought into 0..359; for other types it can lie
 outside, and then the first distance is wrong by as much. (From PAL on a stream's is brought into the range too,
-and in pre-release 24 of 3.1.4 a block sound's is not.)
+and from pre-release 24 of 3.1.4 on a block sound's is not.)
 
 The pan crosses between 359 and 0 on its way. A step goes from the present pan P to n, which "Stepping"
 gives:
@@ -534,8 +535,8 @@ next tick. Voices keyed on or off during the walk reach the sound chip together 
 
 ## What a change or a stop costs
 
-A game can notice how long the driver takes over a batch of commands. One may send two commands 0x21,
-and ask its next question in the same frame if the answer comes early enough, otherwise a frame later. The
+A game can notice how long the driver takes over a batch of commands. Sly 3 sends one with two commands 0x21,
+and asks its next question in the same frame if the answer comes early enough, otherwise a frame later. The
 original answers late enough for that, and a faster driver starts the sounds after it a frame early. So the
 work described here is part of the behavior, in all versions.
 
@@ -563,8 +564,9 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
   three, and 0x21 with volume, modifier and bend makes nine. 0x1E, which children do not get, makes one.
 - **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and let
   go in the same pass, and whether any is left is asked for the 48 together, without another. A release part
-  runs after the pass, and adds none by itself. The second stop of a sound that 3.1.4 still keeps for its
-  release makes two passes again. A sound that is stopped by the new start of an exclusive one costs the same.
+  runs after the pass, and adds none by itself. The second stop of a sound that 3.1.4 and 3.1.7 still keep for
+  its release makes passes again: one in 3.1.7, two in 3.1.4. A sound that is stopped by the new start of an
+  exclusive one costs the same.
 - **A paused sound** makes the same passes. Only the writes for the voices found are left out. A stop of it
   makes one pass too; in 2.9.x and 3.1.3, without a release part, it is that with silence.
 - **Sounds without voices** make the same passes with all 48 voices.
@@ -590,16 +592,16 @@ Tone sounds of 2.9.3 are like block sounds in all this. (2.9.8 does not play the
 The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
 one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
 
-| | 2.9.3 | 2.9.8 | 2.9.13 | 3.1.3 | 3.1.4 |
-|---|---|---|---|---|---|
-| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 | 1491 / 2033 | 1684 / 2348 | 1686 / 2354 |
-| 0x1F | 1301 / 1557 | 1304 / 1560 | 1304 / 1576 | 1427 / 1717 | 1427 / 1717 |
-| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 | 4122 / 5222 | 4563 / 5821 | 4565 / 5827 |
-| 0x15 | 1603 / 1780 | 1614 / 1793 | 1744 / 1892 | 1994 / 2182 | 1715 / 1777 |
-| 0x15 while paused | 1650 / 1898 | 1662 / 1914 | 1847 / 2105 | 2105 / 2453 | 1715 / 1777 |
-| 0x1F, no voice | 1173 | 1176 | 1168 | 1282 | 1282 |
-| 0x1F, two children, a voice each | 3748 | 3761 | 3726 | 3941 | 3941 |
-| 0x1F, stale handle | 145 | 146 | 158 | 231 | 231 |
+| | 2.9.3 | 2.9.8 | 2.9.13 | 3.1.3 | 3.1.4 | 3.1.7 |
+|---|---|---|---|---|---|---|
+| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 | 1491 / 2033 | 1684 / 2348 | 1686 / 2354 | 1700 / 2404 |
+| 0x1F | 1301 / 1557 | 1304 / 1560 | 1304 / 1576 | 1427 / 1717 | 1427 / 1717 | 1439 / 1731 |
+| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 | 4122 / 5222 | 4563 / 5821 | 4565 / 5827 | 4603 / 5905 |
+| 0x15 | 1603 / 1780 | 1614 / 1793 | 1744 / 1892 | 1994 / 2182 | 1715 / 1777 | 1716 / 1778 |
+| 0x15 while paused | 1650 / 1898 | 1662 / 1914 | 1847 / 2105 | 2105 / 2453 | 1715 / 1777 | 1716 / 1778 |
+| 0x1F, no voice | 1173 | 1176 | 1168 | 1282 | 1282 | 1293 |
+| 0x1F, two children, a voice each | 3748 | 3761 | 3726 | 3941 | 3941 | 3977 |
+| 0x1F, stale handle | 145 | 146 | 158 | 231 | 231 | 231 |
 
 ## Exported functions
 
@@ -980,20 +982,36 @@ Differences from 3.1.3:
 
 ## 3.1.4, pre-release 24
 
-As in 3.1.4 with these differences:
+As in 3.1.4 with these differences, all of which 3.1.7 has too and describes:
 
 - **Export 30 with silence, and unloading a bank**, silence every sound at once, and the handles are stale.
-- **Ramps by speed**: mode 4 is now for the volume and the pitch bend too. Ticks is the time for the whole
-  range, and the ramp gets floor(ticks x |D| / range) ticks: the range is 1024 for the volume, and 65535 for the
-  bend. The way to -4 is measured from the present volume to 0. With a result of 0 the target is set at once,
-  and with -4 the sound is stopped at once, as with ticks 0: also one whose volume is 0 already, which the other
-  modes leave alone.
-- **Pan ramps** of a block sound step from the pan that the game or a ramp has set, without the oscillators'
-  part. In 3.1.4 and before the oscillator's part got into it, and a ramp with an oscillator on the pan could go
-  round without end (a replacement for those has to do the same). The pan is taken as it was given, so it can
-  lie outside 0 to 359 at the first step. With ticks 0 nothing is written if the pan is the target already.
+- **Ramps by speed**: mode 4 for the volume (range 1024) and the pitch bend (range 65535), with the fade to -4.
+- **Pan ramps** step from the pan without the oscillators' part.
 
-A sound that is being stopped still counts for the limits and can be the choice, as in 3.1.4.
+**Not** as in 3.1.7: a sound that is being stopped still counts for the limits and can be the choice, as in 3.1.4.
 
 There are no streams. Only handles of type 5 are looked at, so a handle of type 4 is stale without an error; errors
 0x64 and 0x65 are as before for the others.
+
+## 3.1.7
+
+Differences from 3.1.4:
+
+- **Export 30 with silence, and unloading**, silence every sound at once again, and the handles are stale.
+- **Limits**: sounds that are being stopped do not count, and are not chosen.
+- **Ramps by speed**: mode 4 is now for the volume and the pitch bend too. Ticks is the time for the whole
+  range, and the ramp gets floor(ticks x |D| / range) ticks: the range is 1024 for the volume of a block
+  sound, 127 for that of a stream, and 65535 for the bend. The way to -4 is measured from the present volume
+  to 0. With a result of 0 the target is set at once, and with -4 the sound is stopped at once, as with ticks
+  0: also one whose volume is 0 already, which the other modes leave alone.
+- **Pan ramps** of a block sound step from the pan that the game or a ramp has set, without the oscillators'
+  part. In 3.1.4 and before the oscillator's part got into it, and a ramp with an oscillator on the pan could
+  go round without end (a replacement for those has to do the same). The pan is taken as it was given, so it
+  can lie outside 0 to 359 at the first step, as for music. With ticks 0 nothing is written if the pan is
+  the target already.
+
+## 3.1.7 with music
+
+Handles of the types 1, single sequences, and 2, groups, are there as in PAL; types 0, 3 and from 6 on are stale
+without an error. What each command does with music is in [50-midi.md](50-midi.md). Groups and their parts are
+families like those of block sounds: stopping, pausing and continuing reach the parts through the group.

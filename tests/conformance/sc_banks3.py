@@ -11,10 +11,10 @@ import makebank as mb
 from harness import scenario
 from sc_banks import effects, files, name, patched, play, sound_memory, state
 
-NEW = ("3.1.3", "3.1.4", "3.1.4p24")
-FROM_13 = ("2.9.13", "3.1.3", "3.1.4", "3.1.4p24")
+NEW = ("3.1.3", "3.1.4", "3.1.4p24", "3.1.7")
+FROM_13 = ("2.9.13", *NEW)
 # Sectors of banks of effects. Those of 3.1.4 are of the demo on the European disc of Sly 2.
-DISC = {"3.1.3": (340384, 359232), "3.1.4": (2181308, 2210097), "3.1.4p24": (826445, 826845)}
+DISC = {"3.1.3": (340384, 359232), "3.1.4": (2181308, 2210097), "3.1.4p24": (826445, 826845), "3.1.7": (754400, 778272)}
 
 
 def group(parts, id="SONG", version=2):
@@ -89,7 +89,7 @@ def disc():
 
 # ---- the format ----
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *NEW))
 def format_number(d):
     """The number after "SBlk": below 2 is refused before the samples are read; others are not told apart."""
     d.start()
@@ -112,7 +112,7 @@ def format_number(d):
         errors(d, "no errors")
 
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *NEW))
 def grain_data(d):
     """The tone of a grain lies where its argument says, and gets the address of its sample. The upper half of the delay
     is not read."""
@@ -160,7 +160,7 @@ def not_a_container(d):
 
 @scenario(versions=NEW)
 def pieces_of_a_bank(d):
-    """Command 0x6A: 0 for a failure, 1 (2 among the samples) for more, else the bank."""
+    """Command 0x6A: 0 for a failure, 1 (up to pre-release 6 of 3.1.4: 2 among the samples) for more, else the bank."""
     d.start()
     catch_errors(d)
     data = effects(3)
@@ -213,7 +213,7 @@ def one_load_for_both_services(d):
 
 @scenario(versions=NEW)
 def pieces_without_samples(d):
-    """With an empty part 2 one more piece is wanted, which may be of no size."""
+    """With an empty part 2 one more piece is wanted up to pre-release 6 of 3.1.4, which may be of no size."""
     d.start()
     data = mb.block_bank([mb.sound([mb.grain(0)])], [])
     room = d.sim.alloc(len(data))
@@ -265,10 +265,9 @@ def pieces_with_sequences(d):
         d.check("memory", (d.cmd(0x4A), free - d.sim.call("sysmem", 8)), (0x1FAFC0, 0))
 
 
-@scenario(versions=("3.1.4p24",))
+@scenario(versions=("3.1.4p24", "3.1.7"))
 def pieces_of_any_size(d):
-    """Pre-release 24 of 3.1.4 takes pieces that end anywhere among the samples, if each brings the bytes that the last
-    one lacks of 16."""
+    """Pre-release 24 of 3.1.4 and 3.1.7 take pieces that end anywhere among the samples, if each brings the bytes that the last one lacks of 16."""
     d.start()
     data = effects(3)
     samples = struct.unpack_from("<6I", data)[4]
@@ -344,7 +343,7 @@ def pieces_to_a_place(d):
     d.check("memory", d.cmd(0x4A), whole)
 
 
-@scenario(versions=("3.1.4", "3.1.4p24"), iso=disc, options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.1.4", "3.1.4p24", "3.1.7"), iso=disc, options=dict(root=tempfile.gettempdir()))
 def sound_memory_of_the_caller(d):
     """The last argument of exports 9, 10, 111, 113 and 129: the sound chip's memory is the caller's, neither taken nor
     given back."""
@@ -432,7 +431,7 @@ def music_banks(d):
     d.check("memory", d.cmd(0x4A), 0x1FAFC0)
 
 
-@scenario(versions=("3.1.3",))
+@scenario(versions=("3.1.3", "3.1.7m"))
 def old_group_is_not_announced(d):
     """The hook hears nothing of a bank that is refused for its group. In pieces only 0x79 is reported, and the load can
     be given up."""
@@ -451,9 +450,9 @@ def old_group_is_not_announced(d):
     sounds(d, pieces(d, effects(1))[0])
 
 
-@scenario(versions=("3.1.3",), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.1.3", "3.1.7m"), options=dict(root=tempfile.gettempdir()))
 def sequence_files(d):
-    """Commands 0x04 and 0x07 still work on sequences, which nothing can play. A group of format 1 is refused."""
+    """Commands 0x04 and 0x07 still work on sequences, which only 3.1.7m can play. A group of format 1 is refused."""
     d.start()
     catch_errors(d)
     part = mb.sequence(mb.track((0, mb.end())), "SONG", "MORE")
@@ -471,7 +470,7 @@ def sequence_files(d):
     d.check("memory", d.sim.call("sysmem", 8) - free, 0)
 
 
-@scenario(versions=("3.1.4", "3.1.4p24"), music=False)
+@scenario(versions=("3.1.4", "3.1.4p24", "3.1.7"), music=False)
 def music_banks_without_sequences(d):
     """The third part of a bank is left out with error 0x82; the rest loads and can not be played."""
     d.start()
@@ -493,7 +492,7 @@ def music_banks_without_sequences(d):
     errors(d, "no errors")
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", *FROM_13))
 def tones_do_not_play(d):
     """A music bank without sequences loads; its records start nothing."""
     d.start()
@@ -508,7 +507,7 @@ def tones_do_not_play(d):
 
 # ---- from the disc, and what goes wrong ----
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"), iso=disc, skip=("callback",))
+@scenario(versions=("3.0.0", "3.0.1", *NEW), iso=disc, skip=("callback",))
 def loads_from_sectors(d):
     """Commands 0x03 and 0x05, export 10 with a place, and the hook after a load and by export 110."""
     d.start()
@@ -581,7 +580,7 @@ def banks_of_the_disc(d):
     d.check("records", d.sim.words(d.sim.words(bank + 0x1C, 1)[0], 2))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def waits_for_a_channel(d):
     """With both transfer channels taken a load waits until one is given back; commands go on meanwhile."""
     d.start()

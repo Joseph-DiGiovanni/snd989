@@ -46,11 +46,12 @@ SCENARIOS = {}
 
 class Version(str):
     """The name of a build, which compares by its numbers, also with a plain string: "2.9.13" comes after "2.9.8".
-    "3.1.4p24" is a later pre-release of 3.1.4, a version of its own."""
+    An "m" at the end is a second build of the same version, with music, which comes after the first. "3.1.4p24" is a
+    later pre-release of 3.1.4, a version of its own."""
 
     def _key(self):
-        number, _, release = self.partition("p")
-        return [int(n) for n in number.split(".")], int(release or 0)
+        number, _, release = self.rstrip("m").partition("p")
+        return [int(n) for n in number.split(".")], int(release or 0), self.endswith("m")
 
     def __lt__(self, other):
         return self._key() < Version(other)._key()
@@ -65,6 +66,11 @@ class Version(str):
         return self._key() >= Version(other)._key()
 
     @property
+    def number(self):
+        """The version of which it is a build, a plain string."""
+        return self.rstrip("m")
+
+    @property
     def music(self):
         """Whether the build has music."""
         return self in MUSIC
@@ -75,11 +81,11 @@ class Version(str):
         return self not in NO_STREAMS
 
 
-MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1")
+MUSIC = ("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1", "3.1.7m")
 NO_STREAMS = ("3.0.1", "3.1.4p24")
 NO_REVERB = ("3.1.4p24",)
 VERSIONS = tuple(map(Version, ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4",
-                               "3.1.4p24")))
+                               "3.1.4p24", "3.1.7", "3.1.7m")))
 SINCE_282 = VERSIONS[1:]        # what 2.6.8 does not have
 SINCE_293 = VERSIONS[2:]        # nor 2.8.2
 Scenario = collections.namedtuple("Scenario", "id function iso versions args options skip")
@@ -92,12 +98,13 @@ def scenario(name=None, iso=False, versions=VERSIONS, args=(), options=None, ski
     """Makes a function a scenario, known as file.name: name is the function's unless given.
 
     iso: whether it needs the game's disc (then it is left out without --iso), or the path of an image, or a
-    function that returns one. versions: those it is for. music: True or
-    False if it is only for versions with music, or without; streams the same for streams. args: the module's load
-    arguments. options: those of iopsim.Sim, such as cd_seek. skip: kinds of trace records that are not to be compared."""
+    function that returns one. versions: those it is for; "3.1.7" stands for both its builds. music: True or
+    False if it is only for builds with music, or without; streams the same for streams. args: the module's load arguments. options: those of iopsim.Sim, such as
+    cd_seek. skip: kinds of trace records that are not to be compared."""
     def add(function):
         file = function.__module__.removeprefix("sc_")
-        builds = tuple(v for v in VERSIONS if v in versions and music in (None, v.music) and streams in (None, v.streams))
+        builds = tuple(v for v in VERSIONS if (v in versions or v.number in versions) and music in (None, v.music)
+                       and streams in (None, v.streams))
         entry = Scenario(f"{file}.{name or function.__name__}", function, iso, builds, tuple(args),
                          dict(options or {}),
                          tuple(skip))

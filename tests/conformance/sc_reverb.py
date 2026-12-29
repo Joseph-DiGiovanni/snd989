@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Reverb: its type, memory and depth, and changes of the depth over time."""
-from harness import NO_REVERB, VERSIONS, scenario
+from harness import NO_REVERB, SINCE_293, VERSIONS, scenario
 
 REVERB = [v for v in VERSIONS if v not in NO_REVERB]
 
@@ -326,7 +326,7 @@ def no_memory(d):
     d.check("a small one fits", what(d, m)[6:])
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.7"))
 def first_core_into_reverb(d):
     """PAL's command 0x64: the first core into the second's reverb, without touching the voices' ranges."""
     d.start()
@@ -338,7 +338,7 @@ def first_core_into_reverb(d):
     d.check("range", d.cmd(0x44, 0, 126), 5)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=[v for v in SINCE_293 if v in REVERB])
 def shutdown(d):
     """Shutdown with a reverb on, and a start after it."""
     d.start()

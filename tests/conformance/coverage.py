@@ -65,7 +65,7 @@ def job(work, module, version, iso):
     return seen or 0
 
 
-def build(source, folder):
+def build(source, folder, music):
     for name in ("src", "include"):
         shutil.copytree(os.path.join(source, name), os.path.join(folder, name))
     shutil.copy(os.path.join(source, "Makefile"), folder)
@@ -78,9 +78,9 @@ while [ "$1" != -o ]; do shift; done
 cp "$2" "$2.lines" && llvm-objcopy --strip-debug "$2"
 ''')
     subprocess.run(["make", "-s", "-C", folder, "CC=clang -gline-tables-only", "-j8",
-                    f"LD=sh {link}", f"IOP_TOOLS={os.path.abspath(tools)}"],
+                    f"LD=sh {link}", f"IOP_TOOLS={os.path.abspath(tools)}", f"MUSIC={int(music)}"],
                    check=True, stdout=subprocess.DEVNULL)
-    return os.path.join(folder, "build", "989snd.")
+    return os.path.join(folder, "build", *["music"] * music, "989snd.")
 
 
 def places(path, folder):
@@ -100,7 +100,7 @@ def places(path, folder):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4p24")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.7")
     p.add_argument("--iso", help="the game's disc, for the scenarios that need it")
     p.add_argument("--only", action="append", default=[], help="as in run.py")
     p.add_argument("--plans", help="a range of seeds for plans of fuzz.py to run as well")
@@ -114,7 +114,7 @@ def main():
         low, _, high = a.plans.partition("-")
         work += [("plan", n) for n in range(int(low), int(high or low) + 1)]
     with tempfile.TemporaryDirectory(prefix="coverage-") as folder:
-        module = build(a.source, folder)
+        module = build(a.source, folder, a.version.endswith("m"))       # 2.9.3 and 2.9.8 always have music
         where, seen = places(module + "rel.lines", folder), 0
         with concurrent.futures.ProcessPoolExecutor(a.j) as pool:
             for future in [pool.submit(job, w, module + "irx", a.version, a.iso) for w in work]:

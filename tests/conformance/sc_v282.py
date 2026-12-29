@@ -10,7 +10,7 @@ import makebank as mb
 import sc_streams as streams
 from sc_banks import files, held, name
 from sc_banks3 import catch_errors, errors, export
-from sc_midi import bank, end, event, key_ons, on
+from sc_midi import bank, end, event, key_ons, on, script
 from sc_reverb import mark, on as switched_on, what
 
 scenario = functools.partial(harness.scenario, versions=("2.6.8", "2.8.2"))

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Streams as versions 2.9.13 to 3.1.4 play them (docs/spec/70-streams.md, the sections at its end).
+"""Streams as versions 3.1.3 to 3.1.7 play them (docs/spec/70-streams.md, the sections at its end).
 
 The files and commands are those of sc_streams.py. What a scenario expects is worked out from the specification, not
 taken from a run."""
@@ -13,11 +13,13 @@ from grains import bank, sound, tone, wait
 from harness import scenario
 from sc_streams import (CUED, EE, FILES, H, HEADER, LOOP, REVERB, SECTOR, call, disc, errors, finish, play, read_data,
                         setup, state, vag, voices)
-MID, FROM_MID = "3.1.4", ("3.1.4",)
-NEW = ("3.1.3", "3.1.4")
-SINCE_2913 = ("2.9.13", "3.0.0", "3.1.3", "3.1.4")
-SINCE_300 = ("3.0.0", "3.1.3", "3.1.4")
-NOT_300 = ("2.9.13", "3.1.3", "3.1.4")          # what 3.0.0 does as PAL
+
+LAST = "3.1.7"
+MID, FROM_MID = "3.1.4", ("3.1.4", LAST)
+NEW = ("3.1.3", *FROM_MID)
+SINCE_2913 = ("2.9.13", "3.0.0", *NEW)
+SINCE_300 = ("3.0.0", *NEW)
+NOT_300 = ("2.9.13", *NEW)          # what 3.0.0 does as PAL
 PRELOAD_NOT, TWO_VOICES, OWN_VOLUME, IN_IOP, IN_EE = 8, 0x20, 0x40, 0x800, 0x2000
 RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000     # the last one from 3.1.4 on
 
@@ -76,7 +78,7 @@ def level(v, pan, channel=127, channel_pan=0, part=127, part_pan=0):
 
 
 def tail(version):
-    return (0x080F, 0x1FC0)
+    return (0x88FF, 0x9FC6) if version >= LAST else (0x080F, 0x1FC0)
 
 
 def base(d):
@@ -180,7 +182,7 @@ def volumes_are_squared_one_by_one(d):
 
 @new_scenario(versions=SINCE_2913)
 def volumes_over_1024(d):
-    """From 3.1.4 on nothing is louder than 1024; before, the values overflow."""
+    """In 3.1.7 nothing is louder than 1024; before, the values overflow."""
     setup(d)
     for volume in (1100, 1500, 4000):
         for pan in (0, 90):
@@ -431,14 +433,14 @@ def broken_off_read_has_an_error(d):
 
 @new_scenario(versions=SINCE_2913)
 def drive_speed_before_streaming(d):
-    """Exports 62 and 64 without streaming: spindlctrl is 1 until 0x2A has set it."""
+    """Exports 62 and 64 without streaming: spindlctrl is 1, in 3.1.7 0, until 0x2A has set it."""
     d.start()
     at = d.sim.alloc(2 * SECTOR)
 
     def read():
         d.check("read", [call(d, 62, FILES["data"][0], 1, at), call(d, 64, 0), call(d, 66)], [1, 0, 0])
         return [r.mode for r in d.sim.trace() if r.kind == "cd_read"][-1] & 255
-    d.check("at first", read(), 1)
+    d.check("at first", read(), 0 if d.version >= LAST else 1)
     d.check("set up", d.cmd(0x2A, 1, 2 * H, 3, 1), 1)
     d.cmd(0x35)
     d.check("after it", read(), 3)
@@ -446,7 +448,7 @@ def drive_speed_before_streaming(d):
 
 @new_scenario(versions=SINCE_2913)
 def read_of_nothing(d):
-    """Export 62 with 0 sectors and no streaming: 3.1.4 answers 0 and leaves the drive alone."""
+    """Export 62 with 0 sectors and no streaming: 3.1.7 answers 0 and leaves the drive alone."""
     d.start()
     at = d.sim.alloc(SECTOR)
     start = mark(d)
@@ -1812,12 +1814,13 @@ def as_the_games_set_up(d):
     d.check("set up", call(d, 48, 10, 0x2000, 0, 0), 1)
     for channel, first, last in ((0, 0, 3), (1, 4, 8), (2, 9, 9)):
         call(d, 121, channel, first, last)
-    flags = RING_IOP | CUED | 0
+    longest = 0x7FFFFFFF if d.version < LAST else 48000
+    flags = RING_IOP | CUED | (0 if d.version < LAST else ENDLESS | LOOP)
 
     def endless(name):
         """A file whose header tells of more than there is, which the game goes on writing."""
         audio = FILES[name][1][HEADER:]
-        head = b"VAGp" + struct.pack(">IIII", 0, 0, 0x7FFFFFFF, 44100)
+        head = b"VAGp" + struct.pack(">IIII", 0, 0, longest, 44100)
         return head.ljust(HEADER, b"\0") + audio * 4
     sources = [Source(d, endless(n)) for n in ("long", "long2", "long", "long2", "middle")]
     handles = []
@@ -1920,7 +1923,7 @@ def read_errors_left_alone(d):
 # ---- files of the games' discs ----
 
 # A VAG and a VPK with two channels. The disc of 3.1.4, the European Sly 2, has only VAGs of its demo.
-RETAIL = {"3.1.3": (1206343, 351520), "3.1.4": (2191072, 2191248)}
+RETAIL = {"3.1.3": (1206343, 351520), "3.1.4": (2191072, 2191248), "3.1.7": (792971, 1455264)}
 
 
 @scenario(iso=True, versions=NEW)
@@ -1939,7 +1942,7 @@ def retail_streams3(d):
         finish(d, handle)
 
 
-@scenario(iso=True, versions=("3.1.3",))
+@scenario(iso=True, versions=("3.1.3", LAST))
 def retail_music_as_the_games_play_it(d):
     """The game reads its VPK itself, and gives each channel to the driver in a ring, as a VAG."""
     d.start()
@@ -2124,7 +2127,9 @@ def range_set_while_a_vpk_plays(d):
 
 @new_scenario(versions=SINCE_2913)
 def short_pair_when_the_present_one_ends(d):
-    """The present pair's sound is over in the tick of its new key-on: the short one has its turn and does not start."""
+    """The present pair's sound is over in the tick of its new key-on: the short one has its turn and does not start. In
+    3.1.7 that key-on would come a tick later, and the short pair starts."""
+    late = d.version >= LAST
     for present in ("H + 16", "= H"):
         setup(d, 6)
         errors(d)
@@ -2135,10 +2140,11 @@ def short_pair_when_the_present_one_ends(d):
         while len(key_ons(d, start)) < 2:
             d.ticks(1)
         d.ticks(50)
-        d.check(f"{present}: its turn", [d.cmd(n, handle) for n in (0x4F, 0x30, 0x33)], [1, 1, 1])
+        d.check(f"{present}: its turn", [d.cmd(n, handle) for n in (0x4F, 0x30, 0x33)], [1, 0 if late else 1, 1])
         d.ticks(200)
-        d.check("later", d.cmd(0x4F, handle), 1)
-        d.check("in half 0", 0 <= d.sim.voice(0).nax - base(d) < H, True)
+        d.check("later", d.cmd(0x4F, handle), -1 if late else 1)
+        if not late:
+            d.check("in half 0", 0 <= d.sim.voice(0).nax - base(d) < H, True)
         d.cmd(0x34)
         d.ticks(20)
         d.check("causes", causes(d, start), [])
@@ -2197,7 +2203,7 @@ def voices_of_a_stopped_stream_are_kept(d):
         d.ticks(400)
 
 
-@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
+@new_scenario(versions=("2.9.8", *SINCE_2913))
 def voices_let_go_go_by_the_place_of_their_stream(d):
     """Whether 0x09 writes to a voice that dies away, and whether it triggers a ducker: by the pause of the stream that had it, or
     of the one that has its place in the table by now. Before 3.1.3 always."""
@@ -2249,6 +2255,22 @@ def closing_waits_for_data_first(d):
     d.ticks(1)
     d.cmd(0x35)
     d.ticks(4)
+
+
+@new_scenario(versions=(LAST,))
+def smooth_pan_that_is_there(d):
+    """0x23 with mode 4 and 0x21 with flag 16 write nothing for a stream that has the pan already."""
+    setup(d, 4)
+    for pan in (0, 90):
+        handle = play(d, "long", pan=pan)
+        d.ticks(40)
+        for words in ([0x23, handle, pan, 0, 40, 4], [0x21, handle, 0x15, 1024, pan, 0, 0]):
+            start = mark(d)
+            d.cmd(*words)
+            d.ticks(4)
+            d.check(f"{pan} {words[0]:x}", len(writes(d, start, "VOLL")), int(words[0] == 0x21))
+        d.cmd(0x34)
+        d.ticks(20)
 
 
 # ---- the position ----
@@ -2494,7 +2516,7 @@ def values_that_stay_in_a_buffer(d):
 
 @new_scenario(versions=SINCE_2913)
 def many_pieces_at_once(d):
-    """Eight pieces from IOP memory: one is sent at a time after the first two."""
+    """Eight pieces from IOP memory: up to 3.1.4 one is sent at a time after the first two, in 3.1.7 two."""
     setup(d, 8)
     at = [d.sim.alloc(0x8000) for _ in range(4)]
     for i, place in enumerate(at):
@@ -2507,7 +2529,7 @@ def many_pieces_at_once(d):
     d.check("channels", [r.channel for r in sent], [0, 1] * 4)
     whole = sent[2].time - sent[0].time             # of one transfer
     d.check("turns", [round((r.time - sent[0].time) / whole) for r in sent],
-            [0, 0, 1, 2, 3, 4, 5, 6])
+            [0, 0, 1, 1, 2, 2, 3, 3] if d.version >= LAST else [0, 0, 1, 2, 3, 4, 5, 6])
 
 
 @new_scenario(versions=NOT_300)
@@ -2595,7 +2617,7 @@ def rounds_of_a_vpk_while_others_read(d):
         d.cmd(0x35)
 
 
-@new_scenario(versions=("3.1.3", "3.1.4"), options=dict(spu_rate=1000000), **CALLS)
+@new_scenario(versions=("3.1.3", MID), options=dict(spu_rate=1000000), **CALLS)
 def piece_put_on_the_list_twice(d):
     """Export 88 has channel 0, and a bank has channel 1 from the first piece until just before the first change of halves.
     The change puts the right file's first piece, which waits in front of all others, on the list once more, and the

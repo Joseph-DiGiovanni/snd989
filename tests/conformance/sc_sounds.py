@@ -398,7 +398,7 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def tone_sounds_are_gone(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 64, 5) for k in (1, 2, 3)], [tone()]))
@@ -451,7 +451,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def play_by_name_commands_do_nothing(d):
     d.start()
     named(d)
@@ -461,7 +461,7 @@ def play_by_name_commands_do_nothing(d):
     d.check("voices", d.playing(), [])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -475,7 +475,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -488,7 +488,7 @@ def sound_data(d):
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def play_from_a_packet(d):
     d.start()
     first, second, _ = named(d)
@@ -509,7 +509,7 @@ def play_from_a_packet(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.8", "3.0.0", "3.0.1"))
+@scenario(versions=("2.9.8", "3.0.0", "3.0.1", "3.1.7m"))
 def registers_from_outside(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -1254,7 +1254,7 @@ def stream(d, sector, volume=FULL, cued=0):
     return d.cmd(0x2C, sector, 0, volume << 16, 0, 2, 0, *([0] if d.version >= "2.9.8" else []), cued)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0"), iso=True)
+@scenario(versions=tuple(SECTORS), iso=True)
 def disc_effects(d):
     """Every sound of a bank of the game, one after another, some changed, faded or stopped."""
     d.start()
@@ -1275,7 +1275,7 @@ def disc_effects(d):
             d.check("nothing left", d.cmd(0x19, h), 0)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0"), iso=True)
+@scenario(versions=tuple(SECTORS), iso=True)
 def disc_music(d):
     d.start()
     bank = d.load(3, SECTORS[d.version][1], 0)
@@ -1299,7 +1299,7 @@ def disc_music(d):
     d.ticks(100)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0"), iso=True)
+@scenario(versions=tuple(SECTORS), iso=True)
 def disc_stream(d):
     """What is particular to streams in the commands for all sounds."""
     d.start()
@@ -1332,7 +1332,7 @@ def disc_stream(d):
     d.check("ends after", life)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0"), iso=True)
+@scenario(versions=tuple(SECTORS), iso=True)
 def disc_cued_stream_is_started_by_continue(d):
     d.start()
     d.cmd(0x2A, 1, 0x2000, 1, 1)

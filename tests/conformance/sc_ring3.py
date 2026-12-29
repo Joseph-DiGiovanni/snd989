@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The ring of samples in versions 2.9.13 to 3.1.4 (docs/spec/80-ring.md, the sections at its end)."""
+"""The ring of samples in versions 3.1.3 to 3.1.7 (docs/spec/80-ring.md, the sections at its end)."""
 from harness import scenario
 from sc_ring import CHANNEL, SLOT, VOICE, open_ring, open_voices, start_pcm, start_voices
 from sc_streams import call, errors
-from sc_streams3 import NEW, causes, mark, writes
+from sc_streams3 import LAST, NEW, causes, mark, writes
 
-SINCE_300 = ("3.0.0", "3.0.1", "3.1.3", "3.1.4")
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4")
+SINCE_300 = ("3.0.0", "3.0.1", *NEW)
+SINCE_2913 = ("2.9.13", *SINCE_300)
 
 
 def new_scenario(**options):
@@ -92,15 +92,16 @@ def ring_on_a_core(first, last, free_core):
         """The core whose block input is used, by the voices that the volume channel may use."""
         d.start()
         d.cmd(0x4E, CHANNEL, first, last)
+        core = free_core if d.version >= LAST else 0
         ring = open_ring(d)
         start = mark(d)
         start_pcm(d, ring)
         d.ticks(2)
         d.check("core", [w[:2] for w in writes(d, start, "BVOLL", "BVOLR", "MMIX")],
-                [("BVOLL", 0), ("BVOLR", 0), ("MMIX", 0)])
-        d.check("the other channel is free", call(d, 88), 1 - 0)
+                [("BVOLL", core), ("BVOLR", core), ("MMIX", core)])
+        d.check("the other channel is free", call(d, 88), 1 - core)
         d.cmd(0x3C)
-        d.check("then both are", call(d, 88), 0)
+        d.check("then both are", call(d, 88), core)
     return run
 
 
@@ -137,7 +138,7 @@ def ring_voices_are_cleared(d):
 
 @new_scenario()
 def ring_voices_in_mono(d):
-    """Output mode 1 with two channels: both play at half the level in the middle later on, but a change of volume mutes the
+    """Output mode 1 with two channels: 3.1.7 plays both in the middle at half the level, but a change of volume mutes the
     right side of the first voice."""
     d.start()
     d.cmd(0x0B, 1)
@@ -146,10 +147,10 @@ def ring_voices_in_mono(d):
     start_voices(d, ring)
     full, half = 0x3FFF, 0x1FFF
     volumes = [(v, x) for v, x in (("VOLL", 0), ("VOLR", 0), ("VOLL", 1), ("VOLR", 1))]
-    wanted = (full, 0, 0, full)
+    wanted = (half,) * 4 if d.version >= LAST else (full, 0, 0, full)
     d.check("at the start", writes(d, start, "VOLL", "VOLR"), [(*v, x) for v, x in zip(volumes, wanted)])
     a = 258 * 63
-    wanted = (a >> 1, 0, 0, a >> 1)
+    wanted = (a >> 2,) * 4 if d.version >= LAST else (a >> 1, 0, 0, a >> 1)
     for command, words in ((0x58, (512, 90)), (0x09, (CHANNEL, 1024))):
         d.cmd(command, *words)
         d.check(f"after {command:#x}", [d.sim.voice(n)[i] for n in (0, 1) for i in (1, 2)],

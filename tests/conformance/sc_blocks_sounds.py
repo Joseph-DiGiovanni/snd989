@@ -404,7 +404,7 @@ def a_parent_waits_for_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def a_parent_with_a_voice_on_core_1(d):
     """The end of its child leaves it alone. The US original forgets it, which is a fault not to be copied."""
     d.start()
@@ -920,7 +920,7 @@ def one_grain(d):
         d.ticks(5)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def a_changed_record(d):
     """Export 109 gives a changed record's volume and pan to the sounds that play it and their children."""
     d.start()
@@ -972,7 +972,7 @@ def reverb_fades_cut_short(d):
 # ---- PAL ----
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def registers_from_outside(d):
     """Commands 0x5C to 0x5F: registers given at the start, read and set; bad numbers and handles."""
     d.start()
@@ -999,7 +999,7 @@ def registers_from_outside(d):
     d.check("stopped", d.reply[1], 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def children_by_name(d):
     """In any bank, also stopped by name; an unknown name starts nothing after its random numbers are drawn."""
     d.start()
@@ -1027,7 +1027,7 @@ def children_by_name(d):
     d.ticks(15)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"), skip=("callback",))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"), skip=("callback",))
 def a_grain_calls_a_plug_in(d):
     """Grain 0x07: the function's result is more delay, or below 0 the end; without a plug-in it is 0.
 
@@ -1202,7 +1202,7 @@ BLOCK_BANKS = {
 }
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(BLOCK_BANKS), iso=True)
 def the_games_own_sounds(d):
     """Every sound of the first block banks of the disc, one started each 5 ticks, 8 at a time."""
     d.start()
@@ -1224,7 +1224,7 @@ def the_games_own_sounds(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(BLOCK_BANKS), iso=True)
 def the_games_children_and_oscillators(d):
     """A long run of the sounds of the disc that start others, with volume, pan and bend moving."""
     d.start()

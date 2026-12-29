@@ -20,7 +20,9 @@ Games also keep banks in packed files. --banks plays such banks from a folder th
 - Every stream is played to its end, in turn as the game's two ways of starting one: cued, and at once.
 
 What is heard with the reference is counted: a sound, piece or stream is heard if a voice is keyed on in its time and
-one gets a volume other than 0. "Agree" says little about one that is not.
+one gets a volume other than 0. "Agree" says little about one that is not. The build of 3.1.7 with music refuses
+groups of sequences in the layout of the other versions, as all games have them (50-midi.md, "3.1.7 with music", "Data"),
+so for it they are brought into its layout, in which it plays them.
 
 Left out are the sounds with a sine whose step is more than a period, and those that start such a sound. The
 original reads other memory than its table there, and sounds different itself when it is loaded elsewhere
@@ -179,12 +181,36 @@ def setup(d):
     d.leave(0xF0000)
 
 
-def load(d, item):
+def load(d, item, iso=None):
+    if item.kind == "music" and d.version == "3.1.7m":
+        return d.bank(newer_layout(content(iso, item)))
     if isinstance(item.sector, int):
         bank = d.load(3, item.sector, 0)
         d.cmd(8)
         return bank
     return d.bank(content(None, item))
+
+
+def newer_layout(data):
+    """A music bank whose group has the layout that 3.1.7 with music takes: version 2, and the events of each part 8
+    bytes further on. Others, and sequences without a group, are left as they are."""
+    begin, size = struct.unpack_from("<II", data, 8 * struct.unpack_from("<I", data, 4)[0])
+    group = data[begin + 16:begin + size]           # behind the head of the file of sequences
+    if group[:4] != b"MMID" or struct.unpack_from("<h", group, 4)[0] > 1:
+        return data
+    places = [*struct.unpack_from(f"<{group[7]}I", group, 16), len(group)]
+    out = bytearray(group[:places[0]])
+    struct.pack_into("<h", out, 4, 2)
+    for i, (at, end) in enumerate(zip(places, places[1:])):
+        struct.pack_into("<I", out, 16 + 4 * i, len(out))
+        events, = struct.unpack_from("<I", group, at + 0x18)
+        block = bytearray(group[at:at + events] + bytes(8) + group[at + events:end])
+        struct.pack_into("<I", block, 0x18, events + 8)
+        out += block
+    file = bytearray(data[:begin + 16] + out)
+    struct.pack_into("<I", file, begin + 12, len(out))
+    struct.pack_into("<I", file, 8 * struct.unpack_from("<I", data, 4)[0] + 4, len(out) + 16)
+    return bytes(file)
 
 
 def until_end(d, handle, limit, step=8):
@@ -232,9 +258,9 @@ def play_bank(d, item, seconds, times, left_out, registers):
 WIDE, NARROW = (0, 1, 2, 3, 5, 10, 64, 127), (0, 1, 2, 3, 2, 1, 0, 1)      # values for the registers
 
 
-def play_music(d, item, seconds, values, times):
+def play_music(d, item, seconds, values, times, iso):
     setup(d)
-    bank = load(d, item)
+    bank = load(d, item, iso)
     d.check("loaded", bank != 0)
     ticks = round(240 * seconds)
     for index in range(item.count):
@@ -325,7 +351,7 @@ def job(name, items, a):
     if items[0].kind == "stream":
         function = lambda d: play_streams(d, items, times)
     elif items[0].kind == "music":
-        function = lambda d: play_music(d, items[0], a.music, values, times)
+        function = lambda d: play_music(d, items[0], a.music, values, times, a.iso)
     else:
         data = content(a.iso, items[0])
         left_out, registers = without_a_table(data, items[0].count), register_values(data, items[0].count)
@@ -360,7 +386,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4p24")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.7")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

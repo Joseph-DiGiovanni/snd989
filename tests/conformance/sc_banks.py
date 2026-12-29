@@ -29,6 +29,8 @@ def effects(count=1, release=0, samples=None, **options):
     return mb.block_bank(sounds, waves(count) if samples is None else samples, **options)
 
 
+# Those that keep music apart from the bank. 2.9.13 loads and links it, and does not play it.
+SEQUENCES = ("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.1.7m")
 NOTES = mb.track((0, mb.note_on(0, 60, 100)), (0x1000, mb.note_on(0, 64, 100)), (0x1000, mb.end()))
 
 
@@ -78,7 +80,7 @@ def load_block_bank(d):
     state(d, "unloaded")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def load_music_bank(d):
     d.start()
     bank = load(d, song())
@@ -157,7 +159,7 @@ def refused_containers(d):
     state(d, "after")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def container_kind_does_not_choose(d):
     """The tag tells the banks apart, not the container's kind."""
     d.start()
@@ -262,7 +264,7 @@ def little_iop_memory(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def shutdown_unloads(d):
     d.start()
     load(d, effects(2))
@@ -274,7 +276,7 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"), skip=("callback",))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"), skip=("callback",))
 def bank_hook(d):
     """Export 107: the game's function hears of every bank that comes and goes; export 110 repeats the block banks."""
     d.start()
@@ -344,7 +346,7 @@ def unload_cuts_effects(d):
     d.ticks(10)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def unload_releases_music(d):
     """Music that came with its bank is keyed off, not cut. 2.8.2 cuts it."""
     d.start()
@@ -387,7 +389,7 @@ def names(d):
 
 # ---- links ----
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES))
 def not_linked(d):
     """Before command 8 a group has no music."""
     d.start()
@@ -445,7 +447,7 @@ def first_bank_of_a_name(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def link_keeps_music(d):
     """Command 8 does not disturb what plays."""
     d.start()
@@ -474,7 +476,7 @@ def sequences(d, block):
         return d.load(4, 0, name(folder, "sequences"))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def separate_sequences(d):
     """Two groups of two banks: one goes, the other plays on; another with its id takes its place at command 8."""
     d.start()
@@ -500,7 +502,7 @@ def separate_sequences(d):
     d.check("voices", [d.voice(n) for n in d.playing()])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def group_parts_by_record(d):
     """Records of kind 4 play a part of a group; its number may be too high."""
     d.start()
@@ -517,7 +519,7 @@ def group_parts_by_record(d):
     d.check("stopped", [d.cmd(0x19, h) for h in handles[:2]] + [d.playing()], [0, 0, []])
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def single_sequence(d):
     """A sequence block without a group."""
     d.start()
@@ -532,7 +534,7 @@ def single_sequence(d):
     d.ticks(3)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def shutdown_with_separate_sequences(d):
     d.start()
     bank = load(d, mb.music_bank([mb.program([mb.tone(0)])], samples=waves(1), records=[mb.music_record()]))
@@ -576,7 +578,7 @@ def file_steps(d):
     return [(r.what, r.argument, r.result if r.what == 2 else 0) for r in d.sim.trace("file") if r.what != 3]
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def bank_files(d):
     """0x02 on both services, at the beginning of a file and inside it."""
     d.start()
@@ -606,7 +608,7 @@ def no_such_file(d):
     state(d, "after")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES), options=dict(root=tempfile.gettempdir()))
 def files_that_end_too_soon(d):
     """In the container, in each part, in the header of the sequences and in the sequences."""
     d.start()
@@ -625,7 +627,7 @@ def files_that_end_too_soon(d):
     d.ticks(4)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def files_of_the_disc(d):
     """cdrom0: names. The disc has no bank as a file."""
     d.start()
@@ -680,7 +682,7 @@ def no_memory_for_the_samples(d):
     d.check("free again", still_free(d, 0x100), True)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"), options=dict(root=tempfile.gettempdir()))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.7m"), options=dict(root=tempfile.gettempdir()))
 def no_memory_for_sequences(d):
     """Of a bank, which goes again with its samples, and alone."""
     d.start()
@@ -695,7 +697,7 @@ def no_memory_for_sequences(d):
     d.check("free again", still_free(d, 0x1000), True)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1"))
+@scenario(versions=("3.0.0", "3.0.1", *SEQUENCES))
 def little_iop_memory_for_music(d):
     """The samples' buffer is given back before the sequences need the memory."""
     d.start()
@@ -706,7 +708,7 @@ def little_iop_memory_for_music(d):
     d.ticks(4)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def no_samples_from_iop_memory(d):
     """0x59 with an empty part 2."""
     d.start()
@@ -745,7 +747,7 @@ def place_of_the_samples(d):
                 state(d, f"{case} unloaded")
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def place_of_the_samples_taken(d):
     """An address in use fails; one that the header names is not looked at when another is given."""
     d.start()
@@ -759,7 +761,7 @@ def place_of_the_samples_taken(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def size_of_the_samples_too_small(d):
     """The load goes on with the size given; part 2 is sent whole."""
     d.start()
@@ -773,7 +775,7 @@ def size_of_the_samples_too_small(d):
         state(d, "unloaded")
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def packet_for_music(d):
     """0x5C and export 114 with a music bank: by index only; the volume of the flags."""
     d.start()
@@ -791,7 +793,7 @@ def packet_for_music(d):
 
 # ---- export 106 ----
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24", "3.1.7"))
 def data_of_a_sound(d):
     """By index and by name, in one bank or, without a bank's name, in all; and what is not found."""
     d.start()
@@ -811,7 +813,7 @@ def data_of_a_sound(d):
 
 # ---- the disc ----
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_reads_of_a_music_bank(d):
     """Which sectors are read, in how many reads, for a bank in three parts."""
     d.start()
@@ -826,7 +828,7 @@ def disc_reads_of_a_music_bank(d):
     state(d, "unloaded")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_reads_of_a_block_bank(d):
     d.start()
     _, block = DISC[d.version]
@@ -836,7 +838,7 @@ def disc_reads_of_a_block_bank(d):
     d.ticks(60)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_byte_offsets(d):
     """A sector less and 2048 bytes more is the same place."""
     d.start()
@@ -851,7 +853,7 @@ def disc_byte_offsets(d):
     d.check("last error", d.cmd(0x52))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_sequence_file(d):
     """Sequences alone: useless before their bank is there; the sector in the buffer is not read twice."""
     d.start()
@@ -871,7 +873,7 @@ def disc_sequence_file(d):
     d.ticks(100)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_errors(d):
     """A read fails in each part of a load; the load after it is good."""
     d.start()
@@ -885,7 +887,7 @@ def disc_errors(d):
     d.check("good: last error", d.cmd(0x52))
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_reads_with_streaming_on(d):
     """With command 0x2A the reads are cut into halves of its buffer."""
     d.start()
@@ -897,7 +899,7 @@ def disc_reads_with_streaming_on(d):
     d.ticks(10)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.8", "3.0.0", "3.0.1"), iso=True)
+@scenario(versions=tuple(DISC), iso=True)
 def disc_byte_reader(d):
     """Export 98 at every kind of place and size."""
     d.start()

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What pre-release 24 of version 3.1.4 leaves out, and what is only in it (docs/spec/10-module.md, 40-banks.md)."""
 import grains
+import harness
 import sc_module3 as module
 from harness import scenario
 from sc_banks import effects, play

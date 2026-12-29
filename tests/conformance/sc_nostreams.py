@@ -72,7 +72,7 @@ def transfer_channels(d):
     call(d, 89, 1)
 
 
-@scenario(versions=("3.1.4p24",))
+@scenario(versions=(NONE,))
 def ring_commands(d):
     d.start()
     errors(d)

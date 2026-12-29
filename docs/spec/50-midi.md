@@ -587,4 +587,82 @@ Sequences are gone altogether:
 - A music bank with sequences loads without them, whatever their version, and error 0x82 is reported. Its
   handle is good.
 
-Otherwise as 3.1.3.
+Otherwise as 3.1.3. All of this holds for the build of 3.1.7 without music, too.
+
+## 3.1.7 with music
+
+The same version was also built with music, for *Ratchet & Clank: Size Matters*. In this build the player of PAL
+is back, and the sections "2.9.13", "3.1.3" and "3.1.4" of this page do not hold: everything is as in PAL but for what
+follows. For all else, block sounds, streams, voices, the lock, it is 3.1.7. The scenarios are in `sc_midi.py`
+and `sc_music3.py`, where the version is called 3.1.7m. No music for this build is known: the banks on the
+game's disc are block banks.
+
+As in PAL, tone sounds (kinds 1 to 3) do not play.
+
+### Data
+
+**Version 2.** The s16 at +4 of a group block must be 2 or above. A group with a lower one is refused, as in
+3.1.3 ([40-banks.md](40-banks.md)). In a sequence block, on its own or in a group, the number is not looked at.
+
+What has changed is the room that a part has in its sequence block for its state: 184 bytes at +0x2C, not 176.
+So the events of a part of a group begin at 0xE4 at the earliest. The offset of the events, at +0x18, counts as
+before; all else in both blocks is where it was.
+
+**The byte at 0xE4 of a part is set to 0** when the part starts and at each rewind, as the one at 0xDC was. If
+the events begin there, the first delta time reads as 0. If they begin further on it counts as it is. A sequence
+of kind 4 is not touched, also when its data is a part of a group.
+
+A group of the old layout with the number 2 written into it is taken, but the state then lies over the first
+eight bytes of its events, and nothing useful is played. What a replacement does with such a group is free, as
+long as it stays within its memory. A lone sequence block plays with events from 0x28 on, for its state is
+not kept there.
+
+### Playing
+
+**Level.** All factors are squared, but velocity and channel volume only as one. With q(x) = trunc(x * x / 127),
+and every division dropping its remainder, in this order:
+
+    a = velocity * channel volume / 127
+    b = 258 * q(a) * q(tone volume) / 127
+    c = b * q(instrument volume) / 127
+    level = c * q(sound volume) / 127, at most 32766
+
+The pair of volumes and the volume channel are as [20-voices.md](20-voices.md) says for 3.1.7. The sound's
+volume itself is still a number up to 127, made from the command's in the same way as in PAL. One below 0 at the
+start is not caught, as in PAL, but as it is squared the music plays without the reversed phase: -1024 sounds like
+1024, and -4000 is as loud as the limit allows. The angle is the same sum.
+
+**A track without time.** If a sequence comes to the end of its track twice in the same tick, error 0x80 is
+reported and it ends, whatever its repeat count is. So a track of no time that is to be played once ends as
+before, any other one ends with the error in its first tick, and its notes are not heard if it also lets them
+go. A track with some time in it can meet this as well: at 5 pulses of 480 to the quarter note and a tempo of
+342857, which is less than a tick, it is only a question of when. 12 pulses, two ticks, never meet it. This also
+holds for a rewind and an end in the tick in which the sequence starts.
+
+**Stopping.** As in PAL the handle of a sequence or group is stale at once, and its voices die away by
+themselves; what 3.1.4 and 3.1.7 changed for block sounds, that a stopped one keeps its handle, does not hold
+for music. A stop of a group stops its parts first. A **fade to -4 of a group stops the parts too**, so the
+fault of PAL is gone. 0x61 stops music, like 0x15.
+
+**Ramps** are as in PAL, not as for the block sounds of 3.1.7 ([30-sounds.md](30-sounds.md)): numbers are on the
+scale of 127, a new volume by 0x1B does not end a volume ramp, which goes on from there, and a step to 0 or below
+does not end it either, so that one from -800 to 500 arrives. That a ramp of a group's volume goes to 0 whatever
+goal is given is still so. Two things are new. Mode 4 of 0x22 takes ticks as the time for a change of 127, as for
+streams, and the ramps are given back when the music ends.
+
+**Voices.** A voice that is taken is silent at once. Channels that music plays on trigger duckers, but not while
+it is paused.
+
+**The voice lock.** While another thread has it, these commands wait if they are for music that plays: 0x13, 0x14,
+0x15, 0x16, 0x18, 0x1B, 0x20, 0x21 with flag 1, 2 or 8, 0x22 and 0x23 with ticks 0, 0x61, and 0x06 for its bank;
+0x17 if something is paused. Starting music does not wait, nor do 0x19, 0x1D to 0x1F, 0x24, 0x25, 0x27 to 0x29,
+0x5D to 0x5F and a ramp with ticks.
+
+**Costs.** In instructions of the simulator, for a group of one part: 472 in a tick without an event (PAL 371),
+about 1,300 in one with one event (1,090), 1,700 with a note that starts (1,450).
+
+**The rest** is as in PAL: limits (32 sequences, 4 groups), the results of a start and their errors 0x1C, 0x1D
+and 0x59, time, events and controllers with their errors 0x4E, 0x60, 0x61, 0x62 and 0x68, scripts (the test 0x01
+with its fault, and no new operation), registers that a group finds as the last one left them, 0x28, 0x29 with
+error 0x5C, 0x5D to 0x5F on groups, and the exports for music by hand (81 to 86). The global registers of block
+sounds (0x66, 0x67) are others; scripts do not reach them.

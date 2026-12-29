@@ -12,8 +12,8 @@ import sc_voices as old
 from harness import scenario
 from sc_voices import FREE, LINES, effect_bank, expect, mark, plain, play, registers, tone, trunc, writes
 
-NEW = ("3.1.3", "3.1.4", "3.1.4p24")
-FROM_13 = ("2.9.13", "3.1.3", "3.1.4", "3.1.4p24")
+NEW = ("3.1.3", "3.1.4", "3.1.4p24", "3.1.7")
+FROM_13 = ("2.9.13", *NEW)
 FULL = 0x10000
 CURVE = old.NEW_CURVE
 
@@ -210,7 +210,7 @@ def what_triggers_a_ducker(d):
     expect(d, "over", sounding, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def ducked_voices_are_written_once(d):
     """Two duckers that move in the same run: each voice gets its volumes once, in every fourth tick."""
     d.start()
@@ -230,7 +230,7 @@ def next_run(d):
     d.ticks(4 - d.cmd(0x41) % 4)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=(*FROM_13, "3.0.0", "3.0.1"))
 def duckers_at_random(d):
     """Which voices are written in each run and with what: each channel's lowest level, if its factor has changed. In
     2.9.13 to 3.0.1 only if a ducker that is on was triggered or on its way back, and in the last two not without a voice."""
@@ -372,7 +372,7 @@ def paused_voices_stay_silent(d):
 
 # ---- taking a voice ----
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *NEW))
 def silent_when_taken(d):
     """A voice is silent from the moment it is taken, whoever takes it, and what it played is not heard on."""
     d.start()
@@ -395,7 +395,7 @@ def silent_when_taken(d):
             *[("LSAX[0]", 0x5000)] * (d.version == "3.0.0"), ("SSA[0]", 0x5040), ("ADSR1[0]", 0xF), ("ADSR2[0]", FREE)])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def split(d):
     """Command 0x0D as before; reserving the voices leaves them silent. Without reverb the mixer stays as it is."""
     d.start()
@@ -432,7 +432,7 @@ def voices_a_stream_has_left(d):
         d.ticks(4)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def priority_of_a_byte(d):
     """With a game volume below 0 the priority that falls with it goes round below -128, and one below 0 neither steals nor
     is stolen."""
@@ -469,23 +469,33 @@ def lock_belongs_to_a_thread(d):
     expect(d, "taken", [d.cmd(0x43) for _ in range(3)], [1, 1, 1])
     d.ticks(6)
     expect(d, "held", d.cmd(0x41) - before, 0)
-    d.cmd(0x46)
-    d.ticks(1)
-    expect(d, "one release", d.cmd(0x41) - before, 7)
+    if d.version < "3.1.7":        # one release is enough
+        d.cmd(0x46)
+        d.ticks(1)
+        expect(d, "one release", d.cmd(0x41) - before, 7)
+    else:                           # as many as it was taken
+        d.cmd(0x46)
+        d.cmd(0x46)
+        d.ticks(1)
+        expect(d, "two releases", d.cmd(0x41) - before, 0)
+        d.cmd(0x46)
+        d.ticks(1)
+        expect(d, "three releases", d.cmd(0x41) - before, 8)
     d.cmd(0x43)
     before = d.cmd(0x41)
     h = play(d, bank)               # takes the lock and gives it back
     d.ticks(4)
-    expect(d, "ticks after a sound", d.cmd(0x41) - before, 4)
+    expect(d, "ticks after a sound", d.cmd(0x41) - before, 4 if d.version < "3.1.7" else 0)
     d.cmd(0x46)
     d.ticks(2)
     d.check("sounds", d.playing(), [0])
     d.cmd(0x15, h)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def lock_of_another_thread(d):
-    """Export 71 fails while another thread has the lock. Anyone can release it."""
+    """Export 71 fails while another thread has the lock. 3.1.3 and 3.1.4 let anyone release it; 3.1.7 reports error 0x84 and
+    keeps it."""
     d.start()
     call = lambda n, *a: d.sim.call("snd989", n, *a)
     d.sim.call("snd989", 100, d.sim.callback(1, args=4))
@@ -494,12 +504,13 @@ def lock_of_another_thread(d):
     before = d.cmd(0x41)
     call(74)
     d.ticks(3)
-    expect(d, "ticks", d.cmd(0x41) - before, 3)
-    expect(d, "errors", [r.a0 for r in d.sim.trace("callback")], [])
-    expect(d, "now", call(71, 0, 0), int(True))
+    freed = d.version < "3.1.7"
+    expect(d, "ticks", d.cmd(0x41) - before, 3 if freed else 0)
+    expect(d, "errors", [r.a0 for r in d.sim.trace("callback")], [] if freed else [0x84])
+    expect(d, "now", call(71, 0, 0), int(freed))
 
 
-@scenario(versions=("3.1.4", "3.1.4p24"))
+@scenario(versions=("3.1.4", "3.1.4p24", "3.1.7"))
 def pair_by_export(d):
     """Export 131 at all angles and modes, with every sign of the pair that was there."""
     d.start()
@@ -520,7 +531,6 @@ def pair_by_export(d):
             expect(d, f"mode {mode}, quiet {quiet}", wrong[:3], [])
 
 
-KEYED_OFF = (0x15, "sound"), (0x61, 1), (0x5E, "sound", 0, 1)
 CHANGES = ((0x09, 3, 0x200), (0x11, "bank", 1, 0x400, 0, 0, 0), (0x13, "sound"), (0x14, "sound"), (0x15, "sound"), (0x16, 1),
            (0x18,), (0x1B, "sound", 0x300, 0), (0x1E, "sound", 5), (0x1F, "sound", 5), (0x20, "sound", 5),
            (0x21, "sound", 1, 100, 0, 0, 0), (0x22, "sound", 0, 0, 0), (0x24, "sound", 10, 0), (0x25, "sound", 10, 0),
@@ -533,7 +543,7 @@ OTHERS = ((0x0A, 3), (0x0F, 1, 1, 1), (0x16, 8), (0x10, 1, 1, 10, 1), (0x19, "so
 @scenario(versions=NEW)
 def commands_that_release_the_lock(d):
     """In 3.1.3 a command that changes a sound or a channel's volume at once releases the lock that 0x43 has taken; in 3.1.4 not
-    the first stop of a sound with a voice."""
+    the first stop of a sound with a voice, in 3.1.7 none."""
     d.start()
     for commands in CHANGES, OTHERS:
         for command in commands:
@@ -544,10 +554,13 @@ def commands_that_release_the_lock(d):
             before = d.cmd(0x41)
             d.cmd(*[names.get(x, x) for x in command])
             d.ticks(3)
-            expect(d, " ".join(map(str, command)), d.cmd(0x41) > before, commands is CHANGES and command[0] not in {"3.1.4": (0x15, 0x18, 0x61, 6), "3.1.4p24": (0x15, 0x61)}.get(d.version, ()))
+            expect(d, " ".join(map(str, command)), d.cmd(0x41) > before, commands is CHANGES and d.version < "3.1.7" and command[0] not in {"3.1.4": (0x15, 0x18, 0x61, 6), "3.1.4p24": (0x15, 0x61)}.get(d.version, ()))
             d.cmd(0x46)
             d.cmd(0x18)
             d.cmd(6, bank) if command[0] != 6 else None
+
+
+KEYED_OFF = (0x15, "sound"), (0x61, 1), (0x5E, "sound", 0, 1)
 
 
 @scenario(versions=NEW)
@@ -558,7 +571,7 @@ def commands_that_wait_for_the_lock(d):
     lock, unlock = (d.sim.function("snd989", n) for n in (library.LOCK, library.UNLOCK))
     hold = library.caller(d, (lock, 1), (d.sim.function("thbase", 33), 30000), (unlock, 0))
     goes_on = {"3.1.3": (), "3.1.4": ((0x15, "sound"), (0x18,), (0x61, 1), (0x5E, "sound", 0, 1), (6, "bank")),
-               "3.1.4p24": KEYED_OFF}[d.version]
+               "3.1.7": KEYED_OFF, "3.1.4p24": KEYED_OFF}[d.version.number]
     commands = [c for c in CHANGES if c not in goes_on]
     for waits, group in (True, commands), (False, (*OTHERS, *goes_on, (0x15, stale), (0x1B, stale, 0x300, 0), (0x43,),
                                                        (0x11, "bank", 99, 0x400, 0, 0, 0), (6, "other"))):
@@ -597,7 +610,7 @@ def lock_with_interrupts_off(d):
     expect(d, "not by a command", d.cmd(0x43), 0)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("3.0.0", "3.0.1", *FROM_13))
 def exports(d):
     """States of voices, keys by hand and the pan of MIDI."""
     d.start()
@@ -621,7 +634,7 @@ def exports(d):
     d.cmd(0x15, h)
 
 
-@scenario(versions=("3.1.4", "3.1.4p24"))
+@scenario(versions=("3.1.4", "3.1.4p24", "3.1.7"))
 def volume_exports(d):
     """Exports 130 to 132: the pan table in use, a pair of volumes from three volumes and three angles, and what a
     channel's volume makes of a value."""
@@ -684,7 +697,7 @@ def reverb_waits_for_a_channel(d):
     d.ticks(12)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=[v for v in ("3.0.0", "3.0.1", *FROM_13) if v not in harness.NO_REVERB])
 def reverb_type_of_a_fresh_driver(d):
     """No type at all, -1, is what a core has after the start: it is passed on and changes nothing."""
     d.start()

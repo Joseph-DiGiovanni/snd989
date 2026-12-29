@@ -1134,10 +1134,10 @@ for 3.1.3 has to do the same.)
 way; then the numbered steps below.
 
 So the sounds above are stopping already while the release part of one below runs, but a sibling that has not
-had its turn is not. That matters if the part goes over with `0x08` to a record with a limit that a sound above
-plays. In 3.1.4 it counts, but if it is chosen it is left alone, and the one below goes over. In 3.1.3 it does
-count; if it is chosen it is stopped the second time, so its own release part is not played, and the fault of
-`0x08` below comes on top.
+had its turn is not. That matters if the part goes over with `0x08` to a record with a limit that a sound
+above plays. In 3.1.7 that one does not count and is not chosen. In 3.1.4 it counts, but if it is chosen it is
+left alone, and the one below goes over. In 3.1.3 it does count; if it is chosen it is stopped the second
+time, so its own release part is not played, and the fault of `0x08` below comes on top.
 
 1. If silence is asked for ("stop all", unloading, export 30 with silence), **the release part does not run**.
    The oscillators are unlinked and the voices silenced. As this holds for all sounds below too, none of them
@@ -1214,8 +1214,8 @@ only grains that use none of them can be relied on. **Record changed** (export 1
 parent and passes the volume down the tree; the fault with oscillator 0 is still there, and a replacement has
 to do the same.
 
-**End the grains** (export 128: handle): keys off the voices of a sound and lets go of them, in 3.1.4
-too, and runs no more of its grains. The sound's children go on, and it with them. If it has none it
+**End the grains** (export 128: handle): keys off the voices of a sound and lets go of them, in 3.1.4 and
+3.1.7 too, and runs no more of its grains. The sound's children go on, and it with them. If it has none it
 ends in its next turn, and its release part, if it has one, is played then. A sound that has run its grains
 already and only waits loses its voices as if they had ended: without children, or with a sound above it, it
 is gone in the call, without its release part, and a parent that only waits for it too.
@@ -1277,7 +1277,7 @@ heard, on its own: a later stop, pause or volume of the parent does not reach it
 stopping already. One without a voice is freed, or waits for its children if some of them stay. One with a
 voice, paused or not, is **only keyed off**: its grains end, no release part runs, and it stays with its
 handle until its voices have died away. "Stop all" then silences all 48 voices, which ends these sounds after
-all, so it does not write each voice twice as in 3.1.3. For what is left after an unload see
+all, so it does not write each voice twice as in 3.1.3 and 3.1.7. For what is left after an unload see
 [40-banks.md](40-banks.md).
 
 **Oscillators outlive a shutdown.** As the unloading in a shutdown only keys off what plays, the oscillators
@@ -1318,11 +1318,34 @@ the old format and are refused.
 
 ## 3.1.4, pre-release 24
 
-As in 3.1.4 with one difference:
+As in 3.1.4 with one difference, which 3.1.7 has too:
 
 **Stopping with silence** (export 30 with silence, unloading, "stop all") silences every sound at once, as in 3.1.3,
 and frees it. So no oscillator is left after a shutdown.
 
-All else is as in 3.1.4: the grains `0x0A` and `0x0B` are unknown and fail with error 0x5F, a sound that gives
-way to itself needs a release part for its tones and children to stay out, and sounds that are being stopped
-count for the limits.
+All else is as in 3.1.4 and not as in 3.1.7: the grains `0x0A` and `0x0B` are unknown and fail with error 0x5F, a
+sound that gives way to itself needs a release part for its tones and children to stay out, and sounds that are being
+stopped count for the limits.
+
+## 3.1.7
+
+The version of *Sly 3: Honor Among Thieves*. Differences from 3.1.4:
+
+**New grains.** Both have their arguments in the grain data and take no time:
+
+| Type | Arguments | What it does |
+|---|---|---|
+| `0x0A` | s16 ducker @0, s16 channel that triggers it @2, s32 mask @4, s32 level @8, s32 time down @12, s32 time up @16 | sets a ducker as command `0x60` does ([20-voices.md](20-voices.md)); -1 for the channel switches it off. A number outside 0 to 3 does nothing. It stays set when the sound is over |
+| `0x0B` | five s32: mask of cores @0, type @4, depth @8, delay @12, feedback @16 | sets the reverb as command `0x50` does. The depth is on the scale of 1024: *depth* x 32767 / 1024. For each of the last four, -1 means what the core has now: core 1 if the mask is 2, else core 0; for the depth its left side |
+
+**Stopping with silence** silences every sound at once, as in 3.1.3, and frees it. So no oscillator is left
+after a shutdown.
+
+**Giving way** no longer needs a release part: a sound with flag 2 that starts its own record goes on from
+grain 0 as in 3.1.4, but its tones and children stay out in any case.
+
+**Limits** do not see sounds that are being stopped ([30-sounds.md](30-sounds.md)).
+
+**The disc** has 39 different block banks, with 13,572 sounds and 109,536 grains: the types of *Sly 2* and
+`0x23` and `0x24` (4 each); 6 of type `0x2B`, 43 of `0x09`. None has `0x0A` or `0x0B`. Some 2,000 tones have
+flag 0x40, which this driver does not read.

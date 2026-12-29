@@ -99,7 +99,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it")
-    p.add_argument("--version", type=harness.Version, choices=[v for v in harness.VERSIONS if v >= "3.1.3"], default="3.1.4p24")
+    p.add_argument("--version", type=harness.Version, choices=[v for v in harness.VERSIONS if v >= "3.1.3"], default="3.1.7")
     a = p.parse_args()
     found = [rows(m, a.version) for m in (a.reference, a.module) if m]
     print(f"{'export':32}" + "  instructions   held" * len(found))

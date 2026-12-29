@@ -170,7 +170,7 @@ stands behind the command that does the same.
 |---|---|
 | `00` (4) | does not run before the driver has started |
 | `01` (5) | up to 3.0.1 held to the end; from 3.1.3 on held only while sounds are stopped, and the tick goes on until the timer is ended |
-| `02` to `05`, `57`, `59`, `6A` (9, 10, 12, 13, 111, 113, 129), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
+| `02` to `05`, `57`, `59`, `6A` (9, 10, 12, 13, 111, 113, 129), loads; `07`, `08`, `52` (14, 15, 103); 98, 118, 133 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
 | `0A` to `0F`, `10`, `4E`, `50`, `51`, `53`, `60`, `64` (17 to 23, 96, 101, 102, 119, 123); 84, 92, 130, 131, 132 | not held |
@@ -618,8 +618,8 @@ suspended, and the thread sleeps on a semaphore, signaled when a transfer ends, 
 is over. Sizes are multiples of 16 and addresses on the main processor must be too.
 
 *Defect:* one semaphore serves all threads, so that a thread can take the signal meant for another, which then
-sleeps until the next transfer of anyone ends. From 3.1.3 on this can hang the driver, as was seen in 3.1.3,
-with a bank load that waits for a data read ([70-streams.md](70-streams.md), "Who does what, and when").
+sleeps until the next transfer of anyone ends. From 3.1.3 on this can hang the driver, as was seen in 3.1.3 and
+3.1.7, with a bank load that waits for a data read ([70-streams.md](70-streams.md), "Who does what, and when").
 
 ### The status packet
 
@@ -984,8 +984,7 @@ of one tone (1204), 186 for its `1B` (198).
 
 ## 2.8.2
 
-The differences from US, which is 2.9.3. The version of a prototype of *Sly Cooper*, of May 19, 2002; it has music.
-`sc_v282.py` checks what this version alone does, and nearly all scenarios of
+The differences from US, which is 2.9.3. The version of a prototype of *Sly Cooper*, of May 19, 2002; it has music. `sc_v282.py` checks what this version alone does, and nearly all scenarios of
 `sc_module.py` and `sc_library.py` hold for it too.
 
 **The module.** Module version 2.8 (`0x0208`); the library `snd989` has version 1.8. The banner names the
@@ -1346,8 +1345,7 @@ type 4 are stale. The start parameter `stream_priority` is read and not used.
 
 The version of *Sly 2: Band of Thieves*, built March 22, 2004. The banner has the version as 3.1.3a and says
 that there is no MIDI in it. It is without music and tone sounds, and with a new bank format. This section gives
-the differences from PAL; those that 2.9.13 has already are named in both. What is not named here is as in PAL:
-arguments and defaults, both services and their buffers, the batch
+the differences from PAL; those that 2.9.13 has already are named in both. What is not named here is as in PAL: arguments and defaults, both services and their buffers, the batch
 command, tick rate, stacks, priorities, memory kinds, `limit_2meg`, the sound chip's memory with its defects,
 the status packet and the extensions.
 
@@ -1434,9 +1432,9 @@ original's calls take longer there than their number of instructions suggests *(
 replacement has to give the same results; how long its calls take is its own choice, and it does not have to be
 slowed down.
 
-3.1.3 and pre-release 6 hold it in the same places. Their numbers differ by less than 2 in 100, except: a ramp of 41
-takes 263 in 3.1.3 and pre-release 6, and the first stop of a sound with a voice (29) takes 1977 in 3.1.3, as it
-takes the voice lock, too.
+3.1.3, pre-release 6 and 3.1.7 hold it in the same places. Their numbers differ by less than 2 in 100, except: a
+ramp of 41 takes 263 in 3.1.3 and pre-release 6; the first stop of a sound with a voice (29) takes 1977 in 3.1.3, as
+it takes the voice lock, too; and 74 takes 30 in 3.1.7.
 
 **The waits of 33 ms** are 33,000 µs, but for the one for a transfer channel in `0E` and `50`, which is 33,333 µs.
 
@@ -1590,7 +1588,7 @@ that were not caught before report it too ([60](60-blocks.md)). New:
 The driver of *Jak 3*, built September 9, 2004. The banner gives the version as 3.1.4, pre-release 24, and says that it
 has neither music nor streams. What is not named here is as in 3.1.4 above, which is pre-release 6: startup with
 its flags and first register writes, the tick, threads and their priorities, services, extensions, the status packet,
-the sound chip's memory. 
+the sound chip's memory. The sections "3.1.7" compare with pre-release 6 too; what 3.1.7 has of this version is said here.
 
 **No streams, no ring, no reverb.** There are still 107 commands and 133 exports with the same numbers. These do
 nothing at all, and nothing is kept of their words:
@@ -1620,11 +1618,93 @@ nothing at all, and nothing is kept of their words:
 **It needs** sysmem 1.1 and sysclib 1.3. The other libraries are asked for in the versions of 3.1.3. The exports of
 libsd and cdvdman that only streams, the ring and reverb use are not imported.
 
-**Shutdown** writes 0 to the volumes of the voices of block sounds that play, are paused or are being stopped,
-and nothing for the reverb. After VOLL and VOLR come KOFF for both cores, VMIXL and VMIXR of core 0, then of
-core 1, and MVOLL and MVOLR of core 1.
+**Shutdown** writes 0 to the volumes of the voices of block sounds that play, are paused or are being stopped, as
+3.1.7 does, and nothing for the reverb. After VOLL and VOLR come KOFF for both cores, VMIXL and VMIXR of core 0, then
+of core 1, and MVOLL and MVOLR of core 1.
 
-**The voice lock.** Export 74 is as in pre-release 6. So is the lock, but for `18` and `06`
-([20-voices.md](20-voices.md)).
+**The voice lock.** Export 74 is as in pre-release 6. So is the lock, but for `18` and `06` ([20-voices.md](20-voices.md)).
 
 **Memory.** After the start 44,544 bytes more are free on the IOP than with pre-release 6.
+
+## 3.1.7
+
+The version of *Sly 3: Honor Among Thieves*, built January 26, 2005. What is not named here is as in 3.1.4:
+startup with its flags, the tick, threads, services, extensions and the status packet.
+
+It asks for sysmem 1.2, as 3.1.3 does. From libsd it takes sceSdCleanEffectWorkArea (ordinal 31) in place of
+sceSdClearEffectWorkArea. It still asks for version 1.5 of libsd, as all versions do, so the version does not show
+that a `LIBSD.IRX` is too old and lacks the function.
+
+**Sound chip memory.** The list is guarded by a lock that belongs to a thread, not by disabled interrupts. All
+results are the same, and exports 75 and 76 work in an interrupt handler too, but not while a thread is at work on
+the list: the processor then stops for good *(read, not run)*. A replacement may leave the interrupts disabled for
+that time, as before.
+
+**Shutdown.** *Defect:* it waits forever if it comes while a core's reverb memory is being cleared, that is from the
+tick after the type was set until the effect is switched on. In the same tick, or later, it does not. A
+replacement waits for the end of the clearing.
+
+The order of the shutdown's writes and what export 8 does are as in 3.1.3; VOLL and VOLR are written with 0 for
+block sounds that play, are paused or are being stopped. All waits of 33 ms are 33,000 µs.
+
+**Commands.** There are 107 as before, with the same arguments and results, except:
+
+| No. | In 3.1.7 | Page |
+|---|---|---|
+| `0E`, `50` | do not wait: the tick clears the reverb's memory | [20](20-voices.md) |
+| `46` | releases the voice lock once; it must be sent as often as `43` | 20 |
+| `6A` | 1 for every piece but the last | [40](40-banks.md) |
+
+**Exports.** There are 134, 0 to 133. As in 3.1.4, except:
+
+| Ord. | Now | Page |
+|---|---|---|
+| 74 | only for the thread that has the lock; else error `0x84` | 20 |
+
+New:
+
+| Ord. | Function | Page |
+|---|---|---|
+| 133 | read from the main processor's memory and wait: (address there, void *to, bytes); the bytes, or 0 if it could not be read | this |
+
+Export 133 takes any address and size and writes nothing outside the bytes asked for. The transfers are of whole
+units of 16 bytes at multiples of 16; those that are only wanted in part, at the beginning and the end, go
+through a buffer of the driver's. *Defect:* if the address is not a multiple of 16 and the bytes, none included,
+end before the end of the same unit, memory is overwritten until the module crashes. From the start of a unit any
+size is right. A replacement copies what was asked for.
+
+**Errors.** One is new:
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `84` | the voice lock is released by a thread that does not have it | | 20 |
+
+## 3.1.7 with music
+
+Built 22 seconds before the other. The banner is the same without the lines that say that there is no music. The
+module asks for the same libraries in the same versions, and module and library have the same version numbers,
+threads and stacks. There are as many commands and exports, and all that 3.1.7 says holds, except that these are
+there as in PAL:
+
+| Command | Export | | Page |
+|---|---|---|---|
+| `04`, `05`, on both services | 12, 13 | load sequences | [40](40-banks.md) |
+| `07` | 14 | unload them | 40 |
+| `11`, `12`, `5C` | 24, 114 | start music, too | [50](50-midi.md) |
+| `28`, `29` | 45, 44 | a register of a group | 50 |
+| `5D` to `5F` | 115 to 117 | for groups, too | 50 |
+| `26`, `27` | 47, 46 | the level, which scripts test | 50 |
+| | 81, 82, 83, 85, 86 | [music by hand](#music-by-hand) | 50 |
+
+**Errors.** Those of music, `1C`, `1D`, `4E`, `59`, `5C`, `60` to `62` and `68`, and `13` and `79` for banks,
+are used again, `82` is not. New:
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `80` | a sequence has come to the end of its track twice in a tick; it ends | | 50 |
+
+**Shutdown** ends music and unloads its sequences. The writes are the same: nothing is written for the voices of
+music but the `KOFF` for all.
+
+**Memory.** The module takes 179,976 bytes when loaded, against 158,472 without music, state for 32 sequences
+and 4 groups included.

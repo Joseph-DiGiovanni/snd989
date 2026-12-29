@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The plans of fuzz.py for versions 3.1.3 and 3.1.4: random banks of the 8-byte grains, streams from the disc, from
-memory and from rings with a control block, and random commands.
+"""The plans of fuzz.py for versions 3.1.3 to 3.1.7: random banks of the 8-byte grains, streams from the disc, from
+memory and from rings with a control block, and random commands. In 3.1.4p24 there are no streams, reads, rings and
+reverb, whose commands do nothing.
 
 A plan keeps away from what docs/spec asks a replacement to do differently, and only from that:
 
@@ -8,7 +9,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   chip memory at an address is only taken where it is free, and memory is freed once.
 - 20-voices.md: volume channels, voices and reverb types that exist; no tones of priority 127, and none
   that the volume can give it (flags 2 and 4, and over 81); exported 90 and 91
-  only for voices reserved with priority 127; twelve ticks pass after each change of a reverb type, a voice is given back only if nobody can have taken it; the voice lock is not held while a
+  only for voices reserved with priority 127; twelve ticks pass after each change of a reverb type, and the grain
+  0x0B keeps the type; a voice is given back only if nobody can have taken it; the voice lock is not held while a
   stream plays.
 - 30-sounds.md: ramps of the pan go to 0 to 359.
 - 30-sounds.md, 60-blocks.md: "stop all" only in plans whose banks have no release parts that start children or
@@ -17,8 +19,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
 - 10-module.md, "Data to the main processor": no bank is loaded while a data read is under way.
 - 40-banks.md: the memory of an unloaded bank and its sequences stays as it was, since voices that die away read there.
   The grains of a bank share no tones. A piece of a bank brings at least the bytes that are missing to 16, and the
-  first one all that is in front of part 1. A bank's place belongs to the caller only if he gives it. In 3.1.4 no
-  music bank has sequences, whose memory is lost.
+  first one all that is in front of part 1. A bank's place belongs to the caller only if he gives it. From 3.1.4 on no
+  music bank has sequences, whose memory is lost, but in the build with music.
 - Of the seeds up to 3000 the odd ones load no bank after streaming is set up, and in the even ones transfers to the
   sound chip take no time. While the ring has a channel, a reverb type is set for one core at a time, and for none if
   streaming is set up. The main processor's memory is read at once, so that no command comes in between.
@@ -37,10 +39,10 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   behind another only with flag 8; no loops of files with a header offset over 1984. No VPK is played
   after a file that comes directly from the IOP's memory (0x800), until streaming is set up anew, and no such file
   once a VPK has been queued, which gets its buffers later. Files of ragged
-  size are chosen as in plans.py, but may loop. A VPK
+  size are chosen as in plans.py, but may loop. Before 3.1.7 a VPK
   from a ring has the buffers for itself: if its own do not begin with the one that has its header, the original
   goes on in some other memory.
-- 70-streams.md, 80-ring.md: no ring is opened while a stream plays, and a plan ends where the ring has stopped
+- 70-streams.md, 80-ring.md: before 3.1.7 no ring is opened while a stream plays, and a plan ends where the ring has stopped
   the streams for good.
 - 80-ring.md: neither another ring nor a shutdown after one in voice mode.
 
@@ -66,12 +68,12 @@ import plans
 import sc_banks3
 import sc_streams as streams
 from plans import BANK_SECTORS, DISC_BANKS, OFFSETS, POOL, UNCHANGED, offset_of
-from sc_grains3 import branch, copy_register
+from sc_grains3 import branch, copy_register, set_ducking, set_reverb
 from sc_sounds3 import LIMITED, OLDEST, QUIETEST, limited
 
 PAUSE, OFF_TICKS = 100e-6, 17e-6     # seconds between two commands, and how far they keep from a tick
 NEAR = 500e-6       # seconds, as in plans.py: here a command may come between two pieces of a file from main memory
-MID, PRE24 = "3.1.4", "3.1.4p24"
+MID, PRE24, LAST = "3.1.4", "3.1.4p24", "3.1.7"
 CUED, REVERB, LOOP, NOT_AHEAD, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME = 1, 2, 4, 8, 0x10, 0x20, 0x40
 DISC, IN_IOP, IN_EE = 0, 0x800, 0x2000
 RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000
@@ -135,6 +137,7 @@ def oscillator(r, delay):
 
 def plain_grain(r, delay, version, kept, slow):
     """One that neither jumps nor concerns another sound."""
+    new = version >= LAST
     return r.choice([
         lambda: tone(r, delay, kept, slow), lambda: tone(r, delay, kept, slow), lambda: tone(r, delay, kept, slow),
         lambda: tone(r, delay, kept, slow), lambda: oscillator(r, delay), lambda: oscillator(r, delay),
@@ -150,8 +153,10 @@ def plain_grain(r, delay, version, kept, slow):
         lambda: g.key_off(delay), lambda: g.silence(delay),
         lambda: g.test(register(r), r.randint(0, 3), byte(r), delay),
         lambda: (7, delay, struct.pack("<ii", EXTENSION, r.choice([0, 0, 1, 1, 4])) + bytes(24)),
-        lambda: g.wait(max(delay, 0)),
-        lambda: g.wait(max(delay, 0)),
+        lambda: set_ducking(r.randint(0, 4), r.randint(-1, 6), r.randrange(1 << 7), r.choice([0, 0x4000, 0xC000]),
+                            r.randint(0, 0x20000), r.randint(0, 0x20000), delay) if new else g.wait(max(delay, 0)),
+        lambda: set_reverb(r.randint(1, 2), -1, r.randint(-1, 1024), r.randint(-1, 127), r.randint(-1, 127),
+                           delay) if new else g.wait(max(delay, 0)),
         lambda: g.grain(r.choice([0, 2, 3]), delay=delay),
     ])()
 
@@ -174,7 +179,7 @@ def family_grain(r, delay, index, count, released):
 
 
 def failing_grain(r, delay, version):
-    unknown = [*range(0x0A, 0x14), *([0x2D, 0x80, 0xFF] if version >= MID else [])]
+    unknown = [*range(0x0A if version < LAST else 0x0C, 0x14), *([0x2D, 0x80, 0xFF] if version >= MID else [])]
     return r.choice([lambda: g.end(delay), lambda: g.goto(r.randint(50, 60), max(delay, 1)), lambda: g.loop_exit(delay),
                      lambda: (r.choice(unknown), delay, b""),
                      lambda: (7, delay, struct.pack("<ii", EXTENSION, 2) + bytes(24))])()
@@ -307,7 +312,7 @@ def hangs_since(plan, run):
     """The tick in which the reads of all streams stopped for good, or for long. In all versions two threads that wait
     for the end of a DMA can do that, one with a bank load's packet and the other with the control block of a ring in
     the main processor's memory (10-module.md): the last one then does nothing until something else wakes it, not even
-    for a new stream, and pieces of those that play come too late. The ring of samples can, too
+    for a new stream, and pieces of those that play come too late. Before 3.1.7 the ring of samples can, too
     (70-streams.md, "Many pieces at once"), which shows in a command that waits without end, or until
     it gives the drive up after five times 480 ticks."""
     records = [r for r in run.trace if r.kind == "sif_dma"]
@@ -321,7 +326,7 @@ def hangs_since(plan, run):
             if any(one.tick < t < after - 20 for t in started + late) or any(one.tick <= t < after for t in held):
                 return one.tick
     ticks = [c.tick for c in run.checks]
-    gives_up = any(b - a > 2000 for a, b in zip(ticks, ticks[1:]))
+    gives_up = plan["version"] < LAST and any(b - a > 2000 for a, b in zip(ticks, ticks[1:]))
     if "TimeoutError" not in (run.error or "") and not gives_up:
         return None
     writers = {r.context for r in run.trace if r.register == "LSAX"} - {1, 2}
@@ -708,7 +713,7 @@ class Planner(plans.Planner):
         source = r.choice([DISC, DISC, DISC, IN_IOP, IN_EE, RING_EE, RING_EE_BLOCK, *[RING_IOP] * 7])
         if source == IN_IOP and self.vpk_queued:
             source = IN_EE
-        old = source >= RING_EE
+        old = self.version < LAST and source >= RING_EE
         flags = r.choice([0, 0, CUED, REVERB, LOOP, LOOP, LOOP | CUED]) | r.choice([0, 0, 0, NOT_AHEAD, ONLY_BEHIND])
         if self.version >= MID and r.random() < 0.3:
             flags |= ENDLESS
@@ -748,7 +753,7 @@ class Planner(plans.Planner):
         vpks = [n for n in VPKS[self.half] if channels_of(n) == stream["channels"] or stream["flags"] & NOT_AHEAD]
         if source == IN_IOP or self.few_voices or self.kept or self.iop_files:
             vpks = []
-        if source >= RING_EE and not self.alone:
+        if self.version < LAST and source >= RING_EE and not self.alone:
             vpks = []
         if last == "vpk" and (self.few_voices or self.kept) or stream["loops"]:
             return
@@ -823,7 +828,7 @@ class Planner(plans.Planner):
         if self.ring is None:
             if self.ring_over:
                 return
-            if self.streams:        # it could stop them all for good then
+            if self.streams and self.version < LAST:        # it could stop them all for good then
                 self.together(("cmd", 0x34), ("ticks", 20))
                 self.streams = []
             voices = r.random() < 0.3
@@ -850,7 +855,7 @@ class Planner(plans.Planner):
             self.ring = None
 
     def lock(self):
-        """Commands while the voice lock is taken. The first that uses it itself gives it back."""
+        """Commands while the voice lock is taken. Before 3.1.7 the first that uses it itself gives it back."""
         if self.streams:
             return
         r, times = self.r, self.r.choice([1, 1, 2])
@@ -1159,7 +1164,7 @@ class Player(plans.Player):
     def do_stream(self, first, second, behind, flags, source, tag, volume, pan, channel, way, wait, *ring):
         d, names = self.d, [n for n in (first, second) if n]
         # A VPK from a ring that is not behind another stream any more has the buffers for itself, or is not played.
-        if first.startswith("vpk") and source not in (DISC, IN_IOP, IN_EE):
+        if d.version < LAST and first.startswith("vpk") and source not in (DISC, IN_IOP, IN_EE):
             if not (behind and d.cmd(0x19, behind) == behind) and self.streams_play():
                 return 0
         words, used = [streams.FILES[n][0] for n in names], []
@@ -1171,11 +1176,11 @@ class Player(plans.Player):
                 at, one = self.in_memory(name, source, slot, ring, flags)
                 used.append((slot, one))
                 words[len(used) - 1] = at
-        # Until the header of the file in front is known. A VPK from a ring goes on in the kernel's memory
+        # Until the header of the file in front is known. Before 3.1.7 a VPK from a ring goes on in the kernel's memory
         # if what is behind it gets the buffer next to its first one.
         front = next((o for o in reversed(self.plan["operations"]) if behind and o[1] == "stream"
                       and self.results.get(o[0]) == behind), None)
-        from_ring = front and front[2].startswith("vpk") and front[6] not in (0, IN_IOP, IN_EE)
+        from_ring = front and d.version < LAST and front[2].startswith("vpk") and front[6] not in (0, IN_IOP, IN_EE)
         # Not as long as what hangs_since takes for a stop of the original, and not for a stream that is over.
         for _ in range(1500 if from_ring else 60 if wait and behind else 0):
             if d.cmd(0x33, behind) or from_ring and d.cmd(0x19, behind) != behind:

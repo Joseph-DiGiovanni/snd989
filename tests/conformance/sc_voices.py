@@ -323,7 +323,7 @@ def reserved_stealing(d):
     expect(d, "taken again", [d.cmd(0x44, 0, 40) for _ in range(3)], [1, 2, 1] if us else [-1, -1, -1])
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def reserved_first(d):
     """PAL: a reserved voice at the start of the range stands in the way of voices that are not weaker than it."""
     d.start()
@@ -601,7 +601,7 @@ def exports(d):
 
 # ---- pause ----
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=harness.SINCE_282)
 def pause(d):
     """A pause writes 0 to volumes and pitch; what is set meanwhile is there after it, except the note."""
     d.start()
@@ -764,7 +764,7 @@ def own_pan_table(d):
     d.check("the choice alone writes nothing", before, (register(middle_pair()), register(middle_pair()), 4096))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"), skip=("callback",))     # the check has its two arguments; the other registers mean nothing
+@scenario(versions=harness.SINCE_293, skip=("callback",))     # the check has its two arguments; the other registers mean nothing
 def volume_hook(d):
     """The game's function for volume channels: called with the limited value, before the writes, not for the refused
     channel."""
@@ -854,7 +854,7 @@ def stream_with_an_old_pair(d):
     d.check("plays", registers(d, 0)[:2])
 
 
-@streams.stream_scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
+@streams.stream_scenario(versions=harness.SINCE_282)
 def stream_of_channels(d):
     """A file of several channels: the first voice is taken by the command, the others when the header has been
     read, by the usual choice. Stopped, or at their end, they are the first to be stolen or free again."""
@@ -1012,7 +1012,7 @@ def tone_sounds_few_voices(d):
     expect(d, "no voice", play(d, bank, 0), 0)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.4p24"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4", "3.1.4p24", "3.1.7"))
 def tone_sounds_gone(d):
     """PAL starts no plain tone sounds."""
     d.start()

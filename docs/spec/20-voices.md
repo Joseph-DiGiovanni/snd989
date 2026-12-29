@@ -858,20 +858,14 @@ version, and `sc_v300.py`.
     pause, that remains until a new stream gets the place.
   - A queued file uses its buffer like any other, for those that come later. The voice of a stream that goes on to a
     queued file keeps the name it has; only a VPK's voices get new ones.
-  - A voice that its stream has let go keeps its name while it dies away, and is written or passed over by the same
-    rule. It
+  - A voice that its stream has let go keeps its name while it dies away, and is written or passed over by the same rule. It
     triggers a ducker in any case.
-  - A voice of a playing stream that was passed over keeps its old volume when the other stream goes on. It gets the new
-    one
-    with the next thing that writes it: a 0x1B, a step of a ramp (0x22) or its own pause and going on, also while the
-    other
-    stream is still paused, or a 0x09 or a change of its channel's factor by the ducking after that one has gone on. A
-    ducker
+  - A voice of a playing stream that was passed over keeps its old volume when the other stream goes on. It gets the new one
+    with the next thing that writes it: a 0x1B, a step of a ramp (0x22) or its own pause and going on, also while the other
+    stream is still paused, or a 0x09 or a change of its channel's factor by the ducking after that one has gone on. A ducker
     that has come to rest in the meantime writes nothing.
-  - *Defect:* after 0x35 a voice that still dies away names a place whose memory has been given back, as under "Voices
-    that
-    a stream has let go" for 3.1.3. What the original finds there is free, and no check expects anything. A replacement
-    does
+  - *Defect:* after 0x35 a voice that still dies away names a place whose memory has been given back, as under "Voices that
+    a stream has let go" for 3.1.3. What the original finds there is free, and no check expects anything. A replacement does
     what is said there: it keeps the voices as they were until the next 0x2A, and from then on counts them as not paused.
 
   A replacement has to do the same.
@@ -890,8 +884,7 @@ As in 2.9.13, except:
    is down stays down as long as nothing plays, and the next sound of its channels begins quietly and comes back
    from there.
 3. The voices of paused sounds are not written. They get their volume when they go on. Which voices of streams that
-   holds for is the same as for 0x09. A voice that was passed over is not made up for: a ducker at rest writes nothing,
-   here
+   holds for is the same as for 0x09. A voice that was passed over is not made up for: a ducker at rest writes nothing, here
    as in 2.9.13.
 
 A replacement has to do the same. *Defect* (read; the runs show the reads of low memory): for a voice that belongs
@@ -1028,8 +1021,7 @@ counts when the sound goes on.
 table, bits 16 to 23 of its handle. While no other stream has the place, they go by how the stream was at its
 end: if it was paused, or cued and not let go, 0x09 and the ducking do not write to them, and they trigger no
 ducker; else they do both. When a new stream gets the place, they go by whether that one is paused. Before 3.0.0
-they are always written, and trigger; in 3.0.0 they always trigger, and "Which stream's pause counts" there says when
-they
+they are always written, and trigger; in 3.0.0 they always trigger, and "Which stream's pause counts" there says when they
 are written. A replacement has to do the same.
 
 After 0x35 the original goes on looking at the table, whose memory it has given back. What comes of it depends
@@ -1075,8 +1067,9 @@ has it. A second stop does both, and so does the stop of a sound that has no voi
 
 **A voice taken away by 0x45.** If command 0x45 or export 73 frees a voice that a block sound plays with,
 which it must not be used for, the sound no longer hears of the end of that voice. A stopped sound then stays
-until it is stopped once more. *Fault:* 0x18 waits for it without end. A replacement does not free such a voice
-(see "Reserving voices from outside"), so none of this happens.
+until it is stopped once more, in 3.1.7 as well. *Fault:* 0x18 waits for it without end, in 3.1.7 only if it
+is stopping already. A replacement does not free such a voice (see "Reserving voices from outside"), so none
+of this happens.
 
 **Loudness.** A above 32766 becomes 32766 before the pan, for block sounds and streams.
 
@@ -1101,6 +1094,45 @@ As in 3.1.4, with these differences:
   0, and never sets a type. The reverb flag of a tone still switches its voice into the wet mix.
 - **`0x0D`** changes the ranges of the voices as before, but MMIX of core 1 is not written.
 - **`0x09`** has no ring to reach.
-- **The lock.** `0x18` and `0x06` of a bank whose sounds play use it again, as in 3.1.3. `0x15` and `0x61` for a
-  sound that has a voice do not, as in 3.1.4. Everything else about the lock is as in 3.1.4: one release is
-  enough, however often it was taken.
+- **The lock.** `0x18` and `0x06` of a bank whose sounds play use it again, as in 3.1.3 and 3.1.7. `0x15` and
+  `0x61` for a sound that has a voice do not, as in 3.1.4. Everything else about the lock is as in 3.1.4: one
+  release is enough, however often it was taken.
+
+## 3.1.7
+
+Differences from 3.1.4:
+
+**The lock counts.** A thread that has taken it several times has to release it as often. So a command between
+0x43 and 0x46 does not end the hold any more: the ticks stand still until 0x46. The game must send one 0x46 for
+each 0x43 that gave 1. A release by a thread that does not have the lock, in an interrupt handler as a rule, or
+when it is free, reports error 0x84 and does nothing.
+
+While a thread of another module has the lock, the commands of the table under 3.1.3 wait for it, in the same cases,
+except 0x15 and 0x61 for block sounds: these go on, as in 3.1.4. 0x18 and 0x06 wait again.
+
+### Reverb
+
+**The commands 0x0E and 0x50 do not wait**, and the memory is cleared by the tick:
+
+1. Setting the type does steps 1 to 7 as before, and in place of step 8 only notes that the memory has to be
+   cleared. A type that the core has already is passed to `sceSdSetEffectAttr` and clears nothing, as before.
+2. In each tick, where the end of the ten ticks was, first for core 0 and then for core 1:
+   - If the memory has to be cleared, a DMA channel is asked for as before. If there is none, it is tried again
+     in the next tick. Otherwise `sceSdCleanEffectWorkArea(core, channel, type)` begins the clearing, with the
+     type that the core has now.
+   - If the clearing goes on, `sceSdVoiceTransStatus(channel, 0)` is asked. When it is 1, `EVOLL` and `EVOLR` are
+     written with the depths of the core, the effect is switched on, and the DMA channel is given back.
+
+From the command until the effect is switched on the depth is only kept, not written, as it was in the ten ticks.
+How long that is depends on the transfer; it is two ticks at least.
+
+*Faults:*
+
+- A change of type while the memory is being cleared forgets the DMA channel, as before. A replacement finishes or
+  drops the first clearing and gives its channel back. A change in the same tick as the first one is no danger:
+  only the last type is cleared.
+- Type 0 while it has to be cleared or is being cleared does not stop it: the effect is switched on afterwards
+  with type 0, and the sound chip works on memory that has been freed. A replacement leaves the effect off.
+- A shutdown in that time: [10-module.md](10-module.md).
+
+These three were run, but no scenario shows them.

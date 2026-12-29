@@ -232,8 +232,7 @@ The US game takes the ring's address as valid unless it is negative, so it goes 
 
 The differences from "2.8.2" below:
 
-- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to 0x7FFF. So a
-  side
+- **`BVOLL` and `BVOLR`.** r is taken as an unsigned number of 16 bits before it is doubled and limited to 0x7FFF. So a side
   that is negative, one that "output mode 0" turns over or one that has overflowed, is always 0x7FFF: at its loudest, and
   not turned over. Volume 1024 at pan 180 gives 0x7FFF, 0x7EFA; 341 at 180 gives 0x7FFF, 0x0DE2; 341 at 200 gives 0x12A2,
   0x7FFF; 2048 at 0 and -1024 at 0 both 0x7FFF, 0x7FFF. A replacement does the same.
@@ -329,7 +328,7 @@ As in 3.0.0, both modes: the ring works in this build, though it has no streams.
 
 As in PAL, with these differences. No command has been removed. The checks are in
 `tests/conformance/sc_ring3.py`; those of `sc_ring.py` hold too, but for the one of refusals. All of this
-section was run on the original.
+section and those behind it was run on the originals.
 
 - **One ring only.** 0x3B while a ring is open reports error 0x70 with no value, the result is 0, and the open
   ring is left as it is. 0x3C makes room for the next one.
@@ -347,7 +346,7 @@ section was run on the original.
 - When the two voices are taken, VOLL, VOLR and their bits in NON are written with 0
   ([20-voices.md](20-voices.md)).
 
-What *Sly 2* sends for its movies is not known.
+What *Sly 2* and *Sly 3* send for their movies is not known.
 
 ## 3.1.4
 
@@ -355,6 +354,24 @@ As in 3.1.3.
 
 ## 3.1.4, pre-release 24
 
-**There is no ring.** 0x3B gives 0, as when it fails, and takes nothing; 0x3F, 0x40 and 0x5B give 0; 0x3C, 0x3D, 0x3E,
-0x58
+**There is no ring.** 0x3B gives 0, as when it fails, and takes nothing; 0x3F, 0x40 and 0x5B give 0; 0x3C, 0x3D, 0x3E, 0x58
 and 0x5A and export 112 do nothing. No error is reported. A new driver leaves the ring out.
+
+## 3.1.7
+
+As in 3.1.3 and 3.1.4, with these differences.
+
+- **The core follows the volume channel.** In block mode 0x3B looks at the range of voices that the volume
+  channel may use ([20-voices.md](20-voices.md)): if all are of core 0, it takes DMA channel 0, if all are of
+  core 1, channel 1, and so the block input of that core plays the ring. With voices of both cores, and in voice
+  mode, it takes the first channel that is free, as before.
+- **Waiting.** If the channel is taken, the command sleeps for 3.3 ms and tries again, so that other threads go
+  on. If it needs a certain channel and gets the other one, it keeps that one as well until it has the right one,
+  and gives it back then: streams, bank loads and reverb have none in that time.
+- **Mono in voice mode.** With two channels and output mode 1 (0x0B), both voices play in the middle, each side
+  with a quarter of the pair in place of a half, that is 0x1FFF at full volume. Before, each voice had its own
+  side at full level, whatever the mode. When the volume is changed, by 0x58 or 0x09, VOLR of the first voice is
+  written with the right value and then with 0, so that the right side loses the first channel until the next
+  start. This is wrong, but a replacement has to do the same.
+- In voice mode with two channels, 0x58 and 0x09 write VOLR of the first voice twice in the other modes too, both
+  times 0.
