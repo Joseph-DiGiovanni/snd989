@@ -13,7 +13,7 @@
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_STREAM] = STREAMS ? &stream_class : NULL, [SOUND_BLOCK] = &block_class};
+    [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
 
 static struct {
     u8 *sounds;
@@ -82,7 +82,7 @@ static struct sound *find_of_types(u32 handle, u32 types)
         report_error(ERR_HANDLE);
         return NULL;
     }
-    if (type < (STREAMS ? SOUND_STREAM : SOUND_BLOCK) || type >= SOUND_TYPES || !(types >> type & 1))
+    if (type < SOUND_STREAM || type >= SOUND_TYPES || !(types >> type & 1))
         return NULL;
     if (index >= pools[type].count) {
         report_error_with(ERR_HANDLE_PLACE, handle, 0, 0, 0);
@@ -506,7 +506,10 @@ void snd_stop_all(void)
 
     if (!tick_hold())
         return;
-    if (!voices_get_ready()) {
+    s = first_sound;
+    while (s && !sound_stop_uses_lock(s))
+        s = s->next;
+    if (s && !voices_get_ready()) {
         tick_release();
         return;
     }

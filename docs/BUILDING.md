@@ -1,21 +1,12 @@
 # Building
 
     make
-    make BANKS_ONLY=0       # the driver with all it can, build/full/989snd.irx
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
 original has on its disc, `989SND.IRX`.
-
-`make` alone gives a driver that plays banks and has no more, as the original of *Jak 3* does. It has no streams, no
-ring and no reverb, and leaves out `src/ring.c` and `src/reverb.c`, too. With `BANKS_ONLY=0` all is there.
-
-`STREAMS=0` with that makes a driver without streams and reads for the game, as some games have it. It works with the other
-targets too. It leaves out `src/disc.c`, `src/feed.c`, `src/stream.c` and `src/stream_file.c`; elsewhere the code asks
-for the constant `STREAMS`, and the compiler leaves out what it rules out. The commands of what is missing do nothing,
-and those that have a result give 0.
 
 ## What it needs
 
@@ -60,7 +51,7 @@ can not really happen. In bytes:
 |---|---|---|---|---|
 | tick | 4096 | 3200 | 896 | a sound has ended; then grains, see below |
 | commands | 4096 | 3688 | 408 | five batches in each other, the last with the start of a sound; then grains |
-| bank loads | 2048 | 456 | 1592 | a bank is read from the disc |
+| bank loads | 2048 | 496 | 1552 | a bank is read from the disc |
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 400 | 1136 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |

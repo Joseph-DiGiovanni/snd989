@@ -44,8 +44,7 @@ static void tick_once(void)
     sounds_tick();
     voices_send_key_offs();
     voices_send_key_ons();
-    if (!BANKS_ONLY)
-        reverb_tick();
+    reverb_tick();
     if (tick_count % 2 == 0)
         oscillators_tick();
     if (tick_count % 4 == 0)
@@ -84,8 +83,7 @@ static void tick_thread(void *arg)
             voices_find_ended();
             for (; ticks_owed > 0; ticks_owed--)
                 tick_once();
-            if (STREAMS)
-                disc_watch();
+            disc_watch();
             tick_release();
         } else {
             tell_of_long_hold();

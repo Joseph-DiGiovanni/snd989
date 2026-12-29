@@ -131,8 +131,7 @@ void snd_set_channel_volume(s32 channel, s32 volume)
         sceSdSetParam(SD_MVOLR | 1, master);
     } else if (channel >= 0 && channel < SOUND_CHANNELS) {
         voices_write_channel_volumes(1u << channel);
-        if (!BANKS_ONLY)
-            ring_channel_changed(channel);
+        ring_channel_changed(channel);
     }
 }
 

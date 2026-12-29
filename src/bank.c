@@ -96,7 +96,8 @@ static void stop_sounds_of_bank(const struct bank *bank, bool silence)
     }
 }
 
-static bool any_sound_plays(const struct bank *bank)
+/* Whether stopping what plays of it needs the lock of the game */
+static bool stop_uses_lock(const struct bank *bank)
 {
     const struct block_bank *b = (const struct block_bank *)bank;
     struct sound_walk walk;
@@ -108,7 +109,7 @@ static bool any_sound_plays(const struct bank *bank)
     do {
         s = sound_walk_next(&walk);
     } while (s && ((struct block_record *)s->record < b->sounds ||
-                   (struct block_record *)s->record >= b->sounds + b->sound_count));
+                   (struct block_record *)s->record >= b->sounds + b->sound_count || !sound_stop_uses_lock(s)));
     sound_walk_end(&walk);
     return s;
 }
@@ -117,7 +118,7 @@ void snd_stop_bank_sounds(s32 bank, s32 silence)
 {
     if (!tick_hold())
         return;
-    if (any_sound_plays((const struct bank *)bank) && !voices_get_ready()) {
+    if (stop_uses_lock((const struct bank *)bank) && !voices_get_ready()) {
         tick_release();
         return;
     }
@@ -184,7 +185,7 @@ s32 snd_unload_bank(s32 handle)
     }
     if (!tick_hold())
         return 0;
-    if (bank_is_loaded(bank) && any_sound_plays(bank) && !voices_get_ready()) {
+    if (bank_is_loaded(bank) && stop_uses_lock(bank) && !voices_get_ready()) {
         tick_release();
         return 0;
     }
