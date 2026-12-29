@@ -14,7 +14,10 @@ static struct block_sound block_sounds[BLOCK_SOUNDS];
 void blocks_reset(void)
 {
     sound_pool_set(SOUND_BLOCK, block_sounds, BLOCK_SOUNDS, sizeof block_sounds[0]);
-    oscillators_reset();
+    /* The oscillators of what played at a shutdown go on, for nobody, until their sound's place is taken again.
+     * That is heard: they count among those that can run, and draw random numbers. The original does it, too. */
+    for (int i = 0; i < BLOCK_SOUNDS; i++)
+        block_sounds[i].voices[0] = block_sounds[i].voices[1] = 0;
 }
 
 /* Volume and pan */
@@ -544,7 +547,7 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     if (!b)
         return NULL;
     sound_clear(&b->sound);
-    memset((u8 *)b + head, 0, sizeof *b - head);
+    memset((u8 *)b + head, 0, offsetof(struct block_sound, oscillators) - head);
     b->sound.record = b->first_record = record;
     b->sound.channel = record->channel;
     b->bank = bank;
@@ -588,6 +591,7 @@ struct block_sound *block_start(struct block_bank *bank, s32 index, const struct
     b = take_block(bank, record, start);
     if (!b)
         return NULL;
+    oscillators_stop(b);        /* which may still be there from before a shutdown */
     b->countdown = record->grains[0].delay;
     b->lfo_level = FULL_VOLUME;
     turn = run_grains(b, true);
@@ -744,7 +748,7 @@ u32 snd_play_grain(s32 handle, s32 index, s32 grain)
         if (grain + 1 < record->grain_count)
             b->countdown += record->grains[grain + 1].delay;
         if (b->countdown == 0 && !block_has_voices(b)) {
-            end(b);
+            sound_end(&b->sound);       /* oscillators from before a shutdown go on */
         } else {
             b->starting = false;
             sound_enter(&b->sound);

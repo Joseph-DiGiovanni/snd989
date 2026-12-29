@@ -27,12 +27,6 @@ enum { PEAK = 32767 };
 static struct oscillator *first_running;
 static s32 running_count;
 
-void oscillators_reset(void)
-{
-    first_running = NULL;
-    running_count = 0;
-}
-
 /* Products keep their low 32 bits, whatever the depth. */
 static s32 multiply(s32 a, s32 b) { return (s32)((u32)a * (u32)b); }
 
