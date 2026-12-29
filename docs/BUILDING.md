@@ -61,13 +61,13 @@ can not really happen. In bytes:
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 648 | 1400 | the header of a VPK from a ring, whose first round begins |
 
+"Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
+time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes 336
+bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
+`grain_run`, `block_start`, `give_way`, `sound_stop_new`, `stop_below` and `stop`.
+
 With `MUSIC=1` the tick needs 3168 bytes, as a script can stop a part of its group and with that begin the same,
 the commands 3376 and the bank loads 544. The others are the same.
-
-"Then grains" is a sound effect whose release part starts another one of which there can only be so many at
-a time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes
-336 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through
-`run_grain`, `grain_run`, `block_start`, `give_way`, `sound_stop_new`, `stop_below` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,
 loaded banks, volumes and grains), and its threads that call the driver's exported functions.
@@ -89,7 +89,8 @@ Five more programs look where the scenarios do not. Run them after a change to t
   `--shrink 60` cuts a plan that differs down to the commands it needs, and `--plan` runs it again. A plan it
   calls *late* or *tick* only has events that fall into another tick by chance; what is left as `FAIL` needs
   somebody to look at it. With versions 2.9.8 and 2.9.13 one plan in 250 stays, each with a VPK from main
-  memory, with 2.8.2, 2.9.3, 2.9.5, 3.1.3 and 3.1.4 none of the first 1000.
+  memory, with 2.8.2, 2.9.3, 2.9.5, 3.1.3 and 3.1.4 none of the first 1000, and with 3.1.7 none of the first
+  3000.
 - `tests/conformance/disc.py --iso DISC.iso` plays every sound and stream of a game's disc.
 - `tests/conformance/endings.py` ends every kind of stream in every way, at each tick of its start, and checks
   that nothing stays behind. It needs no original.
