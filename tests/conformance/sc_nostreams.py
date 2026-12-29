@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""What is left of streams in 3.0.1, which has none (docs/spec/70-streams.md, "3.0.1")."""
+"""What is left of streams and of the ring in the builds without them (docs/spec/70-streams.md and 80-ring.md, "3.0.1" and "3.1.4,
+pre-release 24")."""
 from harness import scenario
 from sc_streams import call
+
+NONE = "3.1.4p24"       # the build that has no ring either
 
 
 def errors(d):
@@ -33,7 +36,7 @@ def stream_commands(d):
     d.check("0x2B", (d.cmd(0x2B), causes(d)), (0, [(0x6C, 0)]))
     d.sim.write(d.packet, [1, 2, 3, 4, 77], d.sim.ee)
     for command, words in ((0x2D, (5,)), (0x2E, (5,)), (0x2F, (5,)), (0x34, ()), (0x35, ()), (0x38, (100, 2, 0x400000)), (0x62, (0, 0)),
-                           (0x63, (5, 0, 0, 0)), *[]):
+                           (0x63, (5, 0, 0, 0)), *([(0x69, ())] if d.version == NONE else [])):
         d.cmd(command, *words)
     d.ticks(20)
     d.check("packet", d.packet_words()[:5], [1, 2, 3, 4, 77])
@@ -51,7 +54,7 @@ def stream_exports(d):
     start = len(d.sim.trace())
     for ordinal, words in ((48, (2, 0x2000, 1, 1)), (49, (100, 0, 0, 0, 1024, 0, 2, 0, 0, 0)), (53, (5,)), (58, (5,)), (59, (5,)), (60, (5,)),
                            (61, (0,)), (61, (1,)), (62, (100, 1, at)), (63, (100, 1, 0x400000)), (64, (1,)), (64, (0,)), (65, ()), (66, ()),
-                           (99, (5,)), (120, (0,)), *[]):
+                           (99, (5,)), (120, (0,)), *([(127, (at, at))] if d.version == NONE else [])):
         d.check(f"{ordinal}", call(d, ordinal, *words), 0)
     for ordinal in (50, 51, 52, 54, 55, 56, 57, 121, 122):
         call(d, ordinal, 5, 0, 0)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Reverb: its type, memory and depth, and changes of the depth over time."""
-from harness import scenario
+from harness import NO_REVERB, VERSIONS, scenario
+
+REVERB = [v for v in VERSIONS if v not in NO_REVERB]
 
 SIZES = [0, 9920, 8000, 18496, 28640, 44512, 63168, 98368, 98368, 15360]
 TOP = 0x1FFFFF          # the end of sound memory: the first reverb area is at its end
@@ -45,7 +47,7 @@ def end_of(kind, top=TOP, reserved=None):
     return top + 1 - area(SIZES[kind if reserved is None else reserved]) + SIZES[kind] - 1
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def types(d):
     """Every type on the second core: what is written and in which order, and the switch on in the tenth tick."""
     d.start()
@@ -72,7 +74,7 @@ def types(d):
     d.check("all memory back", (d.cmd(0x4A), d.cmd(0x4B)), free)
 
 
-@scenario()
+@scenario(versions=REVERB)
 def off_at_first(d):
     """Type 0 when no type was set yet: only the settings are written, the second time as well."""
     d.start()
@@ -83,7 +85,7 @@ def off_at_first(d):
         d.ticks(12)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def both_cores(d):
     """Two cores at once: each its own memory and its own channel for the clearing; first core 0, then core 1."""
     d.start()
@@ -103,7 +105,7 @@ def both_cores(d):
     d.check("core 0 off", what(d, m)[6:], off(0) + [effect(0, 0)])
 
 
-@scenario()
+@scenario(versions=REVERB)
 def same_type_again(d):
     """The type that is on already: its settings are sent again with depth 0, and the depth is not repeated."""
     d.start()
@@ -119,7 +121,7 @@ def same_type_again(d):
     d.check("with a depth", what(d, m)[1:], [effect(1, 4), ("EVOLL[1]", 700), ("EVOLR[1]", 700)])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def depth(d):
     """Command 0x0F: at once, with or without a type, 16 bits; held back while the memory is being cleared."""
     d.start()
@@ -140,7 +142,7 @@ def depth(d):
     d.check("then the last", what(d, m), on(1, 300, 400))
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def type_and_depth(d):
     """Command 0x50: one depth for both sides, and the delay and feedback of the echo and delay types."""
     d.start()
@@ -158,7 +160,7 @@ def type_and_depth(d):
     d.check("core 0", what(d, m)[3:])
 
 
-@scenario()
+@scenario(versions=REVERB)
 def slide(d):
     """Command 0x10: the step is the difference over the time without its fraction, so the end comes when the steps
     get there; a difference below the time goes by 1 a tick."""
@@ -181,7 +183,7 @@ def slide(d):
         d.check("the other side is written with it", [v for n, v in w if n == "EVOLR[1]"], [50] * len(values))
 
 
-@scenario()
+@scenario(versions=REVERB)
 def slide_sides(d):
     """Left, right and both sides, both cores; the order of the writes in a tick."""
     d.start()
@@ -196,7 +198,7 @@ def slide_sides(d):
     d.check("at once", what(d, m))
 
 
-@scenario()
+@scenario(versions=REVERB)
 def slide_changed(d):
     """A new slide of a side replaces the old one, of the other side does not; a depth stops both, and so does a
     new type; a slide to the present depth only stops the old one."""
@@ -262,7 +264,7 @@ def ends_before_slides(d):
         d.ticks(12)
 
 
-@scenario()
+@scenario(versions=REVERB)
 def first_type_0_stops_a_slide(d):
     """No type yet is not type 0: the first type 0 stops a slide, the second, being the same type, does not."""
     d.start()
@@ -275,7 +277,7 @@ def first_type_0_stops_a_slide(d):
         d.check(name, len([n for n, _ in what(d, m) if n == "EVOLL[0]"]), count)
 
 
-@scenario()
+@scenario(versions=REVERB)
 def reserved_memory(d):
     """Command 0x51: memory kept for a type and all that need less, whatever is loaded; more is refused."""
     d.start()
@@ -304,7 +306,7 @@ def reserved_memory(d):
     d.check("given back", d.cmd(0x4A), free)
 
 
-@scenario()
+@scenario(versions=REVERB)
 def no_memory(d):
     """Without sound memory for a type the old one is off, and the depth of command 0x50 is kept all the same."""
     d.start()

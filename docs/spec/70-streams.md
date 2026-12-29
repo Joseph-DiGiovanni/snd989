@@ -2016,3 +2016,9 @@ returns 1 and nothing is read, as before.
 
 **Defects.** All others of 3.1.3 are still there, the streams that stop for good when the ring takes a channel
 and the VPK that forgets its ring among them.
+
+## 3.1.4, pre-release 24
+
+**This build has no streams**, and what "3.0.1" says holds here too, but for this:
+
+- 0x69 does nothing and has no result. Export 127 returns 0 and prints a line like 61 to 66.

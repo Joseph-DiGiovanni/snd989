@@ -360,7 +360,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4p24")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

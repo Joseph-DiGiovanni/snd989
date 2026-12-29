@@ -84,7 +84,7 @@ def a_channel_volume_that_is_no_change(d):
     d.check("writes", [r.register for r in d.sim.trace()[seen:] if r.kind == "set_param"], ["VOLL", "VOLR", "MVOLL", "MVOLR"])
 
 
-@scenario(("2.9.13",))
+@scenario(("2.9.13", "3.1.4p24"))
 def a_load_looks_for_a_channel_every_33_ms(d):
     """It does not get the channel as soon as it is given back."""
     d.start()

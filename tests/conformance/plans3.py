@@ -71,7 +71,7 @@ from sc_sounds3 import LIMITED, OLDEST, QUIETEST, limited
 
 PAUSE, OFF_TICKS = 100e-6, 17e-6     # seconds between two commands, and how far they keep from a tick
 NEAR = 500e-6       # seconds, as in plans.py: here a command may come between two pieces of a file from main memory
-MID = "3.1.4"
+MID, PRE24 = "3.1.4", "3.1.4p24"
 CUED, REVERB, LOOP, NOT_AHEAD, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME = 1, 2, 4, 8, 0x10, 0x20, 0x40
 DISC, IN_IOP, IN_EE = 0, 0x800, 0x2000
 RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000
@@ -1059,7 +1059,7 @@ class Player(plans.Player):
             results.append("done" if done and result else result)
             if done:
                 break
-            if missing and end - at > missing:
+            if d.version < PRE24 and missing and end - at > missing:
                 at, missing = at + missing, 0           # what came after that is lost
             else:
                 at, missing = end, -(end - samples) % 16 if samples < end < (music if parts > 2 else len(data)) else 0

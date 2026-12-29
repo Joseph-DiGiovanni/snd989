@@ -850,3 +850,25 @@ to do with them: its limits, flag 2, export 30 and unloading do not see them.
 
 **On the disc** of the demo are 30 banks of format 3, with container kind 3, two parts, part 1 at 0x18 and
 flags 4, and six of the old format, which are refused.
+
+## 3.1.4, pre-release 24
+
+As in 3.1.4, with these differences:
+
+- **Unloading** silences the sounds of the bank first, as in 3.1.3.
+- **Loading in pieces.** The result is 1 for each piece but the last, and a bank with an empty part 2 is loaded
+  with its last byte. Among the samples pieces may have any size, as long as each brings at least the bytes that
+  are missing to a multiple of 16. The defect for one that brings fewer is still there; a replacement waits for
+  more. A bank with three parts can not be loaded in pieces, as in 3.1.4.
+- **While no DMA channel is free**, a load sleeps for 33,000 µs and looks again, as in 2.9.13.
+- **The end of a transfer** to the sound chip does not wake the load. It asks whether the transfer is over, and if not,
+  sleeps for 1,666 µs and asks again. So each transfer takes at least that long, and its end is seen up to
+  1,666 µs late: a bank of 256 bytes of samples takes 1.85 ms in the simulator, not 0.19. A
+  replacement has to take that time, too: a program can see when the answer comes.
+- **A lost interrupt** *(read, not run)*. If the end has not been announced after 901 rounds, 1.5 s, the driver asks
+  the sound chip itself. If that says that the transfer is over, the driver gives the channel back and takes it as
+  failed: a load in pieces begins the same transfer again, up to three times in all, and then prints that it gives up
+  and returns 0, without an error and without freeing anything. The other loads go on as if all was well. If the chip
+  is still at work, the driver goes on waiting. A replacement need not do this.
+- **Reads from the disc**, for loads by sector and export 98, are made with 100 tries and `spindlctrl` 0. There is no
+  queue of other reads that they have to wait for.

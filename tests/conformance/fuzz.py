@@ -249,7 +249,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4p24")
     p.add_argument("--seeds", default="1-20", help="seeds and ranges of them, as in 1-200,317")
     p.add_argument("--length", type=int, default=400, help="operations of a plan")
     p.add_argument("--no-shutdowns", action="store_true", help="leave the driver running for all of a plan")

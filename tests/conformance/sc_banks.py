@@ -78,7 +78,7 @@ def load_block_bank(d):
     state(d, "unloaded")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def load_music_bank(d):
     d.start()
     bank = load(d, song())
@@ -157,7 +157,7 @@ def refused_containers(d):
     state(d, "after")
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def container_kind_does_not_choose(d):
     """The tag tells the banks apart, not the container's kind."""
     d.start()
@@ -262,7 +262,7 @@ def little_iop_memory(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def shutdown_unloads(d):
     d.start()
     load(d, effects(2))
@@ -274,7 +274,7 @@ def shutdown_unloads(d):
     state(d, "started again")
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"), skip=("callback",))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"), skip=("callback",))
 def bank_hook(d):
     """Export 107: the game's function hears of every bank that comes and goes; export 110 repeats the block banks."""
     d.start()
@@ -304,8 +304,9 @@ def allocator_that_refuses(d):
     d.check("0x39", d.cmd(0x39, 100), 0)
     d.check("ring", d.cmd(0x3B, 0x400, *([0] if d.version >= "2.9.5" else []), 0x400, 0, 2, 2), 0)
     calls = d.sim.trace("callback")
-    d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7)] + [(1, 6)] * True)
-    d.check("sizes", [r.a0 for r in calls][1:], [100] + [0x400] * True)
+    ring = d.version != "3.1.4p24"
+    d.check("asked", [(r.id, r.a1) for r in calls], [(1, 1), (1, 7)] + [(1, 6)] * ring)
+    d.check("sizes", [r.a0 for r in calls][1:], [100] + [0x400] * ring)
     d.sim.call("snd989", 97, 0, 0)
     load(d, effects())
 
@@ -343,7 +344,7 @@ def unload_cuts_effects(d):
     d.ticks(10)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def unload_releases_music(d):
     """Music that came with its bank is keyed off, not cut. 2.8.2 cuts it."""
     d.start()
@@ -444,7 +445,7 @@ def first_bank_of_a_name(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def link_keeps_music(d):
     """Command 8 does not disturb what plays."""
     d.start()
@@ -705,7 +706,7 @@ def little_iop_memory_for_music(d):
     d.ticks(4)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def no_samples_from_iop_memory(d):
     """0x59 with an empty part 2."""
     d.start()
@@ -744,7 +745,7 @@ def place_of_the_samples(d):
                 state(d, f"{case} unloaded")
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def place_of_the_samples_taken(d):
     """An address in use fails; one that the header names is not looked at when another is given."""
     d.start()
@@ -758,7 +759,7 @@ def place_of_the_samples_taken(d):
     d.ticks(2)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def size_of_the_samples_too_small(d):
     """The load goes on with the size given; part 2 is sent whole."""
     d.start()
@@ -772,7 +773,7 @@ def size_of_the_samples_too_small(d):
         state(d, "unloaded")
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def packet_for_music(d):
     """0x5C and export 114 with a music bank: by index only; the volume of the flags."""
     d.start()
@@ -790,7 +791,7 @@ def packet_for_music(d):
 
 # ---- export 106 ----
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.4", "3.1.4p24"))
 def data_of_a_sound(d):
     """By index and by name, in one bank or, without a bank's name, in all; and what is not found."""
     d.start()

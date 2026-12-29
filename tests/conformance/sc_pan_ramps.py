@@ -63,6 +63,7 @@ def replace(d, begin, outside):
 
 @scenario()
 def of_a_block_sound(d):
+    """Pre-release 24 of 3.1.4 keeps the pan as it was given."""
     d.start()
     b = d.bank(sc_sounds.block_bank([[sc_sounds.play()]]))
 
@@ -70,7 +71,7 @@ def of_a_block_sound(d):
         h = sc_sounds.start(d, b)
         d.ticks(3)
         return h
-    replace(d, begin, False)
+    replace(d, begin, d.version > "3.1.4")
 
 
 @scenario(music=True)
@@ -100,7 +101,7 @@ def of_a_stream(d):
 @scenario(music=True)
 def of_a_whole_turn(d):
     """From 360 to 0 there is no way to go once the distance has been made to match: a running ramp ends. Only mode 4, whose ticks become 0,
-    sets the pan."""
+    sets the pan, and that no longer in pre-release 24 of 3.1.4."""
     d.start()
     h = sc_sounds.start(d, d.bank(sc_sounds.sequences_bank(127)))
     d.ticks(3)

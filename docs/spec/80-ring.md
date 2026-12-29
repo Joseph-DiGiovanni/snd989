@@ -352,3 +352,9 @@ What *Sly 2* sends for its movies is not known.
 ## 3.1.4
 
 As in 3.1.3.
+
+## 3.1.4, pre-release 24
+
+**There is no ring.** 0x3B gives 0, as when it fails, and takes nothing; 0x3F, 0x40 and 0x5B give 0; 0x3C, 0x3D, 0x3E,
+0x58
+and 0x5A and export 112 do nothing. No error is reported. A new driver leaves the ring out.

@@ -1092,3 +1092,15 @@ Export 130 returns the address of the table in use, 180 pairs as for export 92.
   the angles, the mode and the table in use, and replaces the one at *pair*, whose signs count as those the voice
   had. The flags have no effect.
 - 132: (value, channel): *r* of the formula above, sign-extended; from channel 15 on the value itself.
+
+## 3.1.4, pre-release 24
+
+As in 3.1.4, with these differences:
+
+- **There is no reverb** ([10-module.md](10-module.md)). The driver writes the reverb depths only at the start, with
+  0, and never sets a type. The reverb flag of a tone still switches its voice into the wet mix.
+- **`0x0D`** changes the ranges of the voices as before, but MMIX of core 1 is not written.
+- **`0x09`** has no ring to reach.
+- **The lock.** `0x18` and `0x06` of a bank whose sounds play use it again, as in 3.1.3. `0x15` and `0x61` for a
+  sound that has a voice do not, as in 3.1.4. Everything else about the lock is as in 3.1.4: one release is
+  enough, however often it was taken.

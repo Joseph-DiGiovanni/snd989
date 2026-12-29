@@ -46,7 +46,7 @@ def main():
     p.add_argument("--reference", help="the original module")
     p.add_argument("--module", help="the module to compare with it")
     p.add_argument("--iso", help="the game's disc, for the scenarios that need it")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4", help="which build the reference is")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4p24", help="which build the reference is")
     p.add_argument("--only", action="append", default=[], metavar="FILE.SCENARIO",
                    help="a scenario, a pattern or a file's name; may be repeated")
     p.add_argument("--exact", action="store_true", help="the order of all records within a tick counts")

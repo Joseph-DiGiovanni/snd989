@@ -1315,3 +1315,14 @@ of the types 0x01, 0x04, 0x14 to 0x24, 0x27 to 0x29 and 0x2B. No tone has a flag
 five has a flag or a limit, two have the flag 0x8000, which is not read. Five oscillators, in three of the
 banks, have a step so great that their sine leaves its table (section 8, "Great steps"). Six more banks are of
 the old format and are refused.
+
+## 3.1.4, pre-release 24
+
+As in 3.1.4 with one difference:
+
+**Stopping with silence** (export 30 with silence, unloading, "stop all") silences every sound at once, as in 3.1.3,
+and frees it. So no oscillator is left after a shutdown.
+
+All else is as in 3.1.4: the grains `0x0A` and `0x0B` are unknown and fail with error 0x5F, a sound that gives
+way to itself needs a release part for its tones and children to stay out, and sounds that are being stopped
+count for the limits.

@@ -180,7 +180,7 @@ def first_delta_time_of_a_part(d):
     d.check("key ons", ticks_of(d), [1, 43])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def first_delta_time_of_a_part_long(d):
     """Of a first delta time of two bytes the second is then an event without a status."""
     play(d, bank([on(240) + end()]))
@@ -344,7 +344,7 @@ def ignored_controllers(d):
     playing(d, True)
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def unknown_events(d):
     """What ends the sequence, and the system-exclusive event that is only passed over."""
     d.start()

@@ -413,7 +413,7 @@ def script_in_music_without_a_group(d):
     d.check("plays", d.cmd(0x19, h) != 0, True)
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"), music=True)
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"), music=True)
 def register_16_of_no_music(d):
     d.start()
     catch_errors(d)
@@ -423,7 +423,7 @@ def register_16_of_no_music(d):
     errors(d, "errors", [[0x5C, 16, 0xFFFFFFFF, 0], [0x5C, 0xFFFFFFFF, 7, 0]])
 
 
-@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"), music=True)
+@scenario(versions=("2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"), music=True)
 def register_16_of_music(d):
     """The error is all that happens to what can be seen."""
     d.start()
@@ -474,7 +474,7 @@ def transfer_channel_taken_by_a_module(d):
         export(d, 89, channel)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def reverb_waits_for_a_transfer_channel(d):
     d.start()
     export(d, 88)
@@ -559,7 +559,7 @@ def loaded_twice(d):
     d.ticks(5)
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def first_core_into_reverb_alone(d):
     """Command 0x64 leaves the voices of the channels alone, which 0x0D gives back to all."""
     d.start()
@@ -573,7 +573,7 @@ def first_core_into_reverb_alone(d):
 
 # ---- parts of the driver that other files leave out ----
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def reverb_memory_when_there_is_too_little(d):
     """Only the error of who asks: that of a wrong place is for enough memory in all."""
     d.start()
@@ -632,7 +632,7 @@ CUTS = (("cut in two", 0x48, 0x20000, 0x1000), ("again", 0x48, 0x40000, 0x1000),
         ("and lower", 0x48, 0x10000, 0x1000))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def places_in_the_list_of_free_memory(d):
     free_list(d, *CUTS, ("beginning", 0x48, 0x41000, 0x1000), ("end", 0x48, 0x1F000, 0x1000),
               ("all of a piece", 0x48, 0x11000, 0xE000), ("joined to what is after", 0x49, 0x40000, 0x2000),
@@ -641,7 +641,7 @@ def places_in_the_list_of_free_memory(d):
               ("and once more", 0x49, 0x18200, 0x8E00))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def a_piece_that_grows_moves_to_an_empty_place(d):
     free_list(d, *CUTS, ("end", 0x48, 0x1F000, 0x1000), ("second place empty", 0x48, 0x21000, 0x1F000),
               ("joined to what is before", 0x49, 0x1F000, 0x1000), ("end", 0x48, 0x5040, 0xAFC0),
@@ -681,6 +681,8 @@ def two_pieces_of_the_same_size(d):
     d.cmd(0x49, 0x10000, 0x8000)
     d.cmd(0x48, 0x13000, 0x2000)
     d.check("older, lower, upper", [d.cmd(0x47, 0x3000) for _ in range(3)], [0x50000, 0x10000, 0x15000])
+    if d.version in harness.NO_REVERB:
+        return
     d.cmd(0x49, 0x10000, 0x20000)
     free = d.cmd(0x4A)
     d.cmd(0x51, 1, 1)

@@ -160,7 +160,7 @@ def no_tick_within_a_stop(d):
         d.check(name, sorted(found), [want])
 
 
-@scenario(versions=("3.1.4",), skip=KINDS)
+@scenario(versions=("3.1.4", "3.1.4p24"), skip=KINDS)
 def a_tick_in_the_search_for_a_name_is_owed(d):
     """A tick that comes due while export 106 looks for a sound by its name does not run before the end of the call. A driver fails that
     does not hold the tick in the search."""

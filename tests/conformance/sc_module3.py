@@ -9,8 +9,8 @@ from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
 
-NEW = ("3.1.3", "3.1.4")
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4")
+NEW = ("3.1.3", "3.1.4", "3.1.4p24")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24")
 EE = 0x300000
 
 
@@ -95,9 +95,9 @@ def shutdown_with(command, silenced):
     return run
 
 
-SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
+SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4p24")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
-                                   ("is being stopped", 0x15, ("3.1.4",))):
+                                   ("is being stopped", 0x15, ("3.1.4", "3.1.4p24"))):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
@@ -159,7 +159,7 @@ def one_thread_holds_the_tick(d):
     d.check("and goes on", library.returned(d, thread) is not None, True)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4", "3.1.4p24"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
     d.start()
@@ -195,7 +195,7 @@ def last_commands(d):
     """0x65: the drive's state. 0x68: an extension's function with the address of the data that follows."""
     d.start()
     catch_errors(d)
-    d.check("drive", d.cmd(0x65), d.sim.call("cdvdman", 28))
+    d.check("drive", d.cmd(0x65), d.sim.call("cdvdman", 28) if d.version.streams else 32)
     record = d.sim.alloc(32)
     d.sim.write(record, [7, 2, 0, 0, d.sim.callback(5, 99), d.sim.callback(6, -3)])
     export(d, 93, record)
@@ -267,8 +267,8 @@ def exports_gone(d):
     d.check("results", {n: export(d, n, 0, 0, 0) for n in gone}, gone)
     for number in (44, 81, 82, 83, 85, 86) + ((14,) if d.version >= "3.1.4" else ()):
         export(d, number, 0, 0, 0)
-    errors(d, "errors", 0x6C)
-    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130, "3.1.4": 133}[d.version])
+    errors(d, "errors", *[0x6C] * d.version.streams)
+    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130, "3.1.4": 133, "3.1.4p24": 133}[d.version])
 
 
 @scenario(versions=SINCE_2913)

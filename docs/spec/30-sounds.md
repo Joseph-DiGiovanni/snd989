@@ -404,7 +404,8 @@ In full, D and the way are found like this:
 
 "Starting one" looks at this D, so a way of a whole turn is none: from 360 to 0 with direction 0 or 1, D is 0, a
 running ramp ends, and the pan is not set. In mode 4, and so with flag 4 of 0x21, D = 0 gives 0 ticks: the pan
-is set at once, which writes the volumes of a sequence once more. 
+is set at once, which writes the volumes of a sequence once more. In pre-release 24 of 3.1.4 it is not set then
+either *(read, not run)*: a block sound writes nothing in any version when its volumes stay the same.
 
 In mode 3 the distance between the old and the new target is made to match **the way** as in step 2, for
 direction 0, too: the way counts there, not the sign of D. The two differ only if the present pan lies outside
@@ -416,8 +417,8 @@ In mode 4 ticks is the time for 180 degrees: it becomes floor(ticks * |D| / 180)
 of 0 sets the pan at once.
 
 P is the pan as it was last set. For block sounds it was brought into 0..359; for other types it can lie
-outside, and then the first distance is wrong by as much. (From PAL on a stream's is brought into the range
-too.)
+outside, and then the first distance is wrong by as much. (From PAL on a stream's is brought into the range too,
+and in pre-release 24 of 3.1.4 a block sound's is not.)
 
 The pan crosses between 359 and 0 on its way. A step goes from the present pan P to n, which "Stepping"
 gives:
@@ -976,3 +977,23 @@ Differences from 3.1.3:
   - with flag 0x10 the same happens if one that dies away is the quietest and quieter than the new one.
 
   A replacement has to do the same.
+
+## 3.1.4, pre-release 24
+
+As in 3.1.4 with these differences:
+
+- **Export 30 with silence, and unloading a bank**, silence every sound at once, and the handles are stale.
+- **Ramps by speed**: mode 4 is now for the volume and the pitch bend too. Ticks is the time for the whole
+  range, and the ramp gets floor(ticks x |D| / range) ticks: the range is 1024 for the volume, and 65535 for the
+  bend. The way to -4 is measured from the present volume to 0. With a result of 0 the target is set at once,
+  and with -4 the sound is stopped at once, as with ticks 0: also one whose volume is 0 already, which the other
+  modes leave alone.
+- **Pan ramps** of a block sound step from the pan that the game or a ramp has set, without the oscillators'
+  part. In 3.1.4 and before the oscillator's part got into it, and a ramp with an oscillator on the pan could go
+  round without end (a replacement for those has to do the same). The pan is taken as it was given, so it can
+  lie outside 0 to 359 at the first step. With ticks 0 nothing is written if the pan is the target already.
+
+A sound that is being stopped still counts for the limits and can be the choice, as in 3.1.4.
+
+There are no streams. Only handles of type 5 are looked at, so a handle of type 4 is stale without an error; errors
+0x64 and 0x65 are as before for the others.

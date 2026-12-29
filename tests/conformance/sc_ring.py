@@ -3,14 +3,20 @@
 import math
 import struct
 
-from harness import VERSIONS, scenario
+import harness
+from harness import VERSIONS
 
 VOICE = 3           # the format whose data is ADPCM; any other is PCM
 CHANNEL = 2         # volume channel
 SIZE, SLOT = 0x6000, 0x400
 
 
-SINCE_293 = VERSIONS[2:]        # those before have neither 0x58 nor the format
+RING = tuple(v for v in VERSIONS if v != "3.1.4p24")        # that build has no ring
+SINCE_293 = tuple(v for v in RING if v >= "2.9.3")          # those before have neither 0x58 nor the format
+
+
+def scenario(versions=RING, **options):
+    return harness.scenario(versions=versions, **options)
 
 
 def open_ring(d, size=SIZE, volume=0x400, pan=0, channel=CHANNEL, format=2, spu_size=0):

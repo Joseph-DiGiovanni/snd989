@@ -1395,6 +1395,49 @@ library, and to a game that uses command `0x43`.
   started after export 7. After export 8 alone, the first function that holds the tick reports error `0xBB8`; a
   replacement does not.
 
+### How long the tick is held
+
+A tick that comes due while a function holds the tick is owed until the next interrupt of the timer that finds it
+free: the end of the hold does not bring it on. So how long the functions hold it decides what a module on the IOP
+hears that starts a sound and stops it again soon after.
+
+In instructions of the simulator, for a sound with one voice, in 3.1.4 pre-release 24. "Held" goes from the wait for
+the hold to its end. `held.py` counts them:
+
+| Export | Instructions | Held |
+|---|---:|---:|
+| 24, one tone | 1595 | 1419 |
+| 24, two tones, limit 1, volume 0 | 2550 | 2374 |
+| 25; 26 | 52; 25 | 0 |
+| 27; 28 | 817; 973 | 766; 922 |
+| 29, one voice | 1666 | 1619 |
+| 32 | 1628 | 1571 |
+| 33; 36, 38 | 1366; 1370 | 1312; 1315 |
+| 35 | 172 | 117 |
+| 40, a ramp; with 0 ticks | 259; 1839 | 191; 1769 |
+| 41; 42; 43, a ramp | 403; 408; 429 | 334; 343; 364 |
+| 71 without a wait; 74 | 42; 18 | 0 |
+| 126, volume and pan; all four | 1737; 4481 | 1598; 4228 |
+
+- **25 and 26 do not hold the tick**, 35 does, though it only asks. 24 holds it from behind the check of its
+  arguments, the others from their first instructions, all to their end.
+- **The search for a sound by its name** (105, 106, 114) is held from pre-release 6 on, not in 3.1.3. A 106 by name
+  takes 258 instructions, 136 of them held, by index 60 and none; 105 holds it for 107 more than 24. Each name that
+  stands before the one sought, in the same entry of the bank's table, adds 10, and without a bank's handle each
+  bank that is looked through adds about 151. A name that is not found is held as well.
+- 126 holds it once for each part that is given ("Which functions let go of the tick"). The table has the sum of the
+  holds.
+- 71 and 74 do not hold it, but between them the voice lock does the same.
+
+These are instructions of the driver itself. How long a call takes on the console is not measured by them; the
+original's calls take longer there than their number of instructions suggests *(inferred, not measured)*. A
+replacement has to give the same results; how long its calls take is its own choice, and it does not have to be
+slowed down.
+
+3.1.3 and pre-release 6 hold it in the same places. Their numbers differ by less than 2 in 100, except: a ramp of 41
+takes 263 in 3.1.3 and pre-release 6, and the first stop of a sound with a voice (29) takes 1977 in 3.1.3, as it
+takes the voice lock, too.
+
 **The waits of 33 ms** are 33,000 µs, but for the one for a transfer channel in `0E` and `50`, which is 33,333 µs.
 
 ### Commands
@@ -1541,3 +1584,47 @@ that were not caught before report it too ([60](60-blocks.md)). New:
 |---|---|---|---|
 | `82` | a bank's sequences are left out; or the data after them in a load in pieces | | 40 |
 | `83` | command `53`: no such pan table | | 20 |
+
+## 3.1.4, pre-release 24
+
+The driver of *Jak 3*, built September 9, 2004. The banner gives the version as 3.1.4, pre-release 24, and says that it
+has neither music nor streams. What is not named here is as in 3.1.4 above, which is pre-release 6: startup with
+its flags and first register writes, the tick, threads and their priorities, services, extensions, the status packet,
+the sound chip's memory. 
+
+**No streams, no ring, no reverb.** There are still 107 commands and 133 exports with the same numbers. These do
+nothing at all, and nothing is kept of their words:
+
+| | Commands | Exports |
+|---|---|---|
+| reverb | `0E`, `0F`, `10`, `50`, `51`, `64` | 21, 22, 23, 101, 102, 123 |
+| streams | `2A`, `2C` to `34`, `4F`, `62`, `63` | 48 to 55, 57 to 60, 99, 121, 122 |
+| data reads and files of the disc | `35` to `38`, `69` | 56, 61 to 66, 127 |
+| the ring | `3B` to `40`, `58`, `5A`, `5B` | 112 |
+
+- A command that has a result gives 0: `2A`, `2C`, `30` to `33`, `36`, `37`, `3B`, `3F`, `40`, `4F` and `5B`. The
+  others, `69` among them, which has a result in other versions, leave the reply word as it was. No error is
+  reported.
+- Exports with a result give 0, 99 too, not -1. 61 to 66 and 127 also print that the function is not there. (Whether
+  a replacement prints it is its own choice.)
+- `38` does not touch the status packet, so a program that waits there for the end of its read waits for ever.
+- `65`, the state of the drive, always gives 32. The drive is not asked.
+- `2B` still reports error `0x6C`. Export 120 no longer does, and gives 0.
+- `0D` still splits and joins the voices ([20-voices.md](20-voices.md)), but does not write the mixer.
+- All free sound chip memory is for banks: nothing can be set aside for reverb.
+- `39` and `3A`, memory on the IOP, are still there. So are the start parameter `stream_priority` and the numbers of
+  threads that it sets, which no thread has.
+
+**Handles of streams** (type 4) are stale without an error, whatever their index.
+
+**It needs** sysmem 1.1 and sysclib 1.3. The other libraries are asked for in the versions of 3.1.3. The exports of
+libsd and cdvdman that only streams, the ring and reverb use are not imported.
+
+**Shutdown** writes 0 to the volumes of the voices of block sounds that play, are paused or are being stopped,
+and nothing for the reverb. After VOLL and VOLR come KOFF for both cores, VMIXL and VMIXR of core 0, then of
+core 1, and MVOLL and MVOLR of core 1.
+
+**The voice lock.** Export 74 is as in pre-release 6. So is the lock, but for `18` and `06`
+([20-voices.md](20-voices.md)).
+
+**Memory.** After the start 44,544 bytes more are free on the IOP than with pre-release 6.
