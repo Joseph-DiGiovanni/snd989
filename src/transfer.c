@@ -11,6 +11,9 @@ static volatile bool channel_taken[TRANSFER_CHANNELS];
 static int channel_free;                        /* a semaphore: one has been given back since the last wait */
 static int arrived;                             /* and one for the transfer that a load waits for */
 
+static volatile bool is_lent[TRANSFER_CHANNELS];                /* somebody took the channel for longer */
+
+#if STREAMS
 /* Streams have one thread that starts transfers, and a less urgent one for what follows from the end of each.
  * Both wait for a semaphore, so that wakeups do not add up. The second one can be kept waiting by the first for
  * as long as pieces wait: then they go to the chip one at a time, on one channel and the other in turn, and
@@ -22,8 +25,8 @@ static int start_semaphore, done_semaphore;     /* 0 while there is no streaming
 static struct transfer *volatile queue;         /* waiting for a channel, first to last */
 static struct transfer *volatile under_way[TRANSFER_CHANNELS];  /* up to the end of what follows */
 static volatile bool is_over[TRANSFER_CHANNELS];                /* the chip has all of it */
-static volatile bool is_lent[TRANSFER_CHANNELS];                /* somebody took the channel for longer */
 static volatile bool start_works, done_works;   /* the threads are not asleep */
+#endif
 
 void transfers_reset(void)
 {
@@ -54,18 +57,14 @@ static int take_channel(bool for_long)
 
 s32 snd_take_transfer_channel(void) { return take_channel(true); }
 
-static void wake(int semaphore)
-{
-    if (semaphore)
-        SignalSema(semaphore);
-}
-
 void snd_give_transfer_channel(s32 channel)
 {
     channel_taken[channel] = false;
     SignalSema(channel_free);
-    if (queue)
-        wake(start_semaphore);
+#if STREAMS
+    if (queue && start_semaphore)
+        SignalSema(start_semaphore);
+#endif
 }
 
 /* It does not sleep, and less urgent threads have to wait, too, as in the original. The transfer that has the
@@ -87,6 +86,8 @@ void transfers_wait_until_free(void)
     while (channel_taken[0] || channel_taken[1])
         WaitSema(channel_free);
 }
+
+enum { ARRIVAL_POLL = 1666 };          /* microseconds */
 
 static int transfer_arrived(int channel, void *arg)
 {
@@ -111,12 +112,15 @@ bool transfer_and_wait(void *from, u32 spu_address, u32 size)
         snd_give_transfer_channel(channel);
         return false;
     }
-    WaitSema(arrived);
+    /* The end does not wake it. A program can tell by the time that a load takes. */
+    while (PollSema(arrived) != 0)
+        DelayThread(ARRIVAL_POLL);
     return true;
 }
 
 /* The queue for streams */
 
+#if STREAMS
 static int transfer_interrupt(int channel, void *arg)
 {
     (void)arg;
@@ -314,6 +318,7 @@ void transfer_forget(struct transfer *t)
         *link = t->next;
     interrupts_back(state);
 }
+#endif
 
 /* To the main processor. The kernel copies the list, but reads the data when their turn comes. */
 

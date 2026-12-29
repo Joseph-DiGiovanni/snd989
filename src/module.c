@@ -117,7 +117,8 @@ s32 snd_start(u32 flags)
     voices_reset();
     sounds_reset();
     transfers_reset();
-    reverb_reset();
+    if (!BANKS_ONLY)
+        reverb_reset();
     tick_reset();
     if (!(flags & SND_START_LEAVE_CHIP))
         sceSdInit(0);
@@ -135,10 +136,13 @@ s32 snd_stop(void)
     printf("989snd: the driver stops\n");
     voices_close();         /* whoever had it: only the tick can end sounds and streams */
     banks_unload_all();
-    snd_set_reverb_depth(BOTH_CORES, 0, 0);
-    snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
-    ring_close();
-    snd_end_streaming();
+    if (!BANKS_ONLY) {
+        snd_set_reverb_depth(BOTH_CORES, 0, 0);
+        snd_set_reverb_type(BOTH_CORES, REVERB_OFF);
+        ring_close();
+    }
+    if (STREAMS)
+        snd_end_streaming();
     load_give_up();
     snd_stop_ticks();
     for (int core = 0; core < CORES; core++)
@@ -148,7 +152,8 @@ s32 snd_stop(void)
         sceSdSetSwitch(SD_VMIXR | core, 0);
     }
     snd_set_channel_volume(MASTER_CHANNEL, 0);
-    reverb_give_transfer_channels();
+    if (!BANKS_ONLY)
+        reverb_give_transfer_channels();
     transfers_wait_until_free();
     started = false;
     return 0;

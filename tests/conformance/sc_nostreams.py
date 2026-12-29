@@ -70,3 +70,16 @@ def transfer_channels(d):
     d.check("again", [call(d, 88), call(d, 88)], [1, -1])
     call(d, 89, 0)
     call(d, 89, 1)
+
+
+@scenario(versions=("3.1.4p24",))
+def ring_commands(d):
+    d.start()
+    errors(d)
+    free, start = d.sim.call("sysmem", 8), len(d.sim.trace())
+    d.check("open", [d.cmd(0x3B, size, 0, 1024, 0, 2, format) for size, format in ((0x6000, 2), (0x400, 3), (6, 2))], [0, 0, 0])
+    for command, words in ((0x3E, (0, 0x6000, 0, 0, 0)), (0x58, (512, 90)), (0x5A, (0, 0)), (0x3D, ()), (0x3C, ())):
+        d.cmd(command, *words)
+    d.check("places", [d.cmd(0x3F), d.cmd(0x40), d.cmd(0x5B)], [0, 0, 0])
+    call(d, 112, 512, 90)
+    d.check("nothing", [quiet(d, start), causes(d), d.sim.call("sysmem", 8) - free], [[], [], 0])

@@ -18,6 +18,9 @@
 
 enum { ARGUMENT_BYTES = 4096, REPLY_WORDS = 264, LOAD_ARGUMENT_WORDS = 64 };
 
+/* What a driver for banks only says of the drive, which it does not ask */
+enum { DRIVE_UNKNOWN = 32 };
+
 static u32 *command_arguments;
 static u32 *reply;
 
@@ -74,11 +77,92 @@ static u32 call_extension_with_data(const u32 *a)
     return extension_call(a[0], a[1], arguments, &found);
 }
 
+/* Streams and reads for the game. Returns false for other commands. */
+static bool run_stream_command(u32 command, const u32 *a, u32 *result)
+{
+    switch (command) {
+    case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
+    case CMD_PLAY_STREAM: *result = play_stream(a); break;
+    case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
+    case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
+    case CMD_STOP_STREAM: snd_stop_stream(a[0]); break;
+    case CMD_STREAM_FILES_LEFT: *result = snd_stream_files_left(a[0]); break;
+    case CMD_STREAM_POSITION: *result = snd_stream_position(a[0]); break;
+    case CMD_STREAM_TIME_LEFT: *result = snd_stream_time_left(a[0]); break;
+    case CMD_STREAM_LENGTH: *result = snd_stream_length(a[0]); break;
+    case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
+    case CMD_STOP_STREAMS: snd_stop_streams(); break;
+    case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
+    case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
+    case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
+    case CMD_BREAK_READ: *result = snd_break_read(); break;
+    case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
+    case CMD_FIND_FILE: *result = snd_find_file_for_main((void *)a[0], (const char *)&a[1]); break;
+
+    default: return false;
+    }
+    return true;
+}
+
+/* Reverb, and the ring. Returns false for other commands. */
+static bool run_reverb_or_ring_command(u32 command, const u32 *a, u32 *result)
+{
+    switch (command) {
+    case CMD_SET_REVERB_TYPE: snd_set_reverb_type(a[0], a[1]); break;
+    case CMD_SET_REVERB_DEPTH: snd_set_reverb_depth(a[0], a[1], a[2]); break;
+    case CMD_FADE_REVERB_DEPTH: snd_fade_reverb_depth(a[0], a[1], a[2], a[3]); break;
+    case CMD_SET_REVERB: snd_set_reverb(a[0], a[1], a[2], a[3], a[4]); break;
+    case CMD_RESERVE_REVERB: snd_reserve_reverb(a[0], a[1]); break;
+    case CMD_FEED_REVERB: snd_feed_reverb(a[0]); break;
+
+    case CMD_OPEN_RING: *result = open_ring(a); break;
+    case CMD_CLOSE_RING: ring_close(); break;
+    case CMD_STOP_RING: ring_stop(); break;
+    case CMD_START_RING: ring_start((void *)a[0], a[1], (void *)a[2], a[3], a[4]); break;
+    case CMD_PAUSE_RING: *result = ring_pause(); break;
+    case CMD_RING_POSITION: *result = ring_position(); break;
+    case CMD_SET_RING_VOLUME: snd_set_ring_volume(a[0], a[1]); break;
+    case CMD_SEND_RING: ring_send(a[0], a[1]); break;
+    case CMD_RING_SPU_POSITION: *result = ring_spu_position(); break;
+
+    default: return false;
+    }
+    return true;
+}
+
+/* Those of them that have a result, which is 0 in a driver that does not have what they ask. The others do nothing
+ * there. */
+static bool asks_what_is_missing(u32 command)
+{
+    switch (command) {
+    case CMD_START_STREAMING:
+    case CMD_PLAY_STREAM:
+    case CMD_STREAM_FILES_LEFT:
+    case CMD_STREAM_POSITION:
+    case CMD_STREAM_TIME_LEFT:
+    case CMD_STREAM_LENGTH:
+    case CMD_HAS_STREAM_BEGUN:
+    case CMD_DISC_IS_IDLE:
+    case CMD_BREAK_READ: return !STREAMS;
+    case CMD_OPEN_RING:
+    case CMD_PAUSE_RING:
+    case CMD_RING_POSITION:
+    case CMD_RING_SPU_POSITION: return BANKS_ONLY;
+    default: return false;
+    }
+}
+
 /* Runs one command. A command without a result leaves *result as it is. */
 static void run_command(u32 command, const u32 *a, u32 *result)
 {
-    if (run_load(command, a, false, result))
+    if (run_load(command, a, false, result) || (STREAMS && run_stream_command(command, a, result)) ||
+        (!BANKS_ONLY && run_reverb_or_ring_command(command, a, result)))
         return;
+    if (asks_what_is_missing(command)) {
+        *result = 0;
+        return;
+    }
     switch (command) {
     case CMD_START:
         status_set_address(a[0]);
@@ -97,11 +181,6 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_CHOOSE_PAN_TABLE: volume_choose_pan_table(a[0]); break;
 
     case CMD_SPLIT_CORES: snd_split_cores(a[0], a[1]); break;
-    case CMD_SET_REVERB_TYPE: snd_set_reverb_type(a[0], a[1]); break;
-    case CMD_SET_REVERB_DEPTH: snd_set_reverb_depth(a[0], a[1], a[2]); break;
-    case CMD_FADE_REVERB_DEPTH: snd_fade_reverb_depth(a[0], a[1], a[2], a[3]); break;
-    case CMD_SET_REVERB: snd_set_reverb(a[0], a[1], a[2], a[3], a[4]); break;
-    case CMD_RESERVE_REVERB: snd_reserve_reverb(a[0], a[1]); break;
 
     case CMD_PLAY: *result = snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
     case CMD_PLAY_NO_RESULT: snd_play(a[0], a[1], a[2], a[3], a[4], a[5]); break;
@@ -141,27 +220,8 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_GET_GLOBAL_REGISTER: *(s8 *)result = snd_get_global_register(a[0]); break;
     case CMD_SET_GLOBAL_REGISTER: snd_set_global_register(a[0], a[1]); break;
 
-    case CMD_START_STREAMING: *result = snd_start_streaming(a[0], a[1], a[2], a[3]); break;
-    case CMD_PLAY_STREAM: *result = play_stream(a); break;
-    case CMD_PAUSE_STREAM: snd_pause_stream(a[0]); break;
-    case CMD_CONTINUE_STREAM: snd_continue_stream(a[0]); break;
-    case CMD_STOP_STREAM: snd_stop_stream(a[0]); break;
-    case CMD_STREAM_FILES_LEFT: *result = snd_stream_files_left(a[0]); break;
-    case CMD_STREAM_POSITION: *result = snd_stream_position(a[0]); break;
-    case CMD_STREAM_TIME_LEFT: *result = snd_stream_time_left(a[0]); break;
-    case CMD_STREAM_LENGTH: *result = snd_stream_length(a[0]); break;
-    case CMD_HAS_STREAM_BEGUN: *result = snd_has_stream_begun(a[0]); break;
-    case CMD_STOP_STREAMS: snd_stop_streams(); break;
-    case CMD_END_STREAMING: snd_end_streaming(); break;
+    case CMD_DISC_STATUS: *result = BANKS_ONLY ? DRIVE_UNKNOWN : sceCdStatus(); break;
     case CMD_UNUSED_2B: *result = snd_function_gone(); break;
-    case CMD_SET_BUFFER_RANGE: snd_set_buffer_range(a[0], a[1], a[2]); break;
-    case CMD_SET_STREAM_PART: snd_set_stream_part(a[0], a[1], a[2], a[3]); break;
-    case CMD_DISC_IS_IDLE: *result = snd_is_disc_idle(a[0]); break;
-    case CMD_BREAK_READ: *result = snd_break_read(); break;
-    case CMD_READ_TO_MAIN: snd_read_to_main(a[0], a[1], (void *)a[2]); break;
-    case CMD_FIND_FILE: *result = snd_find_file_for_main((void *)a[0], (const char *)&a[1]); break;
-    case CMD_DISC_STATUS: *result = sceCdStatus(); break;
-
     case CMD_ALLOC: *result = (u32)memory_alloc(a[0], MEMORY_GAME, NULL); break;
     case CMD_FREE: memory_free((void *)a[0]); break;
     case CMD_SPU_ALLOC: *result = snd_spu_alloc(a[0]); break;
@@ -169,16 +229,6 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SPU_FREE: snd_spu_free(a[0], a[1]); break;
     case CMD_SPU_TOTAL_FREE: *result = snd_spu_total_free(); break;
     case CMD_SPU_LARGEST_FREE: *result = snd_spu_largest_free(); break;
-
-    case CMD_OPEN_RING: *result = open_ring(a); break;
-    case CMD_CLOSE_RING: ring_close(); break;
-    case CMD_STOP_RING: ring_stop(); break;
-    case CMD_START_RING: ring_start((void *)a[0], a[1], (void *)a[2], a[3], a[4]); break;
-    case CMD_PAUSE_RING: *result = ring_pause(); break;
-    case CMD_RING_POSITION: *result = ring_position(); break;
-    case CMD_SET_RING_VOLUME: snd_set_ring_volume(a[0], a[1]); break;
-    case CMD_SEND_RING: ring_send(a[0], a[1]); break;
-    case CMD_RING_SPU_POSITION: *result = ring_spu_position(); break;
 
     case CMD_GET_TICKS: *result = snd_get_ticks(); break;
     case CMD_VOICES_IN_USE: *result = voices_in_use(a[0] & 1); break;
@@ -188,7 +238,6 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_UNLOCK_VOICES: snd_unlock_voices(); break;
     case CMD_SET_VOICE_RANGE: snd_set_voice_range(a[0], a[1], a[2]); break;
     case CMD_SET_DUCKER: snd_set_ducker(a[0], (const struct snd_ducker *)&a[1]); break;
-    case CMD_FEED_REVERB: snd_feed_reverb(a[0]); break;
     case CMD_CALL_EXTENSION: *result = call_extension(a); break;
     case CMD_CALL_EXTENSION_WITH_DATA: *result = call_extension_with_data(a); break;
     }

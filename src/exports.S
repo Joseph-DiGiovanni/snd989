@@ -1,6 +1,41 @@
 /* SPDX-License-Identifier: MIT
  *
  * The library that other modules on the IOP can use. A function's place in the table is its number. */
+#if !STREAMS
+#define snd_start_streaming             nothing
+#define snd_play_stream                 nothing
+#define snd_pause_stream                nothing
+#define snd_pause_streams               nothing
+#define snd_continue_stream             nothing
+#define snd_stream_files_left           nothing
+#define snd_set_stream_volume_pan       nothing
+#define snd_stop_stream                 nothing
+#define snd_end_streaming               nothing
+#define snd_stop_streams                nothing
+#define snd_stream_position             nothing
+#define snd_stream_time_left            nothing
+#define snd_stream_length               nothing
+#define snd_is_disc_idle                left_out
+#define snd_read_to_iop                 left_out
+#define snd_read_to_main                left_out
+#define snd_read_sync                   left_out
+#define snd_break_read                  left_out
+#define snd_read_error                  left_out
+#define snd_has_stream_begun            nothing
+#define snd_set_buffer_range            nothing
+#define snd_set_stream_part             nothing
+#define snd_find_file                   left_out
+#define snd_function_gone               nothing
+#endif
+#if BANKS_ONLY
+#define snd_set_reverb_type             nothing
+#define snd_set_reverb_depth            nothing
+#define snd_fade_reverb_depth           nothing
+#define snd_set_reverb                  nothing
+#define snd_reserve_reverb              nothing
+#define snd_feed_reverb                 nothing
+#define snd_set_ring_volume             nothing
+#endif
         .data
         .p2align 2
         .globl  exports

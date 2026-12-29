@@ -223,7 +223,8 @@ void snd_split_cores(s32 split, s32 feed_reverb)
 {
     enum { MUSIC_CHANNEL = 1 };
 
-    snd_feed_reverb(feed_reverb);
+    if (!BANKS_ONLY)
+        snd_feed_reverb(feed_reverb);
     if (split == 1) {
         set_all_ranges(CORE_VOICES, VOICES - 1);
         snd_set_voice_range(MUSIC_CHANNEL, 0, CORE_VOICES - 1);

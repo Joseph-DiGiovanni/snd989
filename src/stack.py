@@ -112,6 +112,8 @@ def show(directory):
     program = Program(directory)
     good = True
     for title, entry, size in THREADS:
+        if not any(full.endswith(":" + entry[0]) for full in program.frames):
+            continue            # a build without streams has no threads for them
         first = tuple(program.named(name)[0] for name in entry)
         used, chain = program.deepest(first[-1])
         used += sum(program.frames[name] for name in first[:-1])
