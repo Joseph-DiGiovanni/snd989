@@ -265,6 +265,18 @@ void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample)
     voices_unlock();
 }
 
+void block_stop_voices(struct block_sound *b)
+{
+    const bool had_voices = block_has_voices(b);
+
+    voices_stop(b->voices);
+    /* As in the original, this only touches the lock of the game when there was nothing to stop. */
+    if (!had_voices) {
+        voices_lock();
+        voices_unlock();
+    }
+}
+
 void block_end_voices(struct block_sound *b, bool silence)
 {
     const u32 mask[CORES] = {b->voices[0], b->voices[1]};
@@ -357,6 +369,8 @@ static enum turn run_grain(struct block_sound *b)
         return TURN_ENDS_SOUND;
     if (b->choice_grains && --b->choice_grains == 0)
         b->position += b->choice_skip;
+    /* One that its own child has stopped has no position. Then it begins again, giving way, as in the
+     * original. */
     b->position++;
     if (b->position < record->grain_count) {
         b->countdown = record->grains[b->position].delay + extra;
@@ -422,40 +436,60 @@ static bool run_release_part(struct block_sound *b, s32 position)
     return turn != TURN_WITHOUT_SOUND;
 }
 
-/* What the release part starts is waited for, and so are children that play theirs. A second stop cuts it. */
+/* Ends the grains and keys the voices off. The sound waits for their releases, for what its release part
+ * starts, and for its children. A second stop cuts that short; silence only leaves out the release part. */
 static void stop(struct sound *s, bool silence)
 {
     struct block_sound *b = block_of(s);
     const bool again = s->stopped_again, cut = silence || s->paused;
-    s32 release_part = find_release_part(block_record(b));
+    s32 release_part;
 
     s->stopping = true;
-    if (!silence && !again) {
-        if (release_part != NO_POSITION && !grains_are_nested_deep()) {
-            block_end_voices(b, false);
-            if (!run_release_part(b, release_part) || !is_alone(b))
-                return;
-        } else if (s->first_child) {
-            oscillators_stop(b);
-            block_end_voices(b, false);
-            b->position = NO_POSITION;
+    b->position = NO_POSITION;
+    if (!again) {
+        release_part = silence ? NO_POSITION : find_release_part(block_record(b));
+        block_stop_voices(b);
+        if (release_part != NO_POSITION && !grains_are_nested_deep() && !run_release_part(b, release_part))
+            return;
+        if (!is_alone(b)) {
+            if (!block_has_voices(b))
+                oscillators_stop(b);
             return;
         }
+        end(b);
+    } else if (!lose_voices(b, cut)) {
+        end(b);
     }
-    if (b->position == NO_POSITION && lose_voices(b, cut))
-        return;
-    block_end_voices(b, cut);
-    end(b);
+}
+
+void blocks_leave_bank(const struct block_bank *bank)
+{
+    const struct block_record *begin = bank->sounds, *end = begin + bank->sound_count;
+
+    for (struct sound *s = sound_first(); s; s = s->next) {
+        struct block_sound *b = block_of(s);
+        if (s->type != SOUND_BLOCK)
+            continue;
+        if (b->first_record >= begin && b->first_record < end)
+            b->first_record = NULL;
+        if (block_record(b) >= begin && block_record(b) < end) {
+            b->own_record = *block_record(b);
+            s->record = &b->own_record;
+            b->bank = NULL;
+        }
+    }
 }
 
 /* Starting */
 
-/* Stops a sound for another one: what still runs of it and those below starts nothing. */
+/* Stops a sound for another one: what still runs of it and those below starts nothing, if it has a release
+ * part. One that is being stopped already is left alone, with all below it. */
 static void give_way(struct sound *top)
 {
     FOR_EACH_BELOW (s, top)
-        block_of(s)->gives_way = true;
-    sound_stop(top, false);
+        if (!sound_is_stopping_below(top, s) && find_release_part(block_record(block_of(s))) != NO_POSITION)
+            block_of(s)->gives_way = true;
+    sound_stop_new(top);
 }
 
 static void stop_others(const struct block_record *record)
@@ -465,7 +499,7 @@ static void stop_others(const struct block_record *record)
 
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
-        if (s->record == record)
+        if (s->record == record && !s->stopping)
             give_way(s);
     sound_walk_end(&walk);
 }

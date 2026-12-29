@@ -5,6 +5,7 @@
 #include "sound.h"
 
 #include "bank.h"
+#include "block_sound.h"
 #include "error.h"
 #include "iop.h"
 #include "ramp.h"
@@ -145,7 +146,7 @@ void sound_enter(struct sound *s)
 
 struct sound *sound_first(void) { return first_sound; }
 
-static void leave_parent(struct sound *s)
+void sound_leave_parent(struct sound *s)
 {
     struct sound **link;
 
@@ -192,14 +193,14 @@ void sound_end(struct sound *s)
     ramps_give_back(s);
     while (s->first_child) {
         struct sound *child = s->first_child;
-        leave_parent(child);
+        sound_leave_parent(child);
         if (!s->parent)
             continue;
         sound_add_child(s->parent, child);
         if (is_followed && s->parent->stop_link)
             stop_before(s->parent, child);
     }
-    leave_parent(s);
+    sound_leave_parent(s);
     leave_stop(s);
     /* What is started in place of the last one is not for a walk that stands on it. */
     for (struct sound_walk *w = walks; w; w = w->outer)
@@ -282,14 +283,23 @@ struct sound *sound_next_down(const struct sound *top, struct sound *s)
     return s == top ? NULL : s->sibling;
 }
 
+bool sound_is_stopping_below(const struct sound *top, const struct sound *s)
+{
+    while (s != top && !s->stopping)
+        s = s->parent;
+    return s->stopping;
+}
+
 /* What is to be stopped is written down first, because stopping one can start others, and end any. One that
  * another stop has already on its list goes over to this one's. The sounds above count as stopping while
  * those below are stopped. */
-void sound_stop(struct sound *top, bool silence)
+static void stop_below(struct sound *top, bool silence, bool only_new)
 {
     struct sound *list = NULL, **end = &list;
 
     FOR_EACH_BELOW (s, top) {
+        if (only_new && sound_is_stopping_below(top, s))
+            continue;
         leave_stop(s);
         s->stopped_again = s->stopping;
         s->stop_next = NULL;
@@ -305,6 +315,17 @@ void sound_stop(struct sound *top, bool silence)
         class_of(s)->stop(s, silence);
     }
 }
+
+bool sound_stop_uses_lock(struct sound *top)
+{
+    FOR_EACH_BELOW (s, top)
+        if (s->type != SOUND_BLOCK || s->stopping || !block_has_voices(block_of(s)))
+            return true;
+    return false;
+}
+
+void sound_stop(struct sound *s, bool silence) { stop_below(s, silence, false); }
+void sound_stop_new(struct sound *s) { stop_below(s, false, true); }
 
 static void sound_pause_family(struct sound *top)
 {
@@ -431,7 +452,9 @@ void snd_stop_sound(u32 handle)
 
     if (!tick_hold())
         return;
-    s = sound_find_to_change(handle);
+    s = sound_find(handle);
+    if (s && sound_stop_uses_lock(s) && voices_wait_for_lock())
+        s = voices_closing() ? NULL : sound_find(handle);
     if (s)
         sound_stop(s, false);
     tick_release();
@@ -444,7 +467,7 @@ void sounds_stop_channels(u32 channels)
 
     if (!tick_hold())
         return;
-    while (s && !(channels >> s->channel & 1))
+    while (s && !(channels >> s->channel & 1 && sound_stop_uses_lock(s)))
         s = s->next;
     if (s && !voices_get_ready()) {
         tick_release();
@@ -483,7 +506,10 @@ void snd_stop_all(void)
 
     if (!tick_hold())
         return;
-    if (!voices_get_ready()) {
+    s = first_sound;
+    while (s && !sound_stop_uses_lock(s))
+        s = s->next;
+    if (s && !voices_get_ready()) {
         tick_release();
         return;
     }
@@ -492,9 +518,7 @@ void snd_stop_all(void)
         if (!s->parent && !s->stopping)
             sound_stop(s, true);
     sound_walk_end(&walk);
-    voices_lock();
     voices_silence(all_voices);
-    voices_unlock();
     tick_release();
     while (*(struct sound *volatile *)&first_sound) {
         DelayThread(SLOW_POLL);

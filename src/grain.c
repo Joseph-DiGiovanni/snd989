@@ -76,7 +76,7 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
     }
 }
 
-/* One that plays its release part is still found, and stopped for good. */
+/* Each leaves the family, so that its release goes on by itself. */
 static void stop_children(struct block_sound *b, const struct child_grain *g)
 {
     const u32 handle = b->sound.handle;
@@ -89,6 +89,7 @@ static void stop_children(struct block_sound *b, const struct child_grain *g)
             s = s->sibling;
             continue;
         }
+        sound_leave_parent(s);
         sound_stop(s, false);
         s = b->sound.handle == handle ? b->sound.first_child : NULL;
     }
@@ -309,7 +310,7 @@ s32 grain_run(struct block_sound *b, struct grain *g)
         b->position--;
         return 1;
     case GRAIN_KEY_OFF:
-        block_end_voices(b, false);
+        block_stop_voices(b);
         return 0;
     case GRAIN_SILENCE:
         block_end_voices(b, true);
@@ -321,6 +322,6 @@ s32 grain_run(struct block_sound *b, struct grain *g)
         b->position = block_record(b)->grain_count - 1;
         return 0;
     default:
-        return fail(ERR_UNKNOWN_GRAIN, 0);
+        return fail(ERR_UNKNOWN_GRAIN, g->type);
     }
 }

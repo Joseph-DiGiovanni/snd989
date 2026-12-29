@@ -5,7 +5,7 @@ import struct
 
 import sc_streams
 from grains import *  # noqa: F403
-from sc_grains3 import FROM_13, RELEASE, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes
+from sc_grains3 import (FROM_13, NEW, RELEASE, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes)
 
 LONG_RELEASE = 0x1FCE                   # so that a tone can be heard for some time after its key-off
 LIMITED, QUIETEST, OLDEST = 8, 0x10, 0x20
@@ -538,6 +538,25 @@ def long_ramps(d):
     d.check("one step", len(writes(d, t + 5, "VOLL")), 1)
 
 
+@scenario(NEW)
+def what_keeps_a_stopped_sound(d):
+    """Every way to stop with release: the handle lasts until the voice has died away. Silence takes it at once."""
+    d.start()
+    ways = {"0x61": lambda b, h: d.cmd(0x61, 1), "0x22, no ticks": lambda b, h: d.cmd(0x22, h, -4, 0, 0),
+            "exclusive": lambda b, h: start(d, b), "export 30": lambda b, h: d.sim.call("snd989", 30, b, 0),
+            "0x22": lambda b, h: d.cmd(0x22, h, -4, 1, 0)}
+    for name, stop in ways.items():
+        b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait()], flags=2))
+        d.ticks(3)
+        stop(b, h)
+        d.ticks(3)
+        d.check(name, states(d, [h]), [1])
+        d.ticks(400)
+        d.check(name + ": later", states(d, [h]), [0])
+        d.cmd(0x18)
+        d.check(name + ": stop all", states(d, [h]), [0])
+
+
 @scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3", "3.1.4"), iso=sc_streams.disc)
 def stop_by_channel_stops_streams(d):
     sc_streams.setup(d, 1)
@@ -665,3 +684,68 @@ def silence_cuts_a_release_part(d):
                 d.start()
             else:
                 d.ticks(3)
+
+
+# ---- 3.1.4 ----
+
+def key_offs(d, tick):
+    """The voices of core 0 that are keyed off after a tick."""
+    out = 0
+    for r in d.sim.trace():
+        if r.tick > tick and r.kind == "set_switch" and r.register == "KOFF" and r.where == 0:
+            out |= r.value
+    return out
+
+
+@scenario(NEW)
+def stops_with_silence(d):
+    """Export 30 and an unload. 3.1.4 only keys off what plays, paused or not, and silences what is stopping already."""
+    d.start()
+    for paused in False, True:
+        for stopping in False, True:
+            for unload in False, True:
+                b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait(), release_part(), increment(-1)]))
+                d.ticks(3)
+                if stopping:
+                    d.cmd(0x15, h)
+                    d.ticks(2)
+                if paused:
+                    d.cmd(0x13, h)
+                    d.ticks(1)
+                d.cmd(0x67, 1, 0)
+                t = d.sim.tick
+                d.cmd(6, b) if unload else d.sim.call("snd989", 30, b, 1)
+                name = f"{paused} {stopping} {unload}: "
+                keeps = not stopping
+                d.check(name + "handle", states(d, [h]), [int(keeps)])
+                d.check(name + "silenced", len(writes(d, t, "VOLL")), int(not keeps))
+                d.ticks(2)
+                d.check(name + "keyed off", key_offs(d, t), 1)
+                d.check(name + "no release part", counts(d)[0], 0)
+                d.ticks(600)
+                d.check(name + "later", (states(d, [h]), d.playing()), ([0], []))
+
+
+@scenario(NEW)
+def sounds_that_die_away_and_a_limit(d):
+    """The first is stopped before the others start. In 3.1.4 it counts, and if it is the choice nobody is stopped and the new one
+    starts all the same."""
+    d.start()
+    for flags, limit, volumes, started, stopped in (
+            (LIMITED, 2, (500, 1000, 1024), [1, 1, 0], 1), (LIMITED, 1, (500, 1000), [1, 0], 1),
+            (LIMITED | QUIETEST, 1, (500, 1000, 1024, 300), [1, 1, 1, 0], 1), (LIMITED | QUIETEST, 1, (900, 1000, 800), [1, 1, 0], 1),
+            (LIMITED | OLDEST, 1, (500, 1000, 1024, 300), [1, 1, 1, 1], 1), (LIMITED | OLDEST, 2, (500, 1000, 1024, 300), [1, 1, 1, 1], 1)):
+        b = d.bank(limited(bank(sound([tone(adsr2=LONG_RELEASE), wait()], flags=flags)), [limit]))
+        t, handles = d.sim.tick, []
+        for volume in volumes:
+            handles.append(start(d, b, volume=volume))
+            d.ticks(2)
+            if len(handles) == 1:
+                d.cmd(0x15, handles[0])
+                d.ticks(2)
+        name = f"{flags:#x} {limit} {volumes}: "
+        d.check(name + "started", [int(h != 0) for h in handles], started)
+        d.check(name + "all are still heard", states(d, [h for h in handles if h]), [1] * sum(started))
+        d.check(name + "keyed off", key_offs(d, t), stopped)
+        d.cmd(0x18)
+        d.ticks(2)

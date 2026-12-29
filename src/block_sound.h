@@ -83,6 +83,7 @@ struct block_sound {
     struct block_bank *bank;
     const struct block_record *first_record;    /* the one it was started from; it can go over to others */
     u32 start_tick;
+    struct block_record own_record; /* for one whose bank is gone: a copy, but for its grains */
     s16 base_volume;                /* the record's, or what the sound that started it wants */
     s16 game_pan, game_bend, game_modifier;
     s16 bend;                       /* with the oscillators' */
@@ -101,6 +102,9 @@ struct block_sound {
     struct oscillator oscillators[OSCILLATORS];
 };
 enum { NO_POSITION = -1 };
+
+/* Lets what still plays of a bank go on without it: nothing is read from there any more, nor found by it. */
+void blocks_leave_bank(const struct block_bank *bank);
 
 struct block_start {
     s32 volume, pan;
@@ -124,6 +128,9 @@ void block_refresh_pitch(struct block_sound *b);
 void block_set_bend(struct sound *s, s16 bend);
 /* The sample is an address in the chip's memory. */
 void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample);
+/* They stay with the sound until their releases are over. */
+void block_stop_voices(struct block_sound *b);
+/* The sound lets go of them at once. */
 void block_end_voices(struct block_sound *b, bool silence);
 /* The sound's own registers from 0 on, or the global ones from -1 down. Others read as 0 and keep nothing. */
 s8 block_register(const struct block_sound *b, s32 number);

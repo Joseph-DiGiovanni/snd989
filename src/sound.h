@@ -74,10 +74,17 @@ struct sound *sound_first(void);
 void sound_end(struct sound *s);
 /* Stops a sound and all below it. */
 void sound_stop(struct sound *s, bool silence);
+/* The same with release, but for those that are being stopped already and what is below them. */
+void sound_stop_new(struct sound *s);
+/* Whether that needs the lock of the game: not the first stop of a block sound that has voices. */
+bool sound_stop_uses_lock(struct sound *top);
+/* Whether s, or one above it that is not above top, is being stopped. */
+bool sound_is_stopping_below(const struct sound *top, const struct sound *s);
 
 /* Families are trees of sounds and those they start. What is done to a sound is done to all below it: the
  * oldest child first, each after what is below it, and the sound itself last. */
 void sound_add_child(struct sound *parent, struct sound *s);
+void sound_leave_parent(struct sound *s);
 struct sound *sound_first_below(struct sound *top);
 struct sound *sound_next_below(const struct sound *top, struct sound *s);
 #define FOR_EACH_BELOW(s, top) \

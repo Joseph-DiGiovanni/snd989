@@ -49,16 +49,16 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 3136 | 960 | a sound has ended; then grains, see below |
-| commands | 4096 | 3608 | 488 | five batches in each other, the last with the load of a bank over another; then grains |
+| tick | 4096 | 3200 | 896 | a sound has ended; then grains, see below |
+| commands | 4096 | 3688 | 408 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 2048 | 496 | 1552 | the load of a bank over another; then grains |
 | transfers | 512 | 104 | 408 | the start of a transfer |
-| transfer results | 1536 | 416 | 1120 | a stream's first piece has arrived, and the file starts |
+| transfer results | 1536 | 400 | 1136 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
-| disc results | 2048 | 656 | 1392 | the header of a file whose voices are taken from others |
+| disc results | 2048 | 648 | 1400 | the header of a file whose voices are taken from others |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
-time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes 336
+time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes 344
 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
 `grain_run`, `block_start`, `give_way`, `sound_stop` and `stop`.
 

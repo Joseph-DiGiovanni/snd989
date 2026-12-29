@@ -96,11 +96,12 @@ static void stop_sounds_of_bank(const struct bank *bank, bool silence)
     }
 }
 
-static bool any_plays(const struct bank *bank)
+/* Whether stopping what plays of it needs the lock of the game */
+static bool stop_uses_lock(const struct bank *bank)
 {
     const struct block_bank *b = (const struct block_bank *)bank;
     struct sound_walk walk;
-    const struct sound *s;
+    struct sound *s;
 
     if (!is_block_bank(bank))
         return false;
@@ -108,7 +109,7 @@ static bool any_plays(const struct bank *bank)
     do {
         s = sound_walk_next(&walk);
     } while (s && ((struct block_record *)s->record < b->sounds ||
-                   (struct block_record *)s->record >= b->sounds + b->sound_count));
+                   (struct block_record *)s->record >= b->sounds + b->sound_count || !sound_stop_uses_lock(s)));
     sound_walk_end(&walk);
     return s;
 }
@@ -117,13 +118,11 @@ void snd_stop_bank_sounds(s32 bank, s32 silence)
 {
     if (!tick_hold())
         return;
-    if (any_plays((const struct bank *)bank)) {
-        if (!voices_get_ready()) {
-            tick_release();
-            return;
-        }
-        stop_sounds_of_bank((const struct bank *)bank, silence);
+    if (stop_uses_lock((const struct bank *)bank) && !voices_get_ready()) {
+        tick_release();
+        return;
     }
+    stop_sounds_of_bank((const struct bank *)bank, silence);
     tick_release();
 }
 
@@ -167,6 +166,7 @@ static void unload_bank(struct bank *bank)
         if (!bank_is_loaded(bank))
             return;
         stop_new_sounds(b);
+        blocks_leave_bank(b);
         LIST_REMOVE(first_block_bank, b);
     } else {
         LIST_REMOVE(first_music_bank, m);
@@ -186,7 +186,7 @@ s32 snd_unload_bank(s32 handle)
     }
     if (!tick_hold())
         return 0;
-    if (bank_is_loaded(bank) && any_plays(bank) && !voices_get_ready()) {
+    if (bank_is_loaded(bank) && stop_uses_lock(bank) && !voices_get_ready()) {
         tick_release();
         return 0;
     }
@@ -294,11 +294,15 @@ static s32 find_in_bank(const struct block_bank *bank, const char *name)
 
 static struct block_bank *bank_of_name(const char *name)
 {
-    struct block_bank *b = first_block_bank;
+    struct block_bank *b;
 
+    if (!tick_hold())
+        return NULL;
+    b = first_block_bank;
     while (b && !(b->head.flags & BANK_HAS_NAMES &&
                   same_name(b->names->bank_name, name, sizeof b->names->bank_name)))
         b = b->next;
+    tick_release();
     if (!b && name_messages_on)
         printf("989snd: no bank with the name %.8s\n", name);
     return b;
@@ -306,20 +310,22 @@ static struct block_bank *bank_of_name(const char *name)
 
 bool bank_find_name(struct block_bank **bank, const char *name, s32 *index)
 {
-    struct block_bank *b = *bank ? *bank : first_block_bank;
+    struct block_bank *b;
 
-    for (; b; b = b->next) {
-        *index = find_in_bank(b, name);
-        if (*index >= 0) {
-            *bank = b;
-            return true;
-        }
-        if (*bank)
-            break;
+    if (!tick_hold())
+        return false;
+    b = *bank ? *bank : first_block_bank;
+    *index = b ? find_in_bank(b, name) : -1;
+    while (*index < 0 && b && !*bank) {
+        b = b->next;
+        *index = b ? find_in_bank(b, name) : -1;
     }
-    if (name_messages_on)
+    tick_release();
+    if (*index >= 0)
+        *bank = b;
+    else if (name_messages_on)
         printf("989snd: no sound with the name %.16s\n", name);
-    return false;
+    return *index >= 0;
 }
 
 /* The block bank that a handle or, without one, a name stands for. False if there is none; *bank is NULL when

@@ -522,7 +522,6 @@ void voice_stop(struct voice *v)
 {
     v->in_release = true;
     voice_queue_key_off(v);
-    leave_owner(v);
 }
 
 void voice_let_go(struct voice *v)
@@ -560,13 +559,22 @@ void voices_silence(const u32 mask[CORES])
     }
 }
 
+void voices_stop(const u32 mask[CORES])
+{
+    FOR_EACH_VOICE (v, mask)
+        voice_stop(v);
+}
+
 void voices_end(const u32 mask[CORES], bool silence)
 {
-    if (silence)
+    if (silence) {
         voices_silence(mask);
-    else
-        FOR_EACH_VOICE (v, mask)
-            voice_stop(v);
+        return;
+    }
+    FOR_EACH_VOICE (v, mask) {
+        voice_stop(v);
+        leave_owner(v);
+    }
 }
 
 /* The tick */
@@ -586,8 +594,10 @@ void voices_find_ended(void)
             voice_free(v);
             v->last_key = KEY_NONE;
         } else if (v->last_key == KEY_ON && --v->silent_checks == 0) {
+            /* A sample that has run out leaves nothing to wait for. */
             v->silent_checks = SILENT_CHECKS;
             voice_stop(v);
+            leave_owner(v);
         }
     }
 }

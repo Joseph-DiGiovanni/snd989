@@ -100,7 +100,7 @@ void voice_set_tone(struct voice *v, const struct tone *tone);
 /* Writes all of the voice's registers and queues its key-on. The sample is an address in the chip's memory.
  * */
 void voice_start(struct voice *v, struct sound *owner, const struct tone *tone, u32 sample);
-/* Queues the key-off; the owner then does not have the voice any more. */
+/* Queues the key-off. The owner has the voice until its release is over. */
 void voice_stop(struct voice *v);
 /* A voice of a stream or the ring goes through its release like any other. As long as that is paused, or another
  * stream in its place, the voice does not count for the volume channels. */
@@ -111,7 +111,8 @@ void voices_forget_streams(void);
 void voices_forget_paused(void);
 /* Cuts voices off at once, whatever they are used for. */
 void voices_silence(const u32 mask[CORES]);
-/* Stops, or cuts off, the voices of a mask. */
+void voices_stop(const u32 mask[CORES]);
+/* Stops, or cuts off, the voices of a mask, and takes them from their owners. */
 void voices_end(const u32 mask[CORES], bool silence);
 
 void voice_queue_key_on(struct voice *v, bool reverb);
