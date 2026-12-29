@@ -397,6 +397,28 @@ def counts(d):
     return [(d.cmd(0x66, n) & 0xFF ^ 0x80) - 0x80 for n in (1, 3)]
 
 
+@scenario()
+def a_sound_is_stopping_while_those_below_are_stopped(d):
+    """The child's release part goes over to the record its parent plays, whose limit is reached. 3.1.3 counts
+    the parent, and chooses it as the oldest: stopped a second time, it plays no release part."""
+    d.start()
+    for flags, which, played, stay in ((LIMITED | QUIETEST, 0, 1, 1), (LIMITED | QUIETEST, 1, 1, 1), (LIMITED | OLDEST, 0, int(False), 1),
+                                       *[]):
+        d.cmd(0x67, 1, 0)
+        d.cmd(0x67, 3, 0)
+        b = d.bank(limited(bank(sound([child(1, delay=2), branch_to(2, delay=5), wait()]), sound([wait(), release_part(), increment(-1), branch_to(2)]),
+                                sound([release_part(), increment(-3), wait()], flags=flags)), [0, 0, 2]))
+        families = []
+        for _ in range(2):
+            families.append(start(d, b))
+            d.ticks(20)
+        d.cmd(0x15, families[which])
+        d.check(f"{flags:#x} {which}: release parts", counts(d), [max(played, 1), played])
+        d.check("handles", states(d, families), [stay, 0] if which else [0, stay])
+        d.cmd(0x18)
+        d.ticks(2)
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def a_sibling_is_not_stopping_before_its_turn(d):
     """The first child's release part goes over to the second child's record, of which one may play: refused in all versions."""

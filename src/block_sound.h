@@ -91,8 +91,9 @@ struct block_sound {
     s8 registers[BLOCK_REGISTERS];
     s16 position;                   /* of the next grain, or NO_POSITION */
     s16 countdown;                  /* ticks until it */
-    bool runs;                      /* one of its grains is at work */
-    bool ends;                      /* that grain has brought about its stop */
+    bool starting;                  /* it has not joined the sounds that play yet */
+    bool has_looped;                /* a loop has gone back in this turn */
+    bool gives_way;                 /* stopped for another one: it starts nothing any more */
     s16 choice_grains;              /* left in the choice that runs, 0 for none */
     s16 choice_skip;                /* grains to pass over after it */
     struct lfo_values lfo;
@@ -120,7 +121,7 @@ static inline struct block_sound *block_of(struct sound *s) { return (struct blo
 void block_refresh_level(struct block_sound *b);
 /* Computes bend and modifier, and writes the pitch of the voices. */
 void block_refresh_pitch(struct block_sound *b);
-void block_set_bend(struct block_sound *b, s16 bend);
+void block_set_bend(struct sound *s, s16 bend);
 /* The sample is an address in the chip's memory. */
 void block_play_tone(struct block_sound *b, const struct tone *tone, u32 sample);
 void block_end_voices(struct block_sound *b, bool silence);
@@ -134,7 +135,8 @@ s8 block_argument_register(const struct block_sound *b, s32 argument);
 bool block_branch(struct block_sound *b, struct block_bank *bank, struct block_record *record);
 static inline bool block_has_voices(const struct block_sound *b) { return !mask_is_empty(b->voices); }
 
-/* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. */
+/* Does the work of the grain at the position. Returns ticks to add to the next delay, or GRAIN_FAILED. The
+ * sound can be gone afterwards, stopped by what the grain has started. */
 s32 grain_run(struct block_sound *b, struct grain *g);
 /* A grain that starts or stops another sound runs that one's grains, and so on. True where that has to end
  * because of the stack. */

@@ -215,7 +215,7 @@ static __attribute__((noinline)) void stop_new_sounds(const struct block_bank *b
     while ((s = sound_walk_next(&walk)))
         if (!s->stopping && (struct block_record *)s->record >= b->sounds
             && (struct block_record *)s->record < b->sounds + b->sound_count)
-            sound_stop(s, true, true);
+            sound_stop(s, true);
     sound_walk_end(&walk);
 }
 

@@ -15,6 +15,19 @@ static s32 random_below(s32 count)
     return count ? number % count : 0;
 }
 
+/* The record a grain names, by its index in the sound's bank or by a name in all banks. NULL if there is
+ * none. */
+static struct block_record *find_record(const struct block_sound *b, const struct child_grain *g,
+                                        struct block_bank **bank)
+{
+    s32 index = g->index;
+
+    *bank = index < 0 ? NULL : b->bank;
+    if (index < 0 && !bank_find_name(bank, g->name, &index))
+        return NULL;
+    return index < (*bank)->sound_count ? &(*bank)->sounds[index] : NULL;
+}
+
 /* A sign does not count, nor what is above 127. */
 static s32 child_volume(const struct block_sound *b, s32 volume)
 {
@@ -27,6 +40,8 @@ static s32 child_volume(const struct block_sound *b, s32 volume)
 
 static void start_child(struct block_sound *b, const struct child_grain *g)
 {
+    const u32 handle = b->sound.handle;
+    const bool was_stopping = b->sound.stopping;
     struct block_start start = {.volume = b->sound.volume * b->base_volume / FULL_VOLUME,
                                 .pan = b->game_pan,
                                 .modifier = b->game_modifier,
@@ -34,57 +49,58 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
                                 .base_volume = -1,
                                 .base_pan = -1,
                                 .is_child = true};
-    struct block_bank *bank = b->bank;
-    s32 index = g->index;
+    struct block_bank *bank;
+    struct block_record *record;
     struct block_sound *child;
 
-    if (!b->base_volume || grains_are_nested_deep())
+    if (!b->base_volume || b->gives_way || grains_are_nested_deep())
         return;
     start.base_volume = child_volume(b, g->volume);
     /* The child gets the pan of this sound. That its own is not heard shows only in the random numbers. */
     if (g->pan == BLOCK_RANDOM)
         random_next();
+    record = find_record(b, g, &bank);
+    if (!record)
+        return;
     memcpy(start.registers, b->registers, sizeof start.registers);
-    if (index < 0) {
-        bank = NULL;
-        if (!bank_find_name(&bank, g->name, &index))
-            return;
+    child = block_start(bank, record - bank->sounds, &start);
+    if (!child)
+        return;
+    if (b->sound.handle == handle) {
+        sound_add_child(&b->sound, &child->sound);
+    } else if (child == b && !was_stopping) {
+        /* It has stopped this sound and got its place. The rest of the turn is done on it, as in the
+         * original, and is the last of this tick. */
+        report_error(ERR_CHILD_OF_TWO);
+        b->sound.ends_pass = true;
     }
-    child = block_start(bank, index, &start);
-    if (child)
-        sound_add_follower(&b->sound, &child->sound);
 }
 
+/* One that plays its release part is still found, and stopped for good. */
 static void stop_children(struct block_sound *b, const struct child_grain *g)
 {
-    struct block_bank *bank = b->bank;
-    s32 index = g->index;
-    struct sound *next;
+    const u32 handle = b->sound.handle;
+    struct block_bank *bank;
+    const struct block_record *record = find_record(b, g, &bank);
+    struct sound *s = b->sound.first_child;
 
-    if (index < 0) {
-        bank = NULL;
-        if (!bank_find_name(&bank, g->name, &index))
-            return;
-    }
-    for (struct sound *s = b->sound.follower; s; s = next) {
-        next = s->follower;
-        if (s->record == &bank->sounds[index])
-            sound_stop(s, false, false);
+    while (record && s) {
+        if (s->record != record) {
+            s = s->sibling;
+            continue;
+        }
+        sound_stop(s, false);
+        s = b->sound.handle == handle ? b->sound.first_child : NULL;
     }
 }
 
 /* The sound goes on as another one. */
 static s32 branch(struct block_sound *b, const struct child_grain *g)
 {
-    struct block_bank *bank = b->bank;
-    s32 index = g->index;
+    struct block_bank *bank;
+    struct block_record *record = find_record(b, g, &bank);
 
-    if (index < 0) {
-        bank = NULL;
-        if (!bank_find_name(&bank, g->name, &index))
-            return GRAIN_FAILED;
-    }
-    return index < bank->sound_count && block_branch(b, bank, &bank->sounds[index]) ? 0 : GRAIN_FAILED;
+    return record && block_branch(b, bank, record) ? 0 : GRAIN_FAILED;
 }
 
 /* What the numbers of a choice are: how many runs of how many grains follow, and the last one played or the
@@ -186,7 +202,9 @@ static bool test_register(s8 number, s32 test, s32 value)
 
 static s32 call_extension(struct block_sound *b, const struct extension_grain *g)
 {
-    const s32 arguments[5] = {b->sound.handle, (s32)g->arguments, (s32)b};
+    /* Until its start is over, a sound does not count as one that plays. */
+    const u32 handle = b->starting ? b->sound.handle & ~SND_HANDLE_PLAYING : b->sound.handle;
+    const s32 arguments[5] = {handle, (s32)g->arguments, (s32)b};
     bool found;
     s32 result = extension_call(g->extension, g->function, arguments, &found);
 
@@ -233,6 +251,10 @@ s32 grain_run(struct block_sound *b, struct grain *g)
         if (place < 0)
             return fail(ERR_LOOP_WITHOUT_START, 0);
         b->position = place - 1;
+        /* Only one round more in a turn, so that a loop without delays leaves time for all else. */
+        if (b->has_looped)
+            return 1;
+        b->has_looped = true;
         return 0;
     case GRAIN_LOOP_LEAVE:
         place = find_grain(b, GRAIN_LOOP_END, 1);
@@ -249,13 +271,13 @@ s32 grain_run(struct block_sound *b, struct grain *g)
     case GRAIN_WAIT_RANDOM:
         return random_below(grain_number(g) + 1);
     case GRAIN_BEND_RANDOM:
-        block_set_bend(b, random_bend(numbers[0]));
+        block_set_bend(&b->sound, random_bend(numbers[0]));
         return 0;
     case GRAIN_BEND_SET:
-        block_set_bend(b, bend_of(numbers[0]));
+        block_set_bend(&b->sound, bend_of(numbers[0]));
         return 0;
     case GRAIN_BEND_ADD:
-        block_set_bend(b, clamp_s32(b->bend + numbers[0] * 32767 / 127, -0x8000, 0x7FFF));
+        block_set_bend(&b->sound, clamp_s32(b->bend + numbers[0] * 32767 / 127, -0x8000, 0x7FFF));
         return 0;
     case GRAIN_REGISTER_SET:
         block_set_register(b, numbers[0], numbers[1]);
@@ -284,9 +306,6 @@ s32 grain_run(struct block_sound *b, struct grain *g)
     case GRAIN_WAIT_FOR_VOICES:
         if (!block_has_voices(b))
             return 0;
-        /* A release part has no time to wait in. In a choice it goes on when the grains of that are counted. */
-        if (b->sound.stopping && !b->choice_grains)
-            return GRAIN_FAILED;
         b->position--;
         return 1;
     case GRAIN_KEY_OFF:

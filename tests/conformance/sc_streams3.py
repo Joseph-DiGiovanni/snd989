@@ -4,6 +4,8 @@
 The files and commands are those of sc_streams.py. What a scenario expects is worked out from the specification, not
 taken from a run."""
 import math
+
+import harness
 import sc_streams as old
 from grains import bank, sound, tone, wait
 from harness import scenario
@@ -1369,6 +1371,34 @@ def late_read_ends_the_next_stream(d):
             d.ticks(20)
             d.check(f"{name} {skip}", (d.cmd(0x4F, new), causes(d, start)), (-1, []))
             d.ticks(30)
+
+
+@new_scenario()
+def stop_of_all_with_a_failing_stream(d):
+    """0x18 writes no volume of its own for one that is stopped already, but is there until
+    its read is done; others do."""
+    setup(d, 4)
+    for words in ([0x18], [0x2F], [0x15], [0x61, 4], [0x09, 2, 600], [0x1B, 700, 40], [0x2D], [0x34]):
+        handle = play(d, "long")
+        d.ticks(41)
+        while not d.cmd(0x31, handle):
+            d.ticks(1)
+        start = mark(d)
+        while not disc_reads(d, start):
+            d.run(2e-4)
+        d.cmd(0x2F, handle)
+        start = mark(d)
+        if len(words) == 1 and words[0] not in (0x18, 0x34) or words[0] == 0x1B:
+            words = [words[0], handle, *words[1:]]
+        call = d.sim.rpc_start(harness.COMMANDS, words[0], words[1:], 4) if words[0] in (0x18, 0x34) else d.cmd(*words)
+        d.ticks(1)
+        # One by the command, which for 0x18 is that of the row of all voices, and one when the stream goes.
+        d.check(f"{words[0]:x}", len([w for w in writes(d, start, "VOLL") if w[1] == 0]), 2)
+        if words[0] in (0x18, 0x34):
+            d.sim.rpc_result(call)
+        finish(d, handle)
+        d.cmd(0x09, 2, 1024)
+        d.ticks(20)
 
 
 @new_scenario(versions=SINCE_2913)

@@ -123,6 +123,7 @@ enum { MOST_STEPS = 256 };
 void sound_walk_start(struct sound_walk *walk)
 {
     walk->at = NULL;
+    walk->over = false;
     walk->steps = 0;
     walk->outer = walks;
     walks = walk;
@@ -132,7 +133,7 @@ struct sound *sound_walk_next(struct sound_walk *walk)
 {
     struct sound *s = walk->at ? walk->at->next : first_sound;
 
-    if (!s || ++walk->steps > MOST_STEPS)
+    if (!s || walk->over || ++walk->steps > MOST_STEPS)
         return NULL;
     walk->at = s;
     return s;
@@ -151,30 +152,70 @@ void sound_enter(struct sound *s)
     last_sound = s;
 }
 
-struct sound *sound_last(void) { return last_sound; }
 struct sound *sound_first(void) { return first_sound; }
 
-/* What came after the one that has left last. A stop needs it, as its sound can get followers until then. */
-static struct sound *left_behind;
-
-void sound_leave_family(struct sound *s)
+static void leave_parent(struct sound *s)
 {
-    left_behind = s->follower;
-    if (s->leader)
-        s->leader->follower = s->follower;
-    if (s->follower)
-        s->follower->leader = s->leader;
-    s->leader = s->follower = NULL;
+    struct sound **link;
+
+    if (!s->parent)
+        return;
+    link = &s->parent->first_child;
+    while (*link != s)
+        link = &(*link)->sibling;
+    *link = s->sibling;
+    s->parent = s->sibling = NULL;
+}
+
+static void leave_stop(struct sound *s)
+{
+    if (!s->stop_link)
+        return;
+    *s->stop_link = s->stop_next;
+    if (s->stop_next)
+        s->stop_next->stop_link = s->stop_link;
+    s->stop_link = NULL;
+}
+
+/* A sound that gets others below it while its stop is still to come has them stopped before itself. The original
+ * does not come to them if the one that has left them was the last below it. */
+static void stop_before(struct sound *parent, struct sound *child)
+{
+    FOR_EACH_BELOW (s, child) {
+        if (!s->stop_link)
+            s->stopped_again = s->stopping;
+        leave_stop(s);
+        s->stop_next = parent;
+        s->stop_link = parent->stop_link;
+        *s->stop_link = s;
+        parent->stop_link = &s->stop_next;
+    }
 }
 
 void sound_end(struct sound *s)
 {
+    const bool is_followed = s->sibling;
+
     s->handle &= ~SND_HANDLE_PLAYING;
+    s->ends_pass = false;
     ramps_give_back(s);
-    sound_leave_family(s);
+    while (s->first_child) {
+        struct sound *child = s->first_child;
+        leave_parent(child);
+        if (!s->parent)
+            continue;
+        sound_add_child(s->parent, child);
+        if (is_followed && s->parent->stop_link)
+            stop_before(s->parent, child);
+    }
+    leave_parent(s);
+    leave_stop(s);
+    /* What is started in place of the last one is not for a walk that stands on it. */
     for (struct sound_walk *w = walks; w; w = w->outer)
-        if (w->at == s)
+        if (w->at == s) {
             w->at = s->prev;
+            w->over |= !s->next;
+        }
     if (s->prev)
         s->prev->next = s->next;
     else if (first_sound == s)
@@ -205,49 +246,84 @@ void sounds_tick(void)
         if (!ended && !s->paused && sound_plays(s))
             ended = ramps_step(s);
         if (ended)
-            sound_stop(s, false, false);
-        if (last)
+            sound_stop(s, false);
+        if (last) {
+            s->ends_pass = false;
             break;
+        }
     }
     sound_walk_end(&walk);
 }
 
 /* Families */
 
-static struct sound *family_end(struct sound *s)
+void sound_add_child(struct sound *parent, struct sound *s)
 {
-    while (s->follower)
-        s = s->follower;
-    return s;
+    struct sound **end = &parent->first_child;
+
+    while (*end)
+        end = &(*end)->sibling;
+    *end = s;
+    s->parent = parent;
+    s->sibling = NULL;
 }
 
-/* The new one may bring followers of its own. */
-void sound_add_follower(struct sound *leader, struct sound *s)
+struct sound *sound_first_below(struct sound *top)
 {
-    struct sound *end = family_end(leader);
-
-    end->follower = s;
-    s->leader = end;
+    while (top->first_child)
+        top = top->first_child;
+    return top;
 }
 
-void sound_stop(struct sound *s, bool silence, bool followers)
+struct sound *sound_next_below(const struct sound *top, struct sound *s)
 {
-    for (int steps = 0; s && steps < MOST_STEPS; steps++) {
-        left_behind = s->follower;      /* for one that does not leave now */
+    if (s == top)
+        return NULL;
+    return s->sibling ? sound_first_below(s->sibling) : s->parent;
+}
+
+struct sound *sound_next_down(const struct sound *top, struct sound *s)
+{
+    if (s->first_child)
+        return s->first_child;
+    while (s != top && !s->sibling)
+        s = s->parent;
+    return s == top ? NULL : s->sibling;
+}
+
+/* What is to be stopped is written down first, because stopping one can start others, and end any. One that
+ * another stop has already on its list goes over to this one's. The sounds above count as stopping while
+ * those below are stopped. */
+void sound_stop(struct sound *top, bool silence)
+{
+    struct sound *list = NULL, **end = &list;
+
+    FOR_EACH_BELOW (s, top) {
+        leave_stop(s);
+        s->stopped_again = s->stopping;
+        s->stop_next = NULL;
+        s->stop_link = end;
+        *end = s;
+        end = &s->stop_next;
+    }
+    while (list) {
+        struct sound *s = list;
+        leave_stop(s);
+        for (struct sound *above = s; above != top; above->stopping = true)
+            above = above->parent;
         class_of(s)->stop(s, silence);
-        s = followers ? left_behind : NULL;
     }
 }
 
-static void sound_pause_family(struct sound *s)
+static void sound_pause_family(struct sound *top)
 {
-    for (; s; s = s->follower)
+    FOR_EACH_BELOW (s, top)
         class_of(s)->pause(s);
 }
 
-static void sound_continue_family(struct sound *s)
+static void sound_continue_family(struct sound *top)
 {
-    for (; s; s = s->follower)
+    FOR_EACH_BELOW (s, top)
         class_of(s)->resume(s);
 }
 
@@ -281,7 +357,7 @@ void sounds_stop_of_record(const void *record, bool silence)
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
         if (s->record == record)
-            sound_stop(s, silence, true);
+            sound_stop(s, silence);
     sound_walk_end(&walk);
 }
 
@@ -366,7 +442,7 @@ void snd_stop_sound(u32 handle)
         return;
     s = sound_find_to_change(handle);
     if (s)
-        sound_stop(s, false, true);
+        sound_stop(s, false);
     tick_release();
 }
 
@@ -386,7 +462,24 @@ void sounds_stop_channels(u32 channels)
     sound_walk_start(&walk);
     while ((s = sound_walk_next(&walk)))
         if (channels >> s->channel & 1)
-            sound_stop(s, false, true);
+            sound_stop(s, false);
+    sound_walk_end(&walk);
+    tick_release();
+}
+
+/* What fades away after a stop ends with its voices, and one that waits for a child a tick after that. The
+ * original waits for ever for a child that nothing has told to stop. */
+static void stop_what_waits(void)
+{
+    struct sound_walk walk;
+    struct sound *s;
+
+    if (!tick_hold())
+        return;
+    sound_walk_start(&walk);
+    while ((s = sound_walk_next(&walk)))
+        if (s->type == SOUND_BLOCK)
+            sound_stop(s, true);
     sound_walk_end(&walk);
     tick_release();
 }
@@ -404,17 +497,18 @@ void snd_stop_all(void)
         return;
     }
     sound_walk_start(&walk);
-    /* What fades away after a stop with its family ends with its voices. */
     while ((s = sound_walk_next(&walk)))
-        if (!s->leader && !s->was_behind)
-            sound_stop(s, true, true);
+        if (!s->parent && !s->stopping)
+            sound_stop(s, true);
     sound_walk_end(&walk);
     voices_lock();
     voices_silence(all_voices);
     voices_unlock();
     tick_release();
-    while (*(struct sound *volatile *)&first_sound)
+    while (*(struct sound *volatile *)&first_sound) {
         DelayThread(SLOW_POLL);
+        stop_what_waits();
+    }
 }
 
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)

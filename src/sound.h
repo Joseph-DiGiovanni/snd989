@@ -14,13 +14,15 @@ struct ramp;
 /* What all types of sounds have in common; each has its own structure that begins with this. */
 struct sound {
     struct sound *next, *prev;          /* the playing sounds, in the order in which they were started */
-    struct sound *follower, *leader;    /* its neighbors in the row of its family */
+    struct sound *parent;               /* the one that has started it */
+    struct sound *first_child, *sibling;    /* those it has started, the oldest first */
+    struct sound *stop_next, **stop_link;   /* those that a stop has yet to come to */
     struct ramp *ramps;
     u32 handle;
     const void *record;                 /* of the bank */
     u8 type, channel;
     bool paused, stopping;
-    bool was_behind;                    /* another one of its family, and fades away without it */
+    bool stopped_again;                 /* for its class's stop: it was stopping already */
     bool ends_pass;                     /* no sound has its turn after it in this tick */
     s16 volume;                         /* 0 to 127, of block sounds 1024 for full */
     s16 pan;
@@ -31,7 +33,8 @@ struct sound {
 struct sound_class {
     /* The work of a tick, also when it is paused. Returns true when the sound has ended. */
     bool (*step)(struct sound *);
-    /* Ends it, with its voices' releases or without; it calls sound_end when nothing goes on. */
+    /* Ends it, with its voices' releases or without; it calls sound_end when nothing goes on. Those below it
+     * have been stopped before. */
     void (*stop)(struct sound *, bool silence);
     void (*pause)(struct sound *);
     void (*resume)(struct sound *);
@@ -64,20 +67,25 @@ void sounds_reset(void);
 void blocks_reset(void);
 void sounds_tick(void);
 
-/* A sound is entered when it is ready to play, at the end of the row, and gets its handle. */
+/* A sound is entered when it is ready to play, as the last one, and gets its handle. */
 void sound_new_handle(struct sound *s);
 void sound_enter(struct sound *s);
-/* The one that has begun to play last, or NULL */
-struct sound *sound_last(void);
 /* The one that has begun to play first, or NULL */
 struct sound *sound_first(void);
-/* Takes it out of all lists. Its handle is stale then. */
+/* Takes it out of all lists. Its handle is stale then. Its parent takes its children over, behind its own. */
 void sound_end(struct sound *s);
-/* Without followers, only this one of its family. */
-void sound_stop(struct sound *s, bool silence, bool followers);
-void sound_add_follower(struct sound *leader, struct sound *s);
-/* Its neighbors are joined. */
-void sound_leave_family(struct sound *s);
+/* Stops a sound and all below it. */
+void sound_stop(struct sound *s, bool silence);
+
+/* Families are trees of sounds and those they start. What is done to a sound is done to all below it: the
+ * oldest child first, each after what is below it, and the sound itself last. */
+void sound_add_child(struct sound *parent, struct sound *s);
+struct sound *sound_first_below(struct sound *top);
+struct sound *sound_next_below(const struct sound *top, struct sound *s);
+#define FOR_EACH_BELOW(s, top) \
+    for (struct sound *s = sound_first_below(top); s; s = sound_next_below(top, s))
+/* The other way round, a sound before those below it. After the last one comes NULL. */
+struct sound *sound_next_down(const struct sound *top, struct sound *s);
 /* What pausing and continuing are to a type whose voices do all of its sound. */
 void sound_pause_voices(struct sound *s);
 void sound_resume_voices(struct sound *s);
@@ -92,6 +100,7 @@ void sounds_stop_of_record(const void *record, bool silence);
 /* Goes through the playing sounds. Any of them may end, and new ones start, before the next is asked for. */
 struct sound_walk {
     struct sound *at; /* the last one, or the one before it if that has ended; NULL at first */
+    bool over;
     struct sound_walk *outer;
     u32 steps;
 };

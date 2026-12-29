@@ -234,7 +234,7 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
 
     if (ends_sound && ticks == 0) {
         ramp_end_volume(s);             /* it may play on with its release part */
-        sound_stop(s, false, true);
+        sound_stop(s, false);
         return;
     }
     if (s->type == SOUND_STREAM)

@@ -369,6 +369,44 @@ def pans_of_children(d):
     d.check("two drawn before", d.cmd(0x5D, play(d, b, 0), 0), RANDOM[6] % 127)
 
 
+# ---- the order of grains ----
+
+@scenario()
+def loops_without_a_delay(d):
+    """A second jump back in a turn waits a tick: two rounds come in each turn, and nothing hangs."""
+    d.start()
+    t = d.sim.tick
+    b, h = begin(d, sound([loop_start(), add_register(-1, 1), loop_end()]))
+    d.check("at the start", globals_of(d, 1), [2])
+    for n in 4, 6, 8:
+        d.ticks()
+        d.check("a tick later", globals_of(d, 1), [n])
+    d.cmd(0x18)
+    d.cmd(0x67, 1, 0)
+    begin(d, sound([loop_start(), add_register(-1, 1), loop_end(delay=1)]))
+    for n in 2, 3, 4:
+        d.ticks()
+        d.check("one round a tick with a delay", globals_of(d, 1), [n])
+    d.cmd(0x18)
+    d.cmd(0x67, 1, 0)
+    begin(d, sound([loop_start(delay=3), add_register(-1, 1), loop_end()]))
+    d.ticks(9)
+    d.check("one in three", globals_of(d, 1), [3])
+
+
+@scenario()
+def loops_one_after_another(d):
+    """The first jump back of the turn counts, whichever loop it is of."""
+    d.start()
+    begin(d, sound([loop_start(), add_register(-1, 1), test(-1, 2, 1), loop_exit(), loop_end(), loop_start(), add_register(-2, 1),
+                    test(-2, 2, 4), loop_exit(), loop_end(), wait()]))
+    seen = [globals_of(d, 1, 2)]
+    for _ in range(4):
+        d.ticks()
+        seen.append(globals_of(d, 1, 2))
+    d.check("rounds", seen, [[2, 1], [2, 3], [2, 5], [2, 5], [2, 5]])
+
+
 @scenario(("3.0.0", "3.0.1", "3.1.3"))
 def a_random_delay_of_any_length(d):
     """The most of 0x1A has 24 bits and no sign; the delay it adds is cut to 16 bits with a sign."""
@@ -657,6 +695,23 @@ def a_branch_takes_the_place_of_another(d):
     d.check("voices", len(d.playing()), 1)
 
 
+# ---- the order in the tree ----
+
+@scenario()
+def children_are_visited_from_the_oldest_on(d):
+    """A stop: each child with all below it, the one started first at first, and then the sound itself. Seen by the random
+    numbers their release parts draw."""
+    d.start()
+
+    def drawing(register, *grains):
+        return sound([*grains, wait(), release_part(), random_register(-register, 0, 126)])
+    b = d.bank(bank(drawing(1, child(1), child(3)), drawing(2, child(2)), drawing(3), drawing(4)))
+    h = play(d, b, 0)
+    d.ticks(2)
+    d.cmd(0x15, h)
+    d.check("grandchild, first child, second child, first sound", globals_of(d, 3, 2, 4, 1), [n % 127 for n in RANDOM[:4]])
+
+
 # ---- more of 0x08, of ends and of what belongs to a sound ----
 
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
@@ -912,6 +967,20 @@ def the_lowest_center_note(d):
             d.check("pitch", pitch)
         d.cmd(0x18)
         d.ticks(2)
+
+
+@scenario()
+def oscillators_after_a_release_part(d):
+    """The part has left a child and no voice: 3.1.3 leaves the sound's oscillators on, the others end them."""
+    d.start()
+    b = d.bank(bank(sound([lfo(0, 4, 5, 100, 2**27 // 40), wait(), release_part(), child(1)]), sound([wait()]), sound([random_register(-1, 0, 126)])))
+    h = play(d, b, 0)
+    d.ticks(3)
+    d.cmd(0x15, h)
+    d.ticks(22)
+    alive(d, "waits", h, True)
+    d.cmd(0x11, b, 2, 1024, 0, 0, 0)
+    d.check("draws so far", globals_of(d, 1), [RANDOM[3] % 127])
 
 
 def random_numbers(count):
