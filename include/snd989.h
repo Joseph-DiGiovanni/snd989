@@ -115,7 +115,8 @@ enum snd_command {
     CMD_DISC_STATUS,
     CMD_GET_GLOBAL_REGISTER,
     CMD_SET_GLOBAL_REGISTER,
-    CMD_CALL_EXTENSION_WITH_DATA
+    CMD_CALL_EXTENSION_WITH_DATA,
+    CMD_FIND_FILE
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -366,6 +367,10 @@ void snd_feed_reverb(s32 on);
 s32 snd_get_global_register(s32 number);
 void snd_set_global_register(s32 number, s32 value);                                                /* 125 */
 u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32 bend);
+s32 snd_find_file(void *to, const char *path);
 void snd_end_grains(u32 handle);
+
+/* Command 0x69: the same as snd_find_file for an address in the main processor's memory */
+s32 snd_find_file_for_main(void *to, const char *path);
 
 #endif

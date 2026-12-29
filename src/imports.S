@@ -131,6 +131,7 @@
         function sceCdRead, 6
         function sceCdGetError, 8
         function sceCdSync, 11
+        function sceCdSearchFile, 10
         function sceCdStop, 15
         function sceCdStatus, 28
         function sceCdCallback, 37

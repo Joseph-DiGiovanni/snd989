@@ -134,6 +134,7 @@ enum { CD_READ_DONE = 1 };                                  /* what the callback
 enum { CD_SYNC_WAIT = 0, CD_SYNC_POLL = 1, CD_SYNC_WAIT_COMMAND = 0x10, CD_SYNC_POLL_COMMAND = 0x11 };
 int sceCdRead(u32 sector, u32 count, void *to, struct cd_mode *mode);
 int sceCdGetError(void);
+int sceCdSearchFile(void *file, const char *path);          /* 0 if there is none, else fills 36 bytes */
 int sceCdStatus(void);
 int sceCdSync(int mode);
 int sceCdStop(void);

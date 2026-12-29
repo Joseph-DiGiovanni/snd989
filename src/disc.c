@@ -16,11 +16,11 @@ enum { WATCH_TICKS = 2400 };            /* the most a read may take */
 enum { STREAM_TRIES = 50, DIRECT_TRIES = 100 };
 
 /* Errors besides those of the disc library */
-enum { READ_ERROR = -1, READ_BUSY = 0x13, READ_NO_SECTORS = 0x22 };
+enum { READ_ERROR = -1, READ_BROKEN_OFF = 1, READ_BUSY = 0x13, READ_NO_SECTORS = 0x22 };
 
-/* Who has the drive. BOOKED is before a read begins, and for a request of a stream that needs nothing more of the
- * drive. */
-enum user { NOBODY, STREAM, BOOKED, DATA };
+/* Who has the drive. During a search the disc library reads for itself, and its signals are not for us. */
+/* BOOKED is before a read begins, and for a request of a stream that needs nothing more of the drive. */
+enum user { NOBODY, STREAM, BOOKED, DATA, SEARCH };
 
 static bool running;                    /* there is streaming */
 static int start_thread, done_thread, idle_semaphore;
@@ -38,9 +38,10 @@ static volatile bool read_over;
 static volatile s32 over_reason;
 static s32 watched_ticks;
 
-/* The data that is being read */
+/* The data that is being read, or the search for a file */
 static struct {
     volatile bool active;
+    bool is_search;
     volatile bool break_off;
     bool to_main;
     u8 *to;
@@ -66,8 +67,8 @@ static s32 start_read(enum user who, u32 sector, u32 count, void *to)
 {
     s32 error;
 
-    sceCdSync(CD_SYNC_WAIT_COMMAND);
     user = BOOKED;
+    sceCdSync(CD_SYNC_WAIT_COMMAND);
     read_over = false;
     watched_ticks = 0;
     user = who;
@@ -228,29 +229,29 @@ static void finish_stream_read(s32 error)
 
 static void finish_data(s32 error)
 {
+    bool to_main = data.to_main;        /* who waits may have the next read begin at once */
+
     data.error = error;
     data.active = false;
-    if (data.to_main)
-        status_send(0, error);
     if (data.waiting_thread)
         wake(data.waiting_thread);
+    if (to_main)
+        status_send(0, error);
 }
 
 static void start_data_read(void)
 {
     s32 error;
     void *to = data.to_main ? data_buffer : data.to;
-    /* The original reads whole pieces for the main processor, and so does this. */
-    u32 count = data.to_main ? piece_sectors : min_u32(data.left, piece_sectors);
 
-    data.count = min_u32(data.left, piece_sectors);
     if (!data.left) {
         finish_data(0);
         return;
     }
-    error = start_read(DATA, data.sector, count, to);
+    data.count = min_u32(data.left, piece_sectors);
+    error = start_read(DATA, data.sector, data.count, to);
     if (error) {
-        report_error_with(ERR_DATA_NOT_STARTED, error, data.sector, count, (u32)to);
+        report_error_with(ERR_DATA_NOT_STARTED, error, data.sector, data.count, (u32)to);
         finish_data(error);
     }
 }
@@ -271,8 +272,9 @@ static void finish_data_read(s32 error)
     data.sector += data.count;
     data.to += bytes;
     data.left -= data.count;
-    data.error = error;
-    if (error || !data.left || data.break_off)
+    if (data.break_off)
+        finish_data(READ_BROKEN_OFF);
+    else if (error || !data.left)
         finish_data(error);
 }
 
@@ -301,12 +303,21 @@ static void start_loop(void *arg)
 
         SleepThread();
         start_works = true;
-        if (data.active && data.break_off && user != DATA)
-            finish_data(data.error);
+        /* A read that is to be broken off does not wait until the streams have all they want. */
+        if (user == NOBODY && data.active && data.break_off)
+            finish_data(READ_BROKEN_OFF);
         while ((r = take_request()))
             start_stream_read(r);
-        if (data.active && user == NOBODY)
-            start_data_read();
+        if (user == NOBODY && data.active) {
+            if (data.break_off) {
+                finish_data(READ_BROKEN_OFF);
+            } else if (data.is_search) {
+                user = SEARCH;
+                wake(data.waiting_thread);
+            } else {
+                start_data_read();
+            }
+        }
         start_works = false;
         tell_if_idle();
     }
@@ -414,7 +425,7 @@ static bool accept_data(u32 sector, u32 count, void *to, bool to_main)
         data.error = READ_BUSY;
         return false;
     }
-    data.break_off = false;
+    data.break_off = data.is_search = false;
     data.to_main = to_main;
     data.sector = sector;
     data.left = count;
@@ -440,17 +451,60 @@ static s32 refuse(enum snd_error cause, s32 error)
     return 0;
 }
 
-s32 snd_read_to_main(u32 sector, u32 count, void *to)
+/* Whether what needs the buffer for data can not begin now */
+static bool refuse_data(void)
 {
     if (!running)
-        return refuse(ERR_DATA_NOT_STREAMING, READ_ERROR);
-    if (!data_buffer)
-        return refuse(ERR_DATA_NO_BUFFER, READ_ERROR);
-    if (data.active)
-        return refuse(ERR_DATA_BUSY, READ_BUSY);
+        refuse(ERR_DATA_NOT_STREAMING, READ_ERROR);
+    else if (!data_buffer)
+        refuse(ERR_DATA_NO_BUFFER, READ_ERROR);
+    else if (data.active)
+        refuse(ERR_DATA_BUSY, READ_BUSY);
+    else
+        return false;
+    return true;
+}
+
+s32 snd_read_to_main(u32 sector, u32 count, void *to)
+{
+    if (refuse_data())
+        return 0;
     if (!count)
         return refuse(ERR_DATA_NO_SECTORS, READ_NO_SECTORS);
     return accept_data(sector, count, to, true);
+}
+
+/* What the disc library tells of a file; it begins with the first sector and the size in bytes. */
+enum { FOUND_BYTES = 0x24 };
+
+/* The search is done here, for the sake of the stacks of the disc's threads, once they have come to it. */
+static s32 find_file(const char *path, void *to)
+{
+    s32 found;
+
+    data.is_search = true;
+    data.break_off = data.to_main = false;
+    data.waiting_thread = GetThreadId();
+    data.active = true;
+    wake(start_thread);
+    while (data.active && user != SEARCH)
+        SleepThread();
+    data.waiting_thread = 0;
+    if (!data.active)
+        return 0;
+    found = sceCdSearchFile(to, path);
+    user = NOBODY;
+    data.active = false;
+    tell_if_idle();
+    wake(start_thread);
+    return found != 0;
+}
+
+s32 snd_find_file(void *to, const char *path) { return !refuse_data() && find_file(path, to); }
+
+s32 snd_find_file_for_main(void *to, const char *path)
+{
+    return !refuse_data() && find_file(path, data_buffer) && send_to_main(data_buffer, to, FOUND_BYTES);
 }
 
 s32 snd_read_sync(s32 how)
@@ -470,15 +524,11 @@ s32 snd_break_read(void)
 {
     if (!running)
         return sceCdBreak();
-    if (data.active)
-        data.break_off = true;          /* it is noticed when the next read is looked for */
-    return 1;
-}
-
-void disc_notice_break(void)
-{
-    if (data.active && data.break_off)
+    if (data.active) {
+        data.break_off = true;
         wake(start_thread);
+    }
+    return 1;
 }
 
 s32 snd_is_disc_idle(s32 wait)

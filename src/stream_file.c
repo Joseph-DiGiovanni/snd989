@@ -482,7 +482,6 @@ static void piece_sent(struct transfer *t)
     struct stream_buffer *lead = first->buffer;
     int half = half_index(first);
 
-    disc_notice_break();
     if (is_left_over(first))
         return;
     if (stream_is_ending(lead->file->stream)) {

@@ -329,6 +329,40 @@ def times_of_a_loop(d):
     d.check("stale", [d.cmd(n, handle) for n in (0x31, 0x32, 0x33)], [0, 0, 0])
 
 
+# ---- the drive ----
+
+@new_scenario()
+def data_reads_are_exact(d):
+    """0x38 reads as many sectors as are wanted, also in the last piece."""
+    setup(d)
+    first = FILES["data"][0]
+    for count in (1, 2, 3, 7):
+        start = mark(d)
+        read_data(d, 0, count)
+        d.cmd(0x36, 1)
+        d.check(f"{count} sectors", disc_reads(d, start),
+                [(first + at, min(2, count - at)) for at in range(0, count, 2)])
+
+
+@new_scenario()
+def broken_off_read_has_an_error(d):
+    """After 0x37 the status packet gets the error 1, and export 66 gives it."""
+    setup(d)
+    d.sim.write(d.packet, [1] * 8, d.sim.ee)
+    read_data(d, 0, 40)
+    d.ticks(3)
+    d.check("broken off", d.cmd(0x37), 1)
+    d.ticks(60)
+    words = d.packet_words()
+    d.check("packet", (words[0], words[4]), (0, 1))
+    d.check("error", call(d, 66), 1)
+    d.sim.write(d.packet, [1] * 8, d.sim.ee)
+    read_data(d, 0, 4)
+    d.ticks(60)
+    words = d.packet_words()
+    d.check("then right", (words[0], words[4]), (0, 0))
+
+
 @new_scenario(versions=SINCE_2913)
 def drive_speed_before_streaming(d):
     """Exports 62 and 64 without streaming: spindlctrl is 1 until 0x2A has set it."""
@@ -358,6 +392,75 @@ def read_of_nothing(d):
     d.check("then", [call(d, 62, FILES["data"][0], 0, at), call(d, 64, 0)], [1, 0])
     d.ticks(3)
     d.check("reads then", disc_reads(d, start), [])
+
+
+@new_scenario()
+def waiting_thread_before_the_packet(d):
+    """A thread in export 64 goes on before the status packet is sent."""
+    setup(d)
+    read_data(d, 0, 2)
+    jump = [0x0C000000 | d.sim.function(*f) >> 2 & 0x3FFFFFF for f in (("snd989", 64), ("cdvdman", 5))]
+    code = [0x27BDFFE8, 0xAFBF0014, jump[0], 0x24040000, jump[1], 0, 0x8FBF0014, 0, 0x03E00008, 0x27BD0018]
+    at = d.sim.alloc(4 * len(code))
+    d.sim.write(at, code)
+    d.sim.start_call(at, priority=8)      # it waits, then has the drive stand by
+    d.ticks(20)
+    kinds = [r.kind for r in since(d) if r.kind == "cd_command" or r.kind == "sif_dma" and r.size == 16]
+    d.check("order", kinds, ["cd_command", "sif_dma", "sif_dma"])
+
+
+@new_scenario(iso=True)
+def files_are_found(d):
+    """0x69 and export 127: a file of the disc's file system, by its path."""
+    d.start()
+    errors(d)
+    found = EE + 0x100
+    path = b"\\SYSTEM.CNF;1".ljust(32, b"\0")
+    d.check("streaming is not set up", d.cmd(0x69, found, path), 0)
+    d.check("cause", causes(d), [(0x39, 0)])
+    d.check("set up", d.cmd(0x2A, 1, 2 * H, 1, 0), 1)
+    d.check("no buffer for data", d.cmd(0x69, found, path), 0)
+    d.check("cause then", causes(d)[1:], [(0x3A, 0)])
+    d.cmd(0x35)
+    d.check("set up again", d.cmd(0x2A, 1, 2 * H, 1, 1), 1)
+    start = mark(d)
+    d.check("found", d.cmd(0x69, found, path), 1)
+    sent = [(r.ee, r.size) for r in since(d, start) if r.kind == "sif_dma"]
+    d.check("sent", sent, [(found, 0x24)])
+    sector, size = d.sim.words(found, 2, d.sim.ee)
+    d.check("place and size", (sector, size))
+    d.check("name", bytes(d.sim.ee[found + 8:found + 24]), b"SYSTEM.CNF;1".ljust(16, b"\0"))
+    start = mark(d)
+    d.check("not there", d.cmd(0x69, found, b"\\NOTHING.HER;1".ljust(32, b"\0")), 0)
+    d.check("nothing sent", [r.ee for r in since(d, start) if r.kind == "sif_dma"], [])
+    at = d.sim.alloc(256)
+    d.sim.write(at, path)
+    d.check("export", call(d, 127, at + 64, at), 1)
+    d.check("the same", d.sim.words(at + 64, 2), [sector, size])
+
+
+@new_scenario()
+def file_search_behind_streams(d):
+    """All stream reads that are due go before it, and the commands behind it wait."""
+    setup(d, 2)
+    a, b = play(d, "middle"), play(d, "two")
+    d.check("not there", d.cmd(0x69, EE + 0x80000, b"\\A;1".ljust(32, b"\0")), 0)
+    d.check("both have been loaded", [d.cmd(0x4F, h) for h in (a, b)], [1, 1])
+    finish(d, b)
+    finish(d, a)
+
+
+@new_scenario()
+def file_search_beside_a_data_read(d):
+    """It is refused: the packet gets 1 at +0 and the error 0x13."""
+    setup(d)
+    errors(d)
+    read_data(d, 0, 8)
+    d.check("refused", d.cmd(0x69, EE + 0x80000, b"\\A;1".ljust(32, b"\0")), 0)
+    d.check("cause", causes(d), [(0x3B, 0)])
+    words = d.packet_words()
+    d.check("packet", (words[0], words[4]), (1, 0x13))
+    d.ticks(100)
 
 
 @new_scenario()

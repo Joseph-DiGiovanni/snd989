@@ -34,9 +34,6 @@ void disc_go_on(struct disc_request *r, bool with_tick);
 /* Takes a request back. False when it is not waiting any more. */
 bool disc_cancel(struct disc_request *r);
 
-/* A stream or a transfer of one has ended: a data read that still waits and is to be broken off ends now. */
-void disc_notice_break(void);
-
 /* Data for the main processor and for banks comes in pieces of so many sectors, between the reads for
  * streams. `buffer`, which may be NULL, holds a piece on its way to the main processor. */
 bool disc_start(int priority, u32 piece_sectors, u8 spin, void *buffer);

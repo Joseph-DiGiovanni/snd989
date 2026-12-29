@@ -136,7 +136,7 @@ exports:
         .word   snd_get_global_register
         .word   snd_set_global_register         /* 125 */
         .word   snd_set_several
-        .word   nothing
+        .word   snd_find_file
         .word   snd_end_grains
         .word   0
 

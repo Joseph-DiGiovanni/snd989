@@ -605,7 +605,6 @@ static void finish(struct stream *s, bool silence)
     while (s->queue)
         queue_take(s);
     sound_end(&s->sound);
-    disc_notice_break();
 }
 
 /* What is under way for the next file does not hold up the end. */
