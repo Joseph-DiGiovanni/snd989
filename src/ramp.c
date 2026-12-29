@@ -184,16 +184,18 @@ static struct ramp *take_ramp(struct sound *s, enum ramp_kind kind)
     return NULL;
 }
 
+/* The time for a way of what `ticks` would be for all of the range */
+static s32 time_of_way(s32 way, s32 ticks, s32 range) { return ticks * abs_s32(way) / range; }
+
 static void start_ramp(struct sound *s, enum ramp_kind kind, s32 goal, s32 direction, s32 ticks, s32 mode)
 {
     s32 distance = distance_to(kind, present_value(s, kind), goal, direction), length = abs_s32(distance);
     struct ramp **running = find_ramp(s, kind), *r;
 
-    if (kind == RAMP_PAN && mode == RAMP_TIME_OF_HALF_CIRCLE)
-        ticks = ticks * length / 180;
     if (ticks == 0) {
         give_back(running);
-        set_value(s, kind, goal);
+        if (kind != RAMP_PAN || s->pan != goal)
+            set_value(s, kind, goal);
         return;
     }
     if (distance == 0) {
@@ -232,13 +234,15 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
     s32 goal = ends_sound ? 0 : volume;
     struct ramp *r;
 
+    if (s->type == SOUND_STREAM)
+        goal = min_s32(goal * FULL_VOLUME >> 10, FULL_VOLUME);
+    if (mode == RAMP_TIME_OF_RANGE)
+        ticks = time_of_way(goal - s->volume, ticks, s->type == SOUND_STREAM ? FULL_VOLUME : SND_VOLUME_FULL);
     if (ends_sound && ticks == 0) {
         ramp_end_volume(s);             /* it may play on with its release part */
         sound_stop(s, false);
         return;
     }
-    if (s->type == SOUND_STREAM)
-        goal = min_s32(goal * FULL_VOLUME >> 10, FULL_VOLUME);
     start_ramp(s, RAMP_VOLUME, goal, 0, ticks, mode);
     r = *find_ramp(s, RAMP_VOLUME);
     if (r)
@@ -247,11 +251,13 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
 
 void ramp_pan(struct sound *s, s32 pan, s32 direction, s32 ticks, s32 mode)
 {
+    direction = clamp_s32(direction, PAN_DOWN, PAN_UP);
     if (ticks)
         pan = wrap_angle(pan);          /* a target outside of the circle could never be met */
-    direction = clamp_s32(direction, PAN_DOWN, PAN_UP);
     if (direction == PAN_SHORTER_WAY)
         direction = shorter_way(s->pan, pan);
+    if (mode == RAMP_TIME_OF_RANGE && pan_distance(s->pan, pan, direction))      /* a whole turn is no way */
+        ticks = time_of_way(pan_distance(s->pan, pan, direction), ticks, 180);
     start_ramp(s, RAMP_PAN, pan, direction, ticks, mode);
 }
 
@@ -263,8 +269,11 @@ static void ramp_note(struct sound *s, s32 note, s32 ticks, s32 mode)
 
 static void ramp_bend(struct sound *s, s32 bend, s32 ticks, s32 mode)
 {
-    if (class_of(s)->set_bend)
-        start_ramp(s, RAMP_BEND, (s16)bend, 0, ticks, mode);
+    if (!class_of(s)->set_bend)
+        return;
+    if (mode == RAMP_TIME_OF_RANGE)
+        ticks = time_of_way((s16)bend - present_value(s, RAMP_BEND), ticks, 0xFFFF);
+    start_ramp(s, RAMP_BEND, (s16)bend, 0, ticks, mode);
 }
 
 /* Commands */

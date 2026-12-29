@@ -63,18 +63,18 @@ static void set_level(const struct block_sound *b, struct voice *v)
 
     level = level * volume_square(b->lfo_level) / FULL_VOLUME;
     level = level * game / FULL_VOLUME;
-    volume_set_pair(&v->pair, level, b->sound.pan + narrowed_pan(b, v->tone_pan));
+    volume_set_pair(&v->pair, level, b->lfo_pan + narrowed_pan(b, v->tone_pan));
 }
 
 /* Returns whether the pan or the oscillators' volume are not what they were. */
 static bool compute_level(struct block_sound *b)
 {
-    s32 pan = wrap_angle(b->game_pan + b->lfo.pan);
+    s32 pan = wrap_angle(b->sound.pan + b->lfo.pan);
     s32 lfo_level = clamp_s32(FULL_VOLUME + b->lfo.volume, 0, FULL_VOLUME);
-    bool changed = lfo_level != b->lfo_level || pan != b->sound.pan;
+    bool changed = lfo_level != b->lfo_level || pan != b->lfo_pan;
 
     b->lfo_level = lfo_level;
-    b->sound.pan = pan;
+    b->lfo_pan = pan;
     return changed;
 }
 
@@ -102,9 +102,9 @@ static bool set_own_volume_pan(struct block_sound *b, s32 volume, s32 pan)
     if (volume != SND_VOLUME_KEEP)
         b->sound.volume = abs_s32(volume);
     if (pan == SND_PAN_OF_BANK)
-        b->game_pan = block_record(b)->pan;
+        b->sound.pan = block_record(b)->pan;
     else if (pan != SND_PAN_KEEP)
-        b->game_pan = pan;
+        b->sound.pan = pan;
     return compute_level(b) || volume != SND_VOLUME_KEEP;
 }
 
@@ -555,15 +555,14 @@ static struct block_sound *take_block(struct block_bank *bank, const struct bloc
     b->start_tick = tick_count;
     b->base_volume = start->base_volume == -1 ? record->volume : start->base_volume;
     b->sound.volume = start_volume(start);
-    b->game_pan = start->pan;
+    b->sound.pan = start->pan;
     if (start->pan == SND_PAN_OF_BANK || start->pan == SND_PAN_KEEP)
-        b->game_pan = start->base_pan == -1 ? record->pan : start->base_pan;
+        b->sound.pan = start->base_pan == -1 ? record->pan : start->base_pan;
+    b->lfo_pan = b->sound.pan;
     b->game_bend = start->bend;
     b->game_modifier = start->modifier;
     b->note = BLOCK_NOTE;
     memcpy(b->registers, start->registers, sizeof b->registers);
-    /* It is brought into range at the first tone. A ramp from before that can tell. */
-    b->sound.pan = b->game_pan;
     compute_pitch(b);
     sound_new_handle(&b->sound);
     return b;

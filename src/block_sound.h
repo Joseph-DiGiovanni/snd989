@@ -79,15 +79,16 @@ static inline const void *grain_data(const struct block_bank *bank, const struct
 }
 
 struct block_sound {
-    struct sound sound; /* the volume is the game's, 1024 for all of the base; the pan is with the LFOs' */
+    struct sound sound; /* the volume is the game's, 1024 for all of the base, and so is the pan */
     struct block_bank *bank;
     const struct block_record *first_record;    /* the one it was started from; it can go over to others */
     u32 start_tick;
     struct block_record own_record; /* for one whose bank is gone: a copy, but for its grains */
     s16 base_volume;                /* the record's, or what the sound that started it wants */
-    s16 game_pan, game_bend, game_modifier;
+    s16 game_bend, game_modifier;
     s16 bend;                       /* with the oscillators' */
     s16 lfo_level;                  /* what the oscillators leave of the volume, 127 for all */
+    s16 lfo_pan;                    /* the pan with theirs, 0 to 359 */
     s8 note, fine;
     s8 registers[BLOCK_REGISTERS];
     s16 position;                   /* of the next grain, or NO_POSITION */

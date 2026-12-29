@@ -5,7 +5,7 @@
 #include "sound.h"
 
 /* What the time of a ramp is the time of, when it is not that from the present value to the goal */
-enum ramp_mode { RAMP_TIME_BETWEEN_GOALS = 3, RAMP_TIME_OF_HALF_CIRCLE = 4 };
+enum ramp_mode { RAMP_TIME_BETWEEN_GOALS = 3, RAMP_TIME_OF_RANGE = 4 };
 enum pan_direction { PAN_DOWN = -1, PAN_SHORTER_WAY, PAN_UP };
 
 void ramps_reset(void);

@@ -43,7 +43,7 @@ static void start_child(struct block_sound *b, const struct child_grain *g)
     const u32 handle = b->sound.handle;
     const bool was_stopping = b->sound.stopping;
     struct block_start start = {.volume = b->sound.volume * b->base_volume / FULL_VOLUME,
-                                .pan = b->game_pan,
+                                .pan = b->sound.pan,
                                 .modifier = b->game_modifier,
                                 .bend = b->game_bend,
                                 .base_volume = -1,

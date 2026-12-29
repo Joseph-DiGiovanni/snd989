@@ -647,7 +647,7 @@ u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32
             sound_set_volume_pan(s, what & SND_SET_VOLUME ? volume : SND_VOLUME_KEEP,
                                  pan_now ? pan : SND_PAN_KEEP);
         if (what & SND_SET_PAN_SMOOTHLY)
-            ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_HALF_CIRCLE);
+            ramp_pan(s, pan, PAN_SHORTER_WAY, SMOOTH_TIME, RAMP_TIME_OF_RANGE);
     }
     if (s && what & SND_SET_MODIFIER) {
         if (what & LEVEL)
