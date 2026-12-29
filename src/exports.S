@@ -135,6 +135,9 @@ exports:
         .word   snd_feed_reverb
         .word   snd_get_global_register
         .word   snd_set_global_register         /* 125 */
+        .word   snd_set_several
+        .word   nothing
+        .word   snd_end_grains
         .word   0
 
         .set    noreorder

@@ -91,7 +91,7 @@ void sound_pause_voices(struct sound *s);
 void sound_resume_voices(struct sound *s);
 void sound_voice_lost(struct sound *owner, struct voice *v);
 
-/* Stops the sounds of the volume channels in a mask, with those behind them in their families. */
+/* Stops the sounds of the volume channels in a mask, with those they have started. */
 void sounds_stop_channels(u32 channels);
 
 /* Stops the sounds that play from a record. */
@@ -113,9 +113,6 @@ void sound_set_volume_pan(struct sound *s, s32 volume, s32 pan);
 /* What a volume of the game makes of one on the scale of 127: SND_VOLUME_KEEP leaves it, a negative one is
  * the volume itself. */
 s32 sound_new_volume(const struct sound *s, s32 volume, s32 base);
-
-/* The command that sets several things at once; `what` is a mask of SND_SET_... */
-u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend);
 
 /* The note, with the fine note, that is split as the game's words are. */
 static inline s8 note_of(s32 value) { return value / 128; }

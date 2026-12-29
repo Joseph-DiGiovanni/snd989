@@ -61,6 +61,14 @@ static u32 call_extension(const u32 *a)
     return extension_call(a[0], a[1], (const s32 *)&a[2], &found);
 }
 
+/* The function gets the address of what follows the first three words. */
+static u32 call_extension_with_data(const u32 *a)
+{
+    const s32 arguments[5] = {a[2], (s32)&a[3]};
+    bool found;
+    return extension_call(a[0], a[1], arguments, &found);
+}
+
 /* Runs one command. A command without a result leaves *result as it is. */
 static void run_command(u32 command, const u32 *a, u32 *result)
 {
@@ -112,7 +120,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_BEND: snd_set_bend(a[0], a[1]); break;
     case CMD_SET_MODIFIER: snd_set_modifier(a[0], a[1]); break;
     case CMD_SET_SEVERAL:
-        *result = sound_set_several(a[0], a[1], a[2], a[3], low_half(a[4]), low_half(a[5]));
+        *result = snd_set_several(a[0], a[1], a[2], a[3], a[4], a[5]);
         break;
     case CMD_RAMP_VOLUME: snd_ramp_volume(a[0], low_half(a[1]), low_half(a[2]), low_half(a[3])); break;
     case CMD_RAMP_PAN: snd_ramp_pan(a[0], a[1], a[2], a[3], a[4]); break;
@@ -177,6 +185,7 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_SET_DUCKER: snd_set_ducker(a[0], (const struct snd_ducker *)&a[1]); break;
     case CMD_FEED_REVERB: snd_feed_reverb(a[0]); break;
     case CMD_CALL_EXTENSION: *result = call_extension(a); break;
+    case CMD_CALL_EXTENSION_WITH_DATA: *result = call_extension_with_data(a); break;
     }
 }
 

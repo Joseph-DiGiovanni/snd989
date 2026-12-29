@@ -119,6 +119,12 @@ def ticks_held_for_long(d):
     d.check("ticks", d.cmd(0x41) - before, 1001)
 
 
+def assembled(d, *code):
+    at = d.sim.alloc(4 * len(code))
+    d.sim.write(at, code)
+    return at
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
@@ -148,6 +154,30 @@ def commands_gone(d):
     d.cmd(0x0A, 3)
     d.check("2B", d.cmd(0x2B), 0)
     errors(d, "2B's error", 0x6C)
+
+
+@scenario(versions=NEW, skip=("callback",))
+def last_commands(d):
+    """0x65: the drive's state. 0x68: an extension's function with the address of the data that follows."""
+    d.start()
+    catch_errors(d)
+    d.check("drive", d.cmd(0x65), d.sim.call("cdvdman", 28))
+    record = d.sim.alloc(32)
+    d.sim.write(record, [7, 2, 0, 0, d.sim.callback(5, 99), d.sim.callback(6, -3)])
+    export(d, 93, record)
+    seen = len(d.sim.trace("callback"))
+    d.check("result", d.cmd(0x68, 7, 1, 12, b"twelve bytes"), -3)
+    call = d.sim.trace("callback")[seen]
+    d.check("arguments", (call.id, call.a0, call.a2, call.a3), (6, 12, 0, 0))
+    d.check("data", d.sim.read(call.a1, 12), b"twelve bytes")
+    d.check("size is not checked", d.cmd(0x68, 7, 0, 100000), 99)
+    fifth = assembled(d, 0x8FA20010, 0, 0x03E00008, 0)      # returns its fifth argument
+    d.sim.write(record + 16, [fifth])
+    d.check("fifth argument", d.cmd(0x68, 7, 0, 5, 1, 2, 3, 4, 5, 6), 0)
+    d.seen = len(d.sim.trace("callback"))
+    d.check("no extension", d.cmd(0x68, 8, 0, 0), 0)
+    d.check("no function", d.cmd(0x68, 7, 2, 0), 0)
+    errors(d, "errors", (3, 8, 8), (4, 7))
 
 
 @scenario(versions=SINCE_2913)
@@ -221,3 +251,21 @@ def exports_that_stay(d):
     d.check("started", export(d, 6), 1)
     d.check("free pieces", [export(d, 108, i, 0) for i in (128, 129, 1000)], [0, 0, 0])
     d.check("module's version", d.sim.modules[0].version, 0x301 if d.version >= "3.1.3" else 0x300 if d.version >= "3.0.0" else 0x209)
+
+
+@scenario(versions=NEW)
+def key_off_by_export(d):
+    """Export 128: the sound's voices are let go and it runs none of the grains that are left but its release part."""
+    d.start()
+    bank = d.bank(mb.block_bank([mb.sound([mb.play(mb.tone(0)), mb.play(mb.tone(0), 20), (0x2B, 0),
+                                           mb.play(mb.tone(1), 0)])]))
+    h = play(d, bank)
+    d.ticks(3)
+    export(d, 128, h)
+    d.ticks(1)
+    d.check("key off", [r.value for r in d.sim.trace("set_switch") if r.register == "KOFF"][-2:], [1, 0])
+    starts = d.voice(0)["starts"]
+    d.ticks(40)
+    d.check("nothing more", (d.playing(), d.voice(0)["starts"] - starts, d.voice(1)["starts"]), ([], 0, 1))
+    d.check("ended", d.cmd(0x19, h), 0)
+    export(d, 128, h)

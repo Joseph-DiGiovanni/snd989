@@ -5,7 +5,7 @@ import struct
 
 import sc_streams
 from grains import *  # noqa: F403
-from sc_grains3 import FROM_13, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes
+from sc_grains3 import (FROM_13, RELEASE, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes)
 
 LONG_RELEASE = 0x1FCE                   # so that a tone can be heard for some time after its key-off
 LIMITED, QUIETEST, OLDEST = 8, 0x10, 0x20
@@ -400,6 +400,25 @@ def stop_by_channel(d):
     d.check("none left", states(d, hs), [0] * 5)
 
 
+@scenario()
+def ending_the_grains(d):
+    """Export 128 keys off a sound's voices and ends its grains; children go on, and with them the sound. Without children it
+    ends in the next tick, and only then its release part comes."""
+    d.start()
+    b = d.bank(bank(sound(RELEASE), sound([tone(), child(2), wait()]), sound([tone(SHORT), wait(20)])))
+    t = d.sim.tick
+    for i in 0, 1:
+        h = start(d, b, i)
+        d.ticks(3)
+        d.sim.call("snd989", 128, h)
+        d.check("at once", states(d, [h]), [1])
+        d.ticks(4)
+        d.check("soon", (states(d, [h]), len(key_ons(d, t))), ([1], 2 if i == 0 else 3))
+        d.ticks(40)
+        d.check("later", states(d, [h]), [0])
+    d.check("key ons", [len(v) for _, v in key_ons(d, t)], [1, 1, 2])
+
+
 @scenario(versions=FROM_13, music=False)
 def handles_of_other_kinds(d):
     """Only 4, streams, where there are any, and 5, block sounds, are looked at; all others are stale without an error."""
@@ -426,6 +445,28 @@ def a_full_pool(d):
     d.ticks(3)
     d.cmd(0x15, hs[0])
     d.check("one was stopped", start(d, b, 1) != 0, True)
+
+
+@scenario()
+def several_at_once(d):
+    """Command 0x21 and export 126: volume, pan, pan by a ramp, pitch modifier and bend by flags, for a sound and those below
+    it."""
+    d.start()
+    kids = sound([tone(down=12, up=12), child(1, volume=100), wait()]), sound([tone(down=12, up=12), wait()])
+    seen = []
+    for call in "command", "export":
+        b, h = begin(d, *kids)
+        d.ticks()
+        for flags in 1, 2, 3, 4, 6, 8, 16, 31, 32, 0:
+            words = h, flags, 40 * flags + 100, 10 * flags, 60 * flags, 1000 * flags
+            result = d.cmd(0x21, *words) if call == "command" else d.sim.call("snd989", 126, *(w & 0xFFFFFFFF for w in words))
+            d.check(f"{call} {flags}: the handle", result & 0xFFFFFFFF, h & 0xFFFFFFFF)
+            d.ticks(35)
+            seen.append((call, flags, [(v.volume_left, v.volume_right, v.pitch) for v in d.sim.voices()]))
+        d.cmd(0x18)
+        d.ticks()
+        d.check(f"{call}: stale", d.cmd(0x21, h, 1, 0, 0, 0, 0) if call == "command" else d.sim.call("snd989", 126, h & 0xFFFFFFFF, 1, 0, 0, 0, 0), 0)
+    d.check("both do the same", [x[1:] for x in seen[:10]], [x[1:] for x in seen[10:]])
 
 
 # ---- more ----

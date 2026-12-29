@@ -114,7 +114,8 @@ enum snd_command {
     CMD_FEED_REVERB,
     CMD_DISC_STATUS,
     CMD_GET_GLOBAL_REGISTER,
-    CMD_SET_GLOBAL_REGISTER
+    CMD_SET_GLOBAL_REGISTER,
+    CMD_CALL_EXTENSION_WITH_DATA
 };
 
 /* The first two or three words of a reply hold this where they are not a result. */
@@ -364,5 +365,7 @@ void snd_set_stream_part(u32 handle, s32 tag, s32 volume, s32 pan);
 void snd_feed_reverb(s32 on);
 s32 snd_get_global_register(s32 number);
 void snd_set_global_register(s32 number, s32 value);                                                /* 125 */
+u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32 bend);
+void snd_end_grains(u32 handle);
 
 #endif

@@ -615,7 +615,7 @@ static struct sound *find_after_tick(u32 handle)
     return sound_find_to_change(handle);
 }
 
-u32 sound_set_several(u32 handle, u32 what, s32 volume, s32 pan, s16 modifier, s16 bend)
+u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32 bend)
 {
     enum { SMOOTH_TIME = 30 };      /* for half a circle */
     enum { LEVEL = SND_SET_VOLUME | SND_SET_PAN | SND_SET_PAN_SMOOTHLY };

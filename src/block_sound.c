@@ -303,7 +303,7 @@ static void voice_lost(struct sound *s, struct voice *v)
 
 /* Ends the voices one by one, as if they had come to their end by themselves. True if that has ended the
  * sound, and then perhaps its parent. */
-static __attribute__((noinline)) bool lose_voices(struct block_sound *b, bool silence)
+static bool lose_voices(struct block_sound *b, bool silence)
 {
     const u32 mask[CORES] = {b->voices[0], b->voices[1]};
 
@@ -666,6 +666,22 @@ void snd_set_global_register(s32 number, s32 value)
 
     if (global)
         *global = value;
+}
+
+/* The voices go on into their releases without the sound, which waits for its children and ends in its next
+ * turn, with its release part. One that has run its grains already ends at once. */
+void snd_end_grains(u32 handle)
+{
+    struct sound *s;
+
+    if (!tick_hold())
+        return;
+    s = find_block(handle);
+    if (s && voices_wait_for_lock())
+        s = voices_closing() ? NULL : find_block(handle);
+    if (s && !lose_voices(block_of(s), false))
+        block_of(s)->position = NO_POSITION;
+    tick_release();
 }
 
 /* For editors of sounds */

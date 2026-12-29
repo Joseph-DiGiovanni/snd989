@@ -187,6 +187,31 @@ def volume_ends_a_fade(d):
 
 
 @new_scenario()
+def several_values_at_once(d):
+    """Export 126: which of volume, pan, pan by a ramp and pitch are set."""
+    setup(d)
+    handle = play(d, "long", volume=800)
+    d.ticks(40)
+    for mask, volume, pan, pitch in ((1, 512, 90, 700), (2, 1024, 90, 700), (8, 1024, 0, 700), (11, 1024, 0, 0)):
+        d.check(f"mask {mask}", call(d, 126, handle, mask, volume, pan, pitch, 0) == handle, True)
+        voices(d, f"with mask {mask}")
+    call(d, 126, handle, 6, 1024, 90, 0, 0)
+    d.check("not yet", d.sim.voice(0).volume_left == d.sim.voice(0).volume_right, True)
+    d.ticks(15)
+    voices(d, "half way")
+    d.ticks(20)
+    d.check("there", (d.sim.voice(0).volume_left, d.sim.voice(0).volume_right), level(127, 90))
+    before = d.voice(0)
+    call(d, 126, handle, 16, 0, 0, 0, 0x3000)
+    d.check("no pitch bend", d.voice(0) == before, True)
+    call(d, 126, handle, 1, 0, 0, 0, 0)
+    d.check("silent", d.sim.voice(0).volume_right, 0)
+    d.cmd(0x2F, handle)
+    finish(d, handle)
+    d.check("stale", call(d, 126, handle, 1, 1024, 0, 0, 0), 0)
+
+
+@new_scenario()
 def pan_ramp_ends_a_volume_ramp(d):
     """With its first step, whichever of the two was started first."""
     setup(d)

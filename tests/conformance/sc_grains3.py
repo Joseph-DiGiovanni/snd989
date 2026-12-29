@@ -977,6 +977,20 @@ def a_parent_that_ends_in_its_turn_plays_its_release_part(d):
     d.check("after", (d.cmd(0x19, h), globals_of(d, 1)), (0, [7]))
 
 
+@scenario()
+def ending_the_grains_lets_go(d):
+    """Export 128 takes the voices off the sound, in all versions: a volume does not reach them, and the sound ends."""
+    mono(d)
+    b, h = begin(d, sound([tone(adsr2=0x1FD0), wait()]))
+    d.ticks(3)
+    d.sim.call("snd989", 128, h)
+    t = d.sim.tick
+    d.cmd(0x1B, h, 500, -2)
+    d.check("written", writes(d, t, "VOLL"), [])
+    d.ticks(2)
+    d.check("ended", (d.cmd(0x19, h), d.playing()), (0, [0]))
+
+
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def running_out_after_a_key_off(d):
     """0x29 as the last grain: 3.1.3 ends the sound at once, the others when the release is over."""
@@ -1151,6 +1165,20 @@ def a_parent_takes_over_after_a_second_stop(d):
     d.cmd(0x1B, h, 500, -2)
     d.check("reached", levels(d)[-1][1], level(500 * 100 // 127, 127, 127))
     d.cmd(0x18)
+
+
+@scenario()
+def ending_grains_that_have_run(d):
+    """Export 128 on a sound that only waits for its voices: gone in the call, without its release part, and a parent that
+    only waits for it too."""
+    d.start()
+    b = d.bank(bank(sound([child(1)]), sound([tone(), release_part(), set_register(-1, 3)])))
+    h = play(d, b, 0)
+    d.ticks(3)
+    d.sim.call("snd989", 128, h + 0x10000)
+    d.check("both gone", [d.cmd(0x19, x) for x in (h, h + 0x10000)], [0, 0])
+    d.ticks(3)
+    d.check("no release part", globals_of(d, 1), [0])
 
 
 @scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
