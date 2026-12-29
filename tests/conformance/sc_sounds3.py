@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Sounds and handles from 2.9.13 on: limits on instances, volumes, ramps, families, stopping (30-sounds.md, "2.9.13" and
-"3.1.3")."""
+"""Sounds and handles from 2.9.13 on: limits on instances, volumes, ramps, families, stopping (30-sounds.md, "2.9.13",
+"3.1.3" and "3.1.4")."""
 import struct
 
 import sc_streams
 from grains import *  # noqa: F403
-from sc_grains3 import (FROM_13, RELEASE, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes)
+from sc_grains3 import FROM_13, RELEASE, begin, errors, errors_so_far, key_ons, level, levels, mono, scenario, writes
 
 LONG_RELEASE = 0x1FCE                   # so that a tone can be heard for some time after its key-off
 LIMITED, QUIETEST, OLDEST = 8, 0x10, 0x20
@@ -24,7 +24,7 @@ HOLD = [tone(), wait()]
 
 # ---- limits ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_limit_refuses(d):
     """Flag 8 alone: as many as the record says; an ended one makes room; limit 0 lets none play; without the flag the number
     means nothing."""
@@ -41,7 +41,7 @@ def a_limit_refuses(d):
     d.check("the others", states(d, hs[:2]), [0, 1])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def the_quietest_goes(d):
     """Flag 0x10: the one with the lowest volume the game gave, if the new one's is higher; of equals the one that became
     active first."""
@@ -59,7 +59,7 @@ def the_quietest_goes(d):
     d.check("by the present volume", states(d, hs), [0, 0, 1, 1, 1])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def the_oldest_goes(d):
     """Flag 0x20: the one with the earliest tick, whatever the volumes. With flag 0x10 too, each in the order they became
     active takes the place of the choice before it if it is quieter or older."""
@@ -96,7 +96,7 @@ def one_that_gives_way(d):
     d.check("voices", len(d.playing()), 2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def children_count_too(d):
     """A child's start has the same limits, by the volume it gets."""
     d.start()
@@ -118,7 +118,7 @@ def children_count_too(d):
     d.check("louder", (states(d, [first]), len(d.playing())), ([0], 1))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def limits_and_branches(d):
     """A sound that has branched counts for the record it was started from and for the one it plays; a child's start and a
     branch look only at what each one plays."""
@@ -146,13 +146,13 @@ def branch_to(index, delay=0):
     return grain(8, delay=delay, data=struct.pack("<iiii", 0, 0, 0, index))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def releases_count_in_3_1_3(d):
-    """One that plays its release part, or dies away: 3.1.3 counts the first."""
+    """One that plays its release part, or from 3.1.4 on dies away: 3.1.3 counts the first, 3.1.4 both."""
     d.start()
     b = d.bank(limited(bank(sound([tone(), wait(), release_part(), tone(ONE_SHOT)], flags=LIMITED), sound([tone(adsr2=LONG_RELEASE), wait()], flags=LIMITED)),
                        [1, 1]))
-    for i, wanted in (0, False), (1, True):
+    for i, wanted in (0, False), (1, d.version != "3.1.4"):
         h = start(d, b, i)
         d.ticks(3)
         d.cmd(0x15, h)
@@ -273,7 +273,7 @@ def ramps_are_given_back(d):
     d.check("a ramp still takes its time", d.sim.call("snd989", 37, h), 80)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def bend_ramps(d):
     """Steps of 1 with a period, both ways, and one that replaces another in mode 3: the time is for the way between the two
     targets."""
@@ -307,10 +307,9 @@ def bend_ramps(d):
     d.check("the same target in mode 3", bend(), 10000)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_pan_ramp_with_an_oscillator(d):
-    """It steps from the pan with the oscillator's part in it, which comes on top again each time, so that this one goes round
-    and does not end."""
+    """Each step is from the pan with the oscillator's part in it, which comes on top again each time, so that this one goes round and does not end."""
     d.start()
     b, h = begin(d, sound([tone(), lfo(0, 2, 2, 256, 1000), wait()]), pan=10)
     d.ticks(3)
@@ -320,7 +319,7 @@ def a_pan_ramp_with_an_oscillator(d):
     d.check("steps", len(writes(d, t, "VOLL")), 100)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_pan_ramp_from_a_pan_outside_the_circle(d):
     d.start()
     b, h = begin(d, sound(HOLD), pan=-350)
@@ -336,55 +335,56 @@ def a_pan_ramp_from_a_pan_outside_the_circle(d):
 
 # ---- stopping ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_stopped_sound(d):
-    """In 3.1.3 its handle is stale at once; in 2.9.13 it lasts until the last voice has died away, and it can be changed."""
+    """In 3.1.3 its handle is stale at once; from 3.1.4 on it lasts until the last voice has died away, and it can be changed."""
     mono(d)
+    new = d.version >= "3.1.4"
     b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), tone(volume=60), wait()]))
     d.ticks(3)
     d.cmd(0x15, h)
-    d.check("at once", states(d, [h]), [int(False)])
+    d.check("at once", states(d, [h]), [int(new)])
     d.ticks(3)
-    d.check("later", states(d, [h]), [int(False)])
+    d.check("later", states(d, [h]), [int(new)])
     t = d.sim.tick
     d.cmd(0x1B, h, 700, -2)
     d.cmd(0x20, h, 1536)
-    d.check("changes", writes(d, t, "VOLL", "PITCH"), [])
+    d.check("changes", writes(d, t, "VOLL", "PITCH"), [(0, 0, level(700, 127, 127)), (0, 0, 8192)] if new else [])
     d.cmd(0x13, h)
     d.ticks(2)
-    d.check("paused", d.sim.voice(0).pitch, 4096)
+    d.check("paused", d.sim.voice(0).pitch, 0 if new else 4096)
     d.cmd(0x14, h)
     d.ticks(400)
     d.check("in the end", (states(d, [h]), d.playing()), ([0], []))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_second_stop(d):
-    """In 2.9.13 it takes the handle away; the release goes on."""
+    """From 3.1.4 on it takes the handle away; the release goes on."""
     d.start()
     b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait()]))
     d.ticks(3)
-    for expected in int(False), 0:
+    for expected in int(d.version >= "3.1.4"), 0:
         d.cmd(0x15, h)
         d.check("handle", states(d, [h]), [expected])
         d.ticks(2)
         d.check("voices", d.playing(), [0])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_paused_sound_is_stopped(d):
-    """3.1.3 silences it; in 2.9.13 it stays with its voices, which are silent, until their envelopes have ended."""
+    """3.1.3 silences it; from 3.1.4 on it stays with its voices, which are silent, until their envelopes have ended."""
     d.start()
     b, h = begin(d, sound([tone(adsr2=LONG_RELEASE), wait()]))
     d.ticks(3)
     d.cmd(0x13, h)
     d.cmd(0x15, h)
-    d.check("handle", states(d, [h]), [int(False)])
+    d.check("handle", states(d, [h]), [int(d.version >= "3.1.4")])
     d.ticks(400)
     d.check("in the end", states(d, [h]), [0])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def stop_by_channel(d):
     """0x61 stops the sounds of the channels in a mask, with release."""
     d.start()
@@ -435,16 +435,16 @@ def handles_of_other_kinds(d):
     d.check("errors", errors_so_far(d), [(101, 0x85400001)] + [(101, 0x84000001)] * True + [(100, 0)])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_full_pool(d):
-    """64 sounds; those that die away take no places."""
+    """64 sounds; from 3.1.4 on those that die away take places as well."""
     d.start()
     b = d.bank(bank(sound([tone(adsr2=LONG_RELEASE), wait()]), sound([wait()])))
     hs = [start(d, b) for _ in range(20)] + [start(d, b, 1) for _ in range(44)]
     d.check("full", start(d, b, 1), 0)
     d.ticks(3)
     d.cmd(0x15, hs[0])
-    d.check("one was stopped", start(d, b, 1) != 0, True)
+    d.check("one was stopped", start(d, b, 1) != 0, d.version < "3.1.4")
 
 
 @scenario()
@@ -492,7 +492,7 @@ def a_new_pan_ends_volume_ramps_below(d):
     d.check("the ramp goes on", levels(d) != before, True)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_limit_counts_paused_sounds(d):
     d.start()
     b = d.bank(limited(bank(sound(HOLD, flags=LIMITED)), [1]))
@@ -502,19 +502,19 @@ def a_limit_counts_paused_sounds(d):
     d.check("refused", start(d, b), 0)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def one_at_a_time_comes_before_the_limit(d):
-    """Flag 2 with a limit of 1 that refuses: the old one is gone, so the new one starts."""
+    """Flag 2 with a limit of 1 that refuses: the old one is gone, so the new one starts. In 3.1.4 it counts as long as it is heard."""
     d.start()
     b = d.bank(limited(bank(sound(HOLD, flags=LIMITED | 2)), [1]))
     first = start(d, b)
     d.ticks(3)
-    d.check("starts", start(d, b) != 0, True)
+    d.check("starts", start(d, b) != 0, d.version != "3.1.4")
     d.ticks(4)
     d.check("the old one", states(d, [first]), [0])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_limit_makes_room_in_a_full_pool(d):
     d.start()
     b = d.bank(limited(bank(sound([wait()], flags=LIMITED | OLDEST), sound([wait()])), [1, 0]))
@@ -538,7 +538,7 @@ def long_ramps(d):
     d.check("one step", len(writes(d, t + 5, "VOLL")), 1)
 
 
-@scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3"), iso=sc_streams.disc)
+@scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3", "3.1.4"), iso=sc_streams.disc)
 def stop_by_channel_stops_streams(d):
     sc_streams.setup(d, 1)
     h = sc_streams.play(d, "middle")
@@ -549,14 +549,14 @@ def stop_by_channel_stops_streams(d):
     d.check("stopped", (states(d, [h]), d.playing()), ([0], []))
 
 
-@scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3"), iso=sc_streams.disc)
+@scenario(streams=True, versions=("2.9.13", "3.0.0", "3.1.3", "3.1.4"), iso=sc_streams.disc)
 def volume_ramps_of_streams_by_speed(d):
-    """Mode 4 is mode 0: the time is that of the way there is."""
+    """Mode 4 is only for the pan: a volume ramp takes the ticks as they are."""
     sc_streams.setup(d, 1)
     h = sc_streams.play(d, "middle")
     d.ticks(40)
     t = d.sim.tick
-    d.cmd(0x22, h, 512, 200, 4)
+    d.cmd(0x22, h, 512, 200, 4)                 # 127 to 63
     d.ticks(220)
     steps = [x for x, _, _ in writes(d, t, "VOLL")]
     d.check("steps", (len(steps), steps[-1]), (64, 192))
@@ -578,7 +578,7 @@ def a_ramp_from_or_to_below_zero(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_stop_by_fade_ends_the_ramp(d):
     """-4 with no ticks ends the volume ramp; after 0x15 it goes on in the release part."""
     mono(d)
@@ -603,11 +603,12 @@ def counts(d):
 
 @scenario()
 def a_sound_is_stopping_while_those_below_are_stopped(d):
-    """The child's release part goes over to the record its parent plays, whose limit is reached. 3.1.3 counts
-    the parent, and chooses it as the oldest: stopped a second time, it plays no release part."""
+    """The child's release part goes over to the record its parent plays, whose limit is reached. 3.1.4 counts it and leaves it alone. 3.1.3 counts it, and chooses it as the oldest: stopped a second time, it plays no
+    release part. If the other family is the oldest, 3.1.4 stops it as well; 3.1.3 is left out, as it loses a place then."""
     d.start()
-    for flags, which, played, stay in ((LIMITED | QUIETEST, 0, 1, 1), (LIMITED | QUIETEST, 1, 1, 1), (LIMITED | OLDEST, 0, int(False), 1),
-                                       *[]):
+    new = d.version >= "3.1.4"
+    for flags, which, played, stay in ((LIMITED | QUIETEST, 0, 1, 1), (LIMITED | QUIETEST, 1, 1, 1), (LIMITED | OLDEST, 0, int(new), 1),
+                                       *([(LIMITED | OLDEST, 1, 2, 0)] if new else [])):
         d.cmd(0x67, 1, 0)
         d.cmd(0x67, 3, 0)
         b = d.bank(limited(bank(sound([child(1, delay=2), branch_to(2, delay=5), wait()]), sound([wait(), release_part(), increment(-1), branch_to(2)]),
@@ -623,7 +624,7 @@ def a_sound_is_stopping_while_those_below_are_stopped(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_sibling_is_not_stopping_before_its_turn(d):
     """The first child's release part goes over to the second child's record, of which one may play: refused in all versions."""
     d.start()

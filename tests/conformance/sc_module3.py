@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The module in versions 2.9.13 and 3.1.3 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
+"""The module in versions 2.9.13 to 3.1.4 where it differs from 2.9.8 (docs/spec/10-module.md): start-up, commands and
 exports that are new, changed or gone."""
 import harness
 import makebank as mb
@@ -9,8 +9,8 @@ from harness import scenario
 from sc_banks3 import catch_errors, errors, export
 from sc_banks import effects, play
 
-NEW = ("3.1.3",)
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
+NEW = ("3.1.3", "3.1.4")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4")
 EE = 0x300000
 
 
@@ -97,7 +97,7 @@ def shutdown_with(command, silenced):
 
 SILENT = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
 for _name, _command, _silenced in (("plays", 0, SILENT), ("is paused", 0x13, SILENT),
-                                   ("is being stopped", 0x15, ())):
+                                   ("is being stopped", 0x15, ("3.1.4",))):
     scenario(f"shutdown while a sound {_name}", versions=SINCE_2913)(shutdown_with(_command, _silenced))
 
 
@@ -159,7 +159,7 @@ def one_thread_holds_the_tick(d):
     d.check("and goes on", library.returned(d, thread) is not None, True)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def interrupts_stay_off(d):
     """A function of the library that is called with interrupts off comes back with them off."""
     d.start()
@@ -179,7 +179,7 @@ def commands_gone(d):
     catch_errors(d)
     d.cmd(9, 3, 0x155)
     answers = {}
-    gone = [0x28, 0x29, 0x54, 0x55]
+    gone = [0x28, 0x29, 0x54, 0x55] + ([0x04, 0x05, 0x07] if d.version >= "3.1.4" else [])
     for number in gone:
         d.cmd(0x0A, 3)
         answers[number] = d.cmd(number, 0, 0, 0)
@@ -263,12 +263,12 @@ def exports_gone(d):
     """Functions of music that are still in the table."""
     d.start()
     catch_errors(d)
-    gone = {39: 0, 45: 0, 120: 0}
+    gone = {39: 0, 45: 0, 120: 0} if d.version <= "3.1.3" else {12: 0, 13: 0, 39: 0, 45: 0, 120: 0}
     d.check("results", {n: export(d, n, 0, 0, 0) for n in gone}, gone)
-    for number in (44, 81, 82, 83, 85, 86):
+    for number in (44, 81, 82, 83, 85, 86) + ((14,) if d.version >= "3.1.4" else ()):
         export(d, number, 0, 0, 0)
     errors(d, "errors", 0x6C)
-    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130}[d.version])
+    d.check("one more", len(d.sim.exports("snd989")), {"2.9.13": 126, "3.1.3": 130, "3.1.4": 133}[d.version])
 
 
 @scenario(versions=SINCE_2913)

@@ -140,6 +140,7 @@ comes due there runs there, with all that it does, and the function goes on afte
 | `21` (126) | all | volume and pan; the smooth pan (flag 4); the pitch modifier; the bend. Volume and pan are one part, the smooth pan comes after the volume |
 | `11`, `12`, `54`, `55`, `5C` (24, 105, 114) for a block sound | all | with flag 2 of the record: the stop of the sounds of this record; then the start |
 | the same | up to 3.0.1 | the stop of a sound that gives way to a limit (from 2.9.13 on); each tone, those of children as well |
+| `5C`, `56` (114, 105, 106) by name | from 3.1.4 pre-release 6 on | the search for the bank by its name; the search for the sound by its name; then the start as above. The copy of `56` is not held |
 | `4D`, several commands in one call | all | each command, as it does alone; a tick can run between any two |
 | `06` (11) for a block bank | all | the stop of all its sounds; then the bank is taken out |
 | `06` (11) for a bank of music that plays | 2.9.3 | the stop of each piece. The other versions with music stop all in one |
@@ -160,7 +161,7 @@ of a start are keyed on in one tick, and a sound that gives way to a limit is ke
 stop because of flag 2 can still come a tick earlier than the new sound.
 
 **If the sound ends between two parts of `21`**, the parts that are left do nothing, as for a stale handle. The
-result is the handle all the same.
+result is the handle all the same. Where a stopped sound can still be changed, from 3.1.4 on, they are done.
 
 **All commands and exports.** Each was run in every version that has it. "Held" is over the whole, once. An export
 stands behind the command that does the same.
@@ -172,8 +173,8 @@ stands behind the command that does the same.
 | `02` to `05`, `57`, `59`, `6A` (9, 10, 12, 13, 111, 113, 129), loads; `07`, `08`, `52` (14, 15, 103); 98, 118 | not held |
 | `06` (11) | see the table above |
 | `09` (16) | held, once for all voices of the channel |
-| `0A` to `0F`, `10`, `4E`, `50`, `51`, `53`, `60`, `64` (17 to 23, 96, 101, 102, 119, 123); 84, 92 | not held |
-| `11`, `12`, `54`, `55`, `5C` (24, 105, 114) | a block sound: see the table above. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
+| `0A` to `0F`, `10`, `4E`, `50`, `51`, `53`, `60`, `64` (17 to 23, 96, 101, 102, 119, 123); 84, 92, 130, 131, 132 | not held |
+| `11`, `12`, `54`, `55`, `5C` (24, 105, 114) | a block sound: see the table above, and below for names. A tone sound: held. A piece of music: not held, and nothing of it is heard before the end of the start |
 | `13`, `14`, `15`, `1B`, `1D`, `1E`, `1F`, `20`, `22` to `25` (27, 28, 29, 32, 35, 33, 36, 38, 40 to 43); 37, 39 | held, once for the sound with its family, all parts of a piece of music, or a stream; `22` to `25` with ticks and without; `15` with the release part |
 | `16`, `17`, `61` (67, 68); 30 | held, once for all sounds |
 | `18` (31) | held, once for all sounds; with streams see the table above |
@@ -193,10 +194,16 @@ stands behind the command that does the same.
 | `44`, `45` (72, 73); 88 to 91 | not held |
 | `4C`, `68` (93, 94, 95) | not held; what the extension does is its own matter |
 | `4D` | see the table above |
-| `56` (106) | not held |
+| `56` (106) | not held; by name from 3.1.4 pre-release 6 on see the table above |
 | `5D`, `5E`, `5F` (115, 116, 117); 87, 109, 128 | held; 109 once for all sounds that play the record |
 | `66`, `67` (124, 125); 0, 1, 2, 3, 6, 7, 80, 100, 107, 110, 120; `2B` | not held |
 | 8 | not held; from 3.1.3 on the ticks stand still after it, see "Holding the tick" there |
+
+**Names, from 3.1.4 pre-release 6 on.** The search for a bank by its name holds the tick, and the search for a sound
+by its name does, once for all the banks that it looks through. Each is a hold of its own, before the start of 105,
+114 and `5C` and before the 16 bytes of `56` are copied, and a tick can run between them. With the bank's handle and
+the sound's index nothing is held for it. Up to 3.1.3 the searches do not hold the tick. What is found is the same
+in all versions ([30-sounds.md](30-sounds.md)).
 
 **Streams.** A replacement may hold the tick over the whole of `32`, over all the marks of `34` and over all of 51,
 as no result is known that a game relies on. **It must not hold it while `34`, `35` or `18` wait**, since the
@@ -209,7 +216,8 @@ higher priority.
 
 What a function does that has to wait for the voice lock, and in which order such functions go on:
 [20-voices.md](20-voices.md). `sc_holds.py` lets a tick come due at one point after another of `1B`, `13`, `09` and
-`15` in all versions, and in 3.1.3 of `11`, `21` and `61`, too. For the others the holds themselves were watched.
+`15` in all versions, and in some versions of `11`, `21`, `61` and 106, too. For the others the holds themselves
+were watched.
 
 ### One run
 
@@ -474,7 +482,8 @@ happens (the exported function returns -1). Otherwise, in this order:
    `0x3FFF`; the others write nothing, for no voice plays.
 
 The voices' dry switches (VMIXL, VMIXR) are left as sceSdInit makes them. Kept from before a shutdown: the
-error handler, the callbacks, the extensions, the pan table, the global register and the tick counter.
+error handler, the callbacks, the extensions, the pan table, the global register, the tick counter and the
+state of the random numbers.
 
 The result of the exported function is 0. The command has no result.
 
@@ -609,8 +618,8 @@ suspended, and the thread sleeps on a semaphore, signaled when a transfer ends, 
 is over. Sizes are multiples of 16 and addresses on the main processor must be too.
 
 *Defect:* one semaphore serves all threads, so that a thread can take the signal meant for another, which then
-sleeps until the next transfer of anyone ends. In 3.1.3 this was seen to hang the driver, with a bank load that
-waits for a data read ([70-streams.md](70-streams.md), "Who does what, and when").
+sleeps until the next transfer of anyone ends. From 3.1.3 on this can hang the driver, as was seen in 3.1.3,
+with a bank load that waits for a data read ([70-streams.md](70-streams.md), "Who does what, and when").
 
 ### The status packet
 
@@ -1485,3 +1494,50 @@ gives 0. New:
 | `7C` | wait for the voice lock with interrupts off (in place of `4F`) | second argument of export 71 | 20 |
 | `7D` | a stream's data function refused, or its data could not be fetched | the result | 70 |
 | `3E8` to `FA3` | a wait for a semaphore failed; the number says where *(read, not run)*. A replacement needs none of them | | |
+
+## 3.1.4
+
+The version of a demo that is on the European disc of *Sly 2: Band of Thieves*, built June 22, 2004. It is a
+pre-release: the banner gives the version as 3.1.4 and calls it pre-release 6. It is the driver of 3.1.3 without
+the last of the music. What is not named here is as in 3.1.3: startup with its flags, the tick and what holds it,
+threads, services, extensions, the status packet and the sound chip's memory. The voice lock differs in one point
+([voices](20-voices.md)).
+
+It asks for sysmem 1.1, as PAL does; all else that it needs is as in 3.1.3.
+
+**Shutdown** prints one line, where 3.1.3 prints one for each step. The order of its writes is that of 3.1.3,
+but the unloading of the banks does not write 0 to the volumes of the voices of block sounds that play or are
+paused. It does for those that are being stopped already; 3.1.3 does so only for one that plays its release
+part. Oscillators can outlive a shutdown, see [60-blocks.md](60-blocks.md).
+
+**Commands.** There are 107 as before, with the same arguments and results, except:
+
+| No. | In 3.1.4 | Page |
+|---|---|---|
+| `04`, `05` | **removed**: 0, without an error, on both services | |
+| `07` | **removed**: nothing, no result | |
+| `53` | error `0x83` for a number other than 0 and 1, which gives constant power | [20](20-voices.md) |
+
+**Exports.** There are 133, 0 to 132. As in 3.1.3, except:
+
+| Ord. | Now | Page |
+|---|---|---|
+| 12, 13 | 0 (were `04`, `05`) | |
+| 14 | nothing (was `07`) | |
+| 9, 10, 111, 113, 129 | one more argument at the end: nonzero if the place in the sound chip's memory is the caller's own | [40](40-banks.md) |
+
+New:
+
+| Ord. | Function | Page |
+|---|---|---|
+| 130 | the address of the pan table in use: () | 20 |
+| 131 | make a pair of volumes: (volume 1, angle 1, volume 2, angle 2, volume 3, angle 3, s16 *pair, flags) | 20 |
+| 132 | what a channel's volume makes of one value of a pair: (value, channel) | 20 |
+
+**Errors.** `13` and `79` are not used any more. `5F` has the grain's type as its first number, and grain types
+that were not caught before report it too ([60](60-blocks.md)). New:
+
+| Code | Meaning | Numbers | Page |
+|---|---|---|---|
+| `82` | a bank's sequences are left out; or the data after them in a load in pieces | | 40 |
+| `83` | command `53`: no such pan table | | 20 |

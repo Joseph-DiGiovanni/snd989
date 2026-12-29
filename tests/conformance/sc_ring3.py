@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The ring of samples in versions 2.9.13 to 3.1.3 (docs/spec/80-ring.md, the sections at its end)."""
+"""The ring of samples in versions 2.9.13 to 3.1.4 (docs/spec/80-ring.md, the sections at its end)."""
 from harness import scenario
 from sc_ring import CHANNEL, SLOT, VOICE, open_ring, open_voices, start_pcm, start_voices
 from sc_streams import call, errors
 from sc_streams3 import NEW, causes, mark, writes
 
-SINCE_300 = ("3.0.0", "3.0.1", "3.1.3")
-SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3")
+SINCE_300 = ("3.0.0", "3.0.1", "3.1.3", "3.1.4")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4")
 
 
 def new_scenario(**options):

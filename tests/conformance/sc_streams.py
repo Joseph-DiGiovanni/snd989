@@ -999,7 +999,7 @@ def kept_volume_is_limited(d):
     if d.version < "3.1.3":
         full, before = (0x1FBE, 0x3304) if d.version < "2.9.3" else (0x1FFE, 0x336A)
     else:
-        full, before = 0x2D40, 0x48AF
+        full, before = 0x2D40, 0x48AF if d.version < "3.1.4" else 0x2D40
     d.check("before", d.voice(0)["volume_left"], before)
     d.cmd(0x1B, handle, 0x7FFFFFFF, -1)
     d.ticks(2)
@@ -1551,8 +1551,8 @@ def stream_beside_ring_and_reverb(d):
 
 @stream_scenario(music=True)
 def stream_beside_a_bank_load(d):
-    """The transfer of a large bank holds the only channel when a half is due to be sent. In 3.1.3 the original does not
-     send it afterwards, which a new driver must not copy."""
+    """The transfer of a large bank holds the only channel when a half is due to be sent. From 3.1.3 on the original
+    does not send it afterwards, which a new driver must not copy."""
     setup(d, 2)
     errors(d)
     d.check("other channel", call(d, 88), 0)
@@ -1647,7 +1647,7 @@ def stream_loop_with_largest_right_offset(d):
 # ---- only in PAL ----
 
 PRELOAD_NOT, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME, IN_EE = 8, 0x10, 0x20, 0x40, 0x2000
-pal = dict(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+pal = dict(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 
 
 @stream_scenario(**pal)
@@ -1656,7 +1656,7 @@ def pal_unsupported_command(d):
     d.check("result", d.cmd(0x2B))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def pal_two_voices(d):
     setup(d)
     handle = play(d, "middle", flags=TWO_VOICES, pan=30)
@@ -1716,7 +1716,7 @@ def pal_volumes_by_tag_of_others(d):
     voices(d, "plain")
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def pal_queue_flags(d):
     setup(d, 2)
     d.check("only behind", play(d, "short", behind=0x84000077, flags=ONLY_BEHIND, what="nothing to queue behind"))
@@ -1731,7 +1731,7 @@ def pal_queue_flags(d):
     finish(d, handle)
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def pal_only_behind(d):
     """Flag 0x10 with no handle, a stale one and one of a stream that plays."""
     setup(d, 2)
@@ -2024,7 +2024,7 @@ def retail_stream_and_data(d):
     d.check("stopped", begun(d, handle))
 
 
-@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@stream_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def pal_vpk_with_two_voices(d):
     """A VPK has a voice for each channel, whatever the flag says."""
     setup(d, 2)

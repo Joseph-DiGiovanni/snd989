@@ -24,7 +24,7 @@ one gets a volume other than 0. "Agree" says little about one that is not.
 
 Left out are the sounds with a sine whose step is more than a period, and those that start such a sound. The
 original reads other memory than its table there, and sounds different itself when it is loaded elsewhere
-(60-blocks.md, "Great steps").
+(60-blocks.md, "Great steps"). The demo on the European disc of Sly 2 has five.
 
 Two sounds of Jak II are left out with 3.0.0 and 3.0.1, because the original never ends them (60-blocks.md, "3.0.0",
 "Families of more than two").
@@ -360,7 +360,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.3")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4")
     p.add_argument("--iso", help="the game's disc")
     p.add_argument("--banks", metavar="FOLDER", help="banks to play as well, each a file")
     p.add_argument("--only", choices=("bank", "music", "stream"), help="one kind of content")

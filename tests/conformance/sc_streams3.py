@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Streams as versions 2.9.13 and 3.1.3 play them (docs/spec/70-streams.md, the sections at its end).
+"""Streams as versions 2.9.13 to 3.1.4 play them (docs/spec/70-streams.md, the sections at its end).
 
 The files and commands are those of sc_streams.py. What a scenario expects is worked out from the specification, not
 taken from a run."""
@@ -13,12 +13,13 @@ from grains import bank, sound, tone, wait
 from harness import scenario
 from sc_streams import (CUED, EE, FILES, H, HEADER, LOOP, REVERB, SECTOR, call, disc, errors, finish, play, read_data,
                         setup, state, vag, voices)
-NEW = ("3.1.3",)
-SINCE_2913 = ("2.9.13", "3.0.0", "3.1.3")
-SINCE_300 = ("3.0.0", "3.1.3")
-NOT_300 = ("2.9.13", "3.1.3")          # what 3.0.0 does as PAL
+MID, FROM_MID = "3.1.4", ("3.1.4",)
+NEW = ("3.1.3", "3.1.4")
+SINCE_2913 = ("2.9.13", "3.0.0", "3.1.3", "3.1.4")
+SINCE_300 = ("3.0.0", "3.1.3", "3.1.4")
+NOT_300 = ("2.9.13", "3.1.3", "3.1.4")          # what 3.0.0 does as PAL
 PRELOAD_NOT, TWO_VOICES, OWN_VOLUME, IN_IOP, IN_EE = 8, 0x20, 0x40, 0x800, 0x2000
-RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000     # the last one is not used
+RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000     # the last one from 3.1.4 on
 
 
 def new_scenario(**options):
@@ -179,14 +180,14 @@ def volumes_are_squared_one_by_one(d):
 
 @new_scenario(versions=SINCE_2913)
 def volumes_over_1024(d):
-    """The values overflow."""
+    """From 3.1.4 on nothing is louder than 1024; before, the values overflow."""
     setup(d)
     for volume in (1100, 1500, 4000):
         for pan in (0, 90):
             handle = play(d, "middle", volume=volume, pan=pan)
             d.ticks(60)
             v = d.sim.voice(0)
-            d.check(f"{volume} at {pan}", (v.volume_left, v.volume_right), None)
+            d.check(f"{volume} at {pan}", (v.volume_left, v.volume_right), level(127, pan) if d.version >= MID else None)
             d.cmd(0x2F, handle)
             finish(d, handle)
 
@@ -380,13 +381,14 @@ def pair_starts_with_its_right_side(d):
 
 @new_scenario(versions=SINCE_2913)
 def times_of_a_loop(d):
-    """What is left of a looping file: 0, also while it loads."""
+    """What is left of a looping file: 0, from 3.1.4 on -1, also while it loads."""
     setup(d)
+    left = -1 if d.version >= MID else 0
     for name in ("short", "middle"):
         handle = play(d, name, flags=LOOP)
-        d.check("loading", d.cmd(0x32, handle), 0)
+        d.check("loading", d.cmd(0x32, handle), left)
         d.ticks(60)
-        d.check("playing", d.cmd(0x32, handle), 0)
+        d.check("playing", d.cmd(0x32, handle), left)
         d.check("length", d.cmd(0x33, handle), (len(FILES[name][1]) - HEADER) // 16 * 28 * 1024 // 48000)
         d.cmd(0x2F, handle)
         finish(d, handle)
@@ -444,13 +446,13 @@ def drive_speed_before_streaming(d):
 
 @new_scenario(versions=SINCE_2913)
 def read_of_nothing(d):
-    """Export 62 with 0 sectors reads from the drive without streaming, and with it nothing."""
+    """Export 62 with 0 sectors and no streaming: 3.1.4 answers 0 and leaves the drive alone."""
     d.start()
     at = d.sim.alloc(SECTOR)
     start = mark(d)
-    d.check("result", call(d, 62, FILES["data"][0], 0, at), 1)
+    d.check("result", call(d, 62, FILES["data"][0], 0, at), 0 if d.version >= MID else 1)
     call(d, 64, 0)
-    d.check("reads", len(disc_reads(d, start)), 1)
+    d.check("reads", len(disc_reads(d, start)), 0 if d.version >= MID else 1)
     d.check("set up", d.cmd(0x2A, 1, 2 * H, 1, 1), 1)
     start = mark(d)
     d.check("then", [call(d, 62, FILES["data"][0], 0, at), call(d, 64, 0)], [1, 0])
@@ -565,14 +567,15 @@ def vpk_without_voices(d):
 
 @new_scenario(versions=SINCE_2913)
 def queue_waits_for_the_first_header(d):
-    """The next file is given its buffers at once."""
+    """The next file is given its buffers at once in 3.1.3, from 3.1.4 on in the tick after the present
+    one's header has come."""
     setup(d, 2)
     a, b = FILES["middle"][0], FILES["two"][0]
     handle = play(d, "middle")
     play(d, "two", behind=handle, what="queued")
     d.ticks(100)
     d.check("reads", [s for s, _ in disc_reads(d)][:5],
-            [a, a, b, b, a + 2])
+            [a, a, a + 2, b, b] if d.version >= MID else [a, a, b, b, a + 2])
     finish(d, handle)
 
 
@@ -802,22 +805,24 @@ def vpk_without_voices_in_its_turn(d):
 
 @new_scenario()
 def queued_at_once_behind_a_vpk(d):
-    """What is queued before the VPK's header has come gets no voices of its own."""
+    """In 3.1.3 what is queued before the VPK's header has come gets no voices of its own; from 3.1.4 on it
+    plays."""
     setup(d, 4)
     errors(d)
+    late = d.version >= MID
     handle = play(d, "vpk two")
     play(d, "two", behind=handle, what="queued")
     d.ticks(300)
-    d.check("VAG", [d.cmd(0x4F, handle), key_ons(d)], [1, [3]])
-    d.check("files left", d.cmd(0x30, handle), 1)
+    d.check("VAG", [d.cmd(0x4F, handle), key_ons(d)], [-1, [3, 4]] if late else [1, [3]])
+    d.check("files left", d.cmd(0x30, handle), 0 if late else 1)
     d.cmd(0x2F, handle)
     finish(d, handle)
     start = mark(d)
     handle = play(d, "vpk two")
     play(d, "vpk short", behind=handle, what="queued")
     finish(d, handle)
-    d.check("VPK", key_ons(d, start), [])
-    d.check("causes", causes(d), [(0x7A, 2)])
+    d.check("VPK", key_ons(d, start), [3, 12] if late else [])
+    d.check("causes", causes(d), [] if late else [(0x7A, 2)])
     d.check("voices", (d.cmd(0x42, 0), d.cmd(0x42, 1)), (0, 0))
 
 
@@ -1311,7 +1316,7 @@ def no_stream_in_a_queue(d):
     d.check("0x4F", seen, [0, 1, 0, -1])
     d.check("cause", causes(d), [(0x45, FILES["junk"][0])])
     source = Source(d, FILES["junk"][1])
-    handle = start_source(d, source, RING_IOP | 0)
+    handle = start_source(d, source, RING_IOP | (ENDLESS if d.version >= MID else 0))
     d.ticks(1)
     d.check("a ring's address", causes(d)[1][1] - source.ring, 0)
     d.ticks(2)
@@ -1847,11 +1852,20 @@ def as_the_games_set_up(d):
     d.check("gone", [call(d, 25, h) for h in handles], [0, 0, 0])
 
 
+@new_scenario(versions=FROM_MID)
+def endless_does_not_hold_in_a_queue(d):
+    """A queued file ends as its header says."""
+    setup(d, 2)
+    handle = play(d, "short")
+    play(d, "short", behind=handle, flags=ENDLESS, what="queued")
+    finish(d, handle, 200)
+
+
 @new_scenario(versions=SINCE_2913)
 def read_errors_left_alone(d):
-    """Flag 0x1000: a piece that can not be read does not end the stream."""
+    """Flag 0x1000, and from 3.1.4 on 0x20000 as well: a piece that can not be read does not end the stream."""
     setup(d)
-    for flags, plays in ((0, False), (0x1000, True), (0x20000, False)):
+    for flags, plays in ((0, False), (0x1000, True), (0x20000, d.version >= MID)):
         d.sim.cd_fault(FILES["middle"][0] + 4, 1, 0x30, 1)
         handle = play(d, "middle", flags=flags)
         d.ticks(60)
@@ -1863,8 +1877,8 @@ def read_errors_left_alone(d):
 
 # ---- files of the games' discs ----
 
-# A VAG and a VPK with two channels.
-RETAIL = {"3.1.3": (1206343, 351520)}
+# A VAG and a VPK with two channels. The disc of 3.1.4, the European Sly 2, has only VAGs of its demo.
+RETAIL = {"3.1.3": (1206343, 351520), "3.1.4": (2191072, 2191248)}
 
 
 @scenario(iso=True, versions=NEW)
@@ -2141,7 +2155,7 @@ def voices_of_a_stopped_stream_are_kept(d):
         d.ticks(400)
 
 
-@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def voices_let_go_go_by_the_place_of_their_stream(d):
     """Whether 0x09 writes to a voice that dies away, and whether it triggers a ducker: by the pause of the stream that had it, or
     of the one that has its place in the table by now. Before 3.1.3 always."""
@@ -2438,7 +2452,7 @@ def values_that_stay_in_a_buffer(d):
 
 @new_scenario(versions=SINCE_2913)
 def many_pieces_at_once(d):
-    """Eight pieces from IOP memory: one goes at a time after the first two."""
+    """Eight pieces from IOP memory: one is sent at a time after the first two."""
     setup(d, 8)
     at = [d.sim.alloc(0x8000) for _ in range(4)]
     for i, place in enumerate(at):
@@ -2539,7 +2553,7 @@ def rounds_of_a_vpk_while_others_read(d):
         d.cmd(0x35)
 
 
-@new_scenario(versions=("3.1.3",), options=dict(spu_rate=1000000), **CALLS)
+@new_scenario(versions=("3.1.3", "3.1.4"), options=dict(spu_rate=1000000), **CALLS)
 def piece_put_on_the_list_twice(d):
     """Export 88 has channel 0, and a bank has channel 1 from the first piece until just before the first change of halves.
     The change puts the right file's first piece, which waits in front of all others, on the list once more, and the
@@ -2596,3 +2610,30 @@ def pair_started_again_while_paused(d):
         d.cmd(0x2F, handle)
         finish(d, handle)
         d.ticks(4)
+
+
+@new_scenario(versions=FROM_MID)
+def queued_vpk_beside_a_lone_buffer(d):
+    """Its header is read into a free buffer that has no free one behind it, so that the file itself gets others. In its
+    turn it plays."""
+    setup(d, 8)
+    errors(d)
+    first = play(d, "long", flags=CUED)
+    d.ticks(30)
+    handle = play(d, "vpk")
+    d.ticks(30)
+    others = []
+    for _ in range(2):
+        others.append(play(d, "long", flags=CUED))
+        d.ticks(20)
+    d.cmd(0x2F, first)
+    finish(d, first)
+    start = mark(d)
+    play(d, "vpk", behind=handle, what="queued")
+    finish(d, handle, 1600)
+    groups = [at for at, size in pieces(d, start) if size == 2 * H]
+    d.check("groups of both files", len(groups) > 10 and len(set(groups)) == 4, True)
+    d.check("causes", causes(d, start), [])
+    for h in others:
+        d.cmd(0x2F, h)
+        finish(d, h)

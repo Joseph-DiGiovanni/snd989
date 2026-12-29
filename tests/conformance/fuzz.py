@@ -13,7 +13,7 @@ another tick because they come less than 2 ms sooner or later. The first differe
 --shrink the plan is cut down to the commands it needs and written to a file that --plan runs again.
 
 What a plan keeps away from, because docs/spec asks a replacement to do it differently, is said in plans.py for
-the versions before 3.1.3 and in plans3.py for 3.1.3. Some of that depends on too much for a rule: a
+the versions before 3.1.3 and in plans3.py for 3.1.3 and 3.1.4. Some of that depends on too much for a rule: a
 plan ends before the operation in which the original faults, hangs, or reports one of the errors that a
 replacement must not come to. The summary counts these plans.
 """
@@ -249,7 +249,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--reference", required=True, help="the original module")
     p.add_argument("--module", help="the module to compare with it; without one only the reference runs")
-    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.3")
+    p.add_argument("--version", type=harness.Version, choices=harness.VERSIONS, default="3.1.4")
     p.add_argument("--seeds", default="1-20", help="seeds and ranges of them, as in 1-200,317")
     p.add_argument("--length", type=int, default=400, help="operations of a plan")
     p.add_argument("--no-shutdowns", action="store_true", help="leave the driver running for all of a plan")

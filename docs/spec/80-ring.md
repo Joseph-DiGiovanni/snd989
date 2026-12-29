@@ -1,7 +1,7 @@
 # The ring
 
-This page was confirmed by running both builds of the original in the simulator, except where a statement is
-marked *(read, not run)*. What the two games send is known from their own code.
+This page was confirmed by running the originals in the simulator, each section with the builds it speaks of,
+except where a statement is marked *(read, not run)*. What the two games send is known from their own code.
 
 The *ring* is one sound that the main processor produces while it plays, in the games the sound of the movies.
 The driver only gives a buffer, starts the sound chip on it and says how far the chip is. It never looks at
@@ -348,3 +348,7 @@ section was run on the original.
   ([20-voices.md](20-voices.md)).
 
 What *Sly 2* sends for its movies is not known.
+
+## 3.1.4
+
+As in 3.1.3.

@@ -1,21 +1,12 @@
 # Building
 
     make
-    make MUSIC=0            # the driver without music
-    make STREAMS=1          # the driver with streams
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
-original has on its disc, `989NOSTR.IRX`.
-
-The original of version 3.0.1 has music and no streams, and so has this driver. With `STREAMS=1` it has streams
-and reads for the game, too, and the result is `build/streams/989snd.irx`. `MUSIC=0` leaves music out, for
-`build/nomusic/989snd.irx`, and with both it is `build/nomusic/streams/989snd.irx`. `make size` and `make stack`
-take the same. The options leave out whole files: `src/music.c`, `src/script.c` and `src/tone_sound.c`; and
-`src/disc.c`, `src/feed.c`, `src/stream.c` and `src/stream_file.c`. What the others do for them they ask for
-with `if (MUSIC)` and `if (STREAMS)`, constants.
+original has on its disc, `989SND.IRX`.
 
 ## What it needs
 
@@ -58,23 +49,18 @@ can not really happen. In bytes:
 
 | Thread | Stack | Used | Left | What is deepest |
 |---|---|---|---|---|
-| tick | 4096 | 3136 | 960 | a script of music stops a sound; then grains, see below |
+| tick | 4096 | 3136 | 960 | a sound has ended; then grains, see below |
 | commands | 4096 | 3688 | 408 | five batches in each other, the last with the load of a bank over another; then grains |
 | bank loads | 4096 | 3440 | 656 | the load of a bank over another; then grains |
-
-With `STREAMS=1` the thread for commands takes 3360 bytes, and there are four more threads:
-
-| Thread | Stack | Used | Left | What is deepest |
-|---|---|---|---|---|
 | transfers | 512 | 104 | 408 | the start of a transfer |
 | transfer results | 1536 | 408 | 1128 | a stream's first piece has arrived, and the file starts |
-| disc reads | 2048 | 336 | 1712 | the start of a read from a ring in memory |
+| disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 656 | 1392 | the header of a file whose voices are taken from others |
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at a
-time, which stops the one that plays, whose release part starts another, and so on. Each of these takes 336
+time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes 336
 bytes, and `MOST_NESTED_GRAINS` in `src/block_sound.c` lets there be 8. The calls go through `run_grain`,
-`grain_run`, `block_start`, `sounds_stop_of_record` and `stop`.
+`grain_run`, `block_start`, `give_way`, `sound_stop` and `stop`.
 
 What a game's own functions take is not in this: those that it gives the driver to call (for errors, memory,
 loaded banks, volumes and grains), and its threads that call the driver's exported functions.
@@ -84,7 +70,7 @@ loaded banks, volumes and grains), and its threads that call the driver's export
     python3 tests/conformance/run.py --reference ORIGINAL.IRX --module build/989snd.irx \
         --iso DISC.iso --strict -j 8
 
-For the driver of an earlier tag it is `--version 2.9.3` and so on, and the original and the disc's image of
+For the driver of an earlier tag it is `--version 2.9.13` and so on, and the original and the disc's image of
 that version. A run takes a few seconds. `--only voices` runs one file of scenarios, `--only
 'streams.stream_pair*'` those of a pattern, `--all` shows every difference, and `--exact` also compares the
 order of writes within a tick. The simulator needs a C compiler for Linux; it builds itself when it is first
@@ -95,9 +81,9 @@ Five more programs look where the scenarios do not. Run them after a change to t
 - `tests/conformance/fuzz.py --seeds 1-1000` sends random commands, banks, music and streams to both drivers.
   `--shrink 60` cuts a plan that differs down to the commands it needs, and `--plan` runs it again. A plan it
   calls *late* or *tick* only has events that fall into another tick by chance; what is left as `FAIL` needs
-  somebody to look at it. Of the first 3000 plans 12 stay, all with a VPK from main memory: the original holds
-  the commands up for it, and this driver does not.
-- `tests/conformance/disc.py --iso DISC.iso` plays every sound, piece of music and stream of a game's disc.
+  somebody to look at it. With versions 2.9.8 and 2.9.13 one plan in 250 stays, each with a VPK from main
+  memory, with 2.8.2, 2.9.3, 2.9.5 and 3.1.3 none of the first 1000.
+- `tests/conformance/disc.py --iso DISC.iso` plays every sound and stream of a game's disc.
 - `tests/conformance/endings.py` ends every kind of stream in every way, at each tick of its start, and checks
   that nothing stays behind. It needs no original.
 - `tests/conformance/cost.py --reference ORIGINAL.IRX --module build/989snd.irx` counts the instructions that

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Block sounds from 2.9.13 on: levels, noise, global registers, new grains, loops, children, release parts
-(60-blocks.md, "2.9.13" and "3.1.3"). What the page gives by a rule is compared with that rule."""
+(60-blocks.md, "2.9.13", "3.1.3" and "3.1.4"). What the page gives by a rule is compared with that rule."""
 import math
 import struct
 
@@ -9,8 +9,8 @@ import sc_streams
 from grains import *  # noqa: F403
 from harness import scenario as any_scenario
 
-BOTH, OLD = ("3.1.3",), ("3.1.3",)
-FROM_13 = ("2.9.13", "3.1.3")
+BOTH, OLD, NEW = ("3.1.3", "3.1.4"), ("3.1.3",), ("3.1.4",)
+FROM_13 = ("2.9.13", "3.1.3", "3.1.4")
 MONO = 1                                # output mode in which both sides have the level of a tone
 RANDOM = (1173, 53403, 52352, 35341, 27497, 54011, 64279, 36646)
 NOISE, DRY_OFF, KEPT = 8, 0x10, 0x20    # flags of a tone
@@ -35,6 +35,8 @@ def level(game, base, tone, lfo=0, version="3.1.3"):
     out = 258 * squared(base) * squared(tone) // 127
     out = out * squared(max(0, min(127, 127 + lfo))) // 127 * squared(game * 127 >> 10)
     out = int(((out & 0xFFFFFFFF ^ 0x80000000) - 0x80000000) / 127)
+    if version >= "3.1.4":
+        out = min(out, 0x7FFE)
     out = (out & 0xFFFF ^ 0x8000) - 0x8000
     return min(out, 0x7FFE) >> 1 & 0x7FFF
 
@@ -95,7 +97,7 @@ def globals_of(d, *numbers):
 
 # ---- volume ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def volume_is_squared(d):
     """Record's volume, tone's volume and the game's volume are squared each, then multiplied."""
     mono(d)
@@ -108,9 +110,9 @@ def volume_is_squared(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def louder_than_the_bank(d):
-    """The game's volume has no upper limit; the low 16 bits of the product are used."""
+    """The game's volume has no upper limit; 3.1.4 limits the product, in 3.1.3 its low 16 bits are used."""
     mono(d)
     for game, base, volume in (1300, 127, 127), (2048, 127, 127), (5000, 30, 127), (1100, 127, 127), (3000, 127, 100), (-512, 127, 127):
         b, h = begin(d, sound([tone(volume=volume), wait()], volume=base), volume=game)
@@ -120,7 +122,7 @@ def louder_than_the_bank(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def an_oscillator_takes_a_part_of_the_volume(d):
     """The LFO volume lowers a factor of its own that is 127 at rest, whatever the game's volume."""
     mono(d)
@@ -150,7 +152,7 @@ def set_volume_writes_always(d):
     d.check("volume below 0", levels(d), [(0, level(300, 100, 127))])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def register_values_as_volume_and_pan(d):
     """A volume below 0 from a register is 0; a pan below 0 goes round the circle, also for the narrow pan."""
     d.start()
@@ -170,7 +172,7 @@ def noise(clock, delay=0, kind=9, **more):
     return kind, delay, tone(center=clock, **{"flags": NOISE, **more})[2]
 
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def noise_tones(d):
     """The center note is the noise clock; the bend moves it, 32 steps at most, within 0 to 63; pitch does not."""
     d.start()
@@ -200,7 +202,7 @@ def noise_tones(d):
     d.check("high", d.sim.trace("core_attr")[-1].value, 42)
 
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def one_noise_tone_for_each_core(d):
     """Core 0 first, then core 1, then none, unless the priority is higher than that of the core's last one."""
     d.start()
@@ -222,7 +224,7 @@ def one_noise_tone_for_each_core(d):
     d.check("free again", key_ons(d, t + 1), [(0, [0])])
 
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_noise_of_a_priority_below_0(d):
     """It gets no voice, though both cores are free; a plain tone does. Started with -60, a priority p with flags 2 and 4 becomes -60 p / 950."""
     d.start()
@@ -243,7 +245,7 @@ def a_noise_of_a_priority_below_0(d):
         d.ticks(2)
 
 
-@scenario(versions=("3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_noise_counts_with_the_priority_it_started_with(d):
     """The volume changes the priority of its voice by the rule, but not the one that a new noise is compared with."""
     d.start()
@@ -275,7 +277,7 @@ def families_of_more_than_two_end(d):
         d.check(f"{index} is over", d.cmd(0x19, h), 0)
 
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def noise_within_the_voices_of_a_channel(d):
     """A channel limited to one core has its noise there; a voice used for a tone afterwards is no noise."""
     d.start()
@@ -333,7 +335,7 @@ def voices_that_are_not_stolen(d):
 
 # ---- registers ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def global_registers(d):
     """1 to 32, set by the game and by grains with numbers below 0; signed bytes; they outlive a sound and stay at 0 or what
     they are for other numbers."""
@@ -352,7 +354,7 @@ def global_registers(d):
     d.check("exports", [d.sim.call("snd989", 124, 1), d.sim.call("snd989", 125, 1, 7), d.sim.call("snd989", 124, 1)][::2], [99, 7])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def global_registers_outlast_the_driver(d):
     d.start()
     d.cmd(0x67, 1, 11)
@@ -362,7 +364,7 @@ def global_registers_outlast_the_driver(d):
     d.check("after a shutdown", globals_of(d, 1, 32), [11, 12])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def global_registers_at_their_ends(d):
     d.start()
     d.cmd(0x67, 9, 126)
@@ -371,7 +373,7 @@ def global_registers_at_their_ends(d):
     d.check("ends", globals_of(d, 9, 10, 11), [127, -128, -128])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def tones_and_children_from_global_registers(d):
     """Volumes and pans of -6 and below are global registers from 1 on."""
     mono(d)
@@ -393,14 +395,14 @@ def tones_and_children_from_global_registers(d):
     d.check("pan", (a.volume_left, a.volume_right), (c.volume_left, c.volume_right))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def copying_registers(d):
     d.start()
     b, h = begin(d, sound([set_register(2, -9), copy_register(2, 0), copy_register(2, 3), copy_register(1, 2), wait()]))
     d.check("registers", [d.cmd(0x5D, h, n) for n in range(4)], [-9, 0, 0, -9])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def children_have_their_parents_registers(d):
     """As they are when the child starts; later changes stay apart."""
     d.start()
@@ -410,7 +412,7 @@ def children_have_their_parents_registers(d):
     d.check("parent", [d.cmd(0x5D, h, n) for n in range(4)], [6, 0, 0, 77])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def pans_of_children(d):
     """The pan argument has its own test for "random" now, so it draws a number only for -5."""
     d.start()
@@ -461,7 +463,7 @@ def loops_one_after_another(d):
     d.check("rounds", seen, [[2, 1], [2, 3], [2, 5], [2, 5], [2, 5]])
 
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_random_delay_of_any_length(d):
     """The most of 0x1A has 24 bits and no sign; the delay it adds is cut to 16 bits with a sign."""
     d.start()
@@ -471,7 +473,7 @@ def a_random_delay_of_any_length(d):
     d.check("a negative delay is none", key_ons(d, t), [(RANDOM[0], [0, 1])])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def arguments_are_signed_bytes(d):
     d.start()
     b, h = begin(d, sound([set_register(0, -128), random_register(1, -3, -3), add_register(2, -128), goto(-9), set_register(3, 1), mark(-9),
@@ -492,7 +494,7 @@ def unknown_grains_in_3_1_3(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def register_arithmetic(d):
     """The sound's own registers at both ends, and an amount with a sign."""
     d.start()
@@ -501,7 +503,7 @@ def register_arithmetic(d):
     d.check("registers", [d.cmd(0x5D, h, n) for n in range(4)], [127, -128, -1, -6])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def set_bends(d):
     """Amounts below 0 are times 256 now, and those from 0 up still go by 127."""
     d.start()
@@ -511,7 +513,7 @@ def set_bends(d):
         d.cmd(0x18)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def volumes_of_children_from_registers_below_zero(d):
     """Made positive, and at most 127, unlike those of tones."""
     mono(d)
@@ -522,7 +524,7 @@ def volumes_of_children_from_registers_below_zero(d):
 
 # ---- grain 8: another sound of the bank from here on ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def branches(d):
     """The voices are silenced and the grains go on with the other sound's; what the game has set, registers, oscillators and
     the handle stay; the volume and the channel are the other record's."""
@@ -544,7 +546,7 @@ def branches(d):
     d.check("in channel 2", d.sim.voice(0).pitch, 0)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_branch_waits_as_the_old_sound_did(d):
     """The first grain after it has the delay of the first grain of the sound that branched, not its own."""
     d.start()
@@ -557,7 +559,7 @@ def a_branch_waits_as_the_old_sound_did(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def branches_by_name(d):
     """An index below 0 stands for a name in any bank; one that is not found, or a sound without grains, ends the sound."""
     mono(d)
@@ -574,7 +576,7 @@ def branches_by_name(d):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_branch_keeps_children_and_oscillators(d):
     """Children go on; a choice that was running does not; the pitch and the pan stay what the game set."""
     mono(d)
@@ -624,7 +626,7 @@ def a_child_passes_bends_to_its_own_children(d):
     d.check("from the game", sorted(v.pitch for v in d.sim.voices()), [2048] * 4)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def children_of_a_sound_that_ends(d):
     """When its last voice ends, its own parent takes them over."""
     mono(d)
@@ -651,7 +653,7 @@ def an_ending_sound_stops_its_children(d):
         alive(d, "alive", h, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_parent_ends_with_its_last_child(d):
     """However the child ends: by itself without a voice, by 0x18, by its last voice."""
     d.start()
@@ -662,7 +664,7 @@ def a_parent_ends_with_its_last_child(d):
         alive(d, "over", h, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def stopping_children(d):
     """0x06 stops the sound's own children of that record with all that is below them, not the children's children of it."""
     d.start()
@@ -686,12 +688,12 @@ def release_part_of_a_stopped_child(d):
     t = d.sim.tick
     begin(d, sound([child(1), stop_child(1, delay=3), wait()]), sound(RELEASE))
     d.ticks(10)
-    d.check("key ons", key_ons(d, t), [(1, [0])])
+    d.check("key ons", key_ons(d, t), [(1, [0]), (3, [1])] if d.version >= "3.1.4" else [(1, [0])])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def silence_leaves_the_release_part_out(d):
-    """"Stop all" and an unload; a stop runs it, and a second stop cuts it, but runs it again in 2.9.13."""
+    """"Stop all" and an unload; a stop runs it, and a second stop cuts it, but runs it again in 2.9.13. In 3.1.4 silence only keys off."""
     d.start()
     b = d.bank(bank(sound(RELEASE)))
     for how in "stop all", "unload", "stop", "stop twice", "export 30, silence", "export 30":
@@ -712,7 +714,7 @@ def silence_leaves_the_release_part_out(d):
         else:
             d.sim.call("snd989", 30, b, int(how != "export 30"))
         again = how == "stop twice" and d.version < "3.1.3"
-        alive(d, how, h, again or how in ("stop", "export 30"))
+        alive(d, how, h, again or how in ("stop", "export 30") or d.version == "3.1.4" and how in ("unload", "export 30, silence"))
         d.ticks(3)
         d.check(how + ": key ons", len(key_ons(d, t)), 3 if again else 2 if how in ("stop", "stop twice", "export 30") else 1)
         d.ticks(60)
@@ -757,35 +759,35 @@ def noise_and_registers_from_the_game(d):
     d.check("levels", sorted(x for _, x in levels(d)), sorted([level(1024, 127, 70), level(1024, 127, 40)]))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def waiting_for_voices_that_were_let_go(d):
-    """After 0x29, 0x26 goes on at once."""
+    """After 0x29, 0x26 goes on at once in 3.1.3; from 3.1.4 on the voice belongs to the sound until its release is over."""
     d.start()
     for letting in key_off, silence:
         t = d.sim.tick
         b, h = begin(d, sound([tone(adsr2=0x1FCC), letting(delay=2), wait_for_voices(), tone(volume=40), wait()]))
         d.ticks(80)
-        d.check("second tone", key_ons(d, t + 1)[-1][0] > 3, False)
+        d.check("second tone", key_ons(d, t + 1)[-1][0] > 3, d.version >= "3.1.4" and letting is key_off)
         d.cmd(0x18)
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def volume_of_voices_that_were_let_go(d):
-    """A new volume and pitch do not reach them."""
+    """From 3.1.4 on a new volume and pitch still reach them."""
     mono(d)
     b, h = begin(d, sound([tone(adsr2=0x1FD0), key_off(delay=2), wait()]))
     d.ticks(6)
     t = d.sim.tick
     d.cmd(0x1B, h, 512, -2)
     d.cmd(0x20, h, 1536)
-    d.check("written", writes(d, t, "VOLL", "PITCH"), [])
+    d.check("written", writes(d, t, "VOLL", "PITCH"), [(0, 0, level(512, 127, 127)), (0, 0, 8192)] if d.version >= "3.1.4" else [])
     d.cmd(0x18)
 
 
 # ---- ends and failures ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def failing_grains(d):
     """Loop ends and jumps without their other half report as before; at the start the result is 0, later the sound ends."""
     d.start()
@@ -833,16 +835,17 @@ def a_sound_that_ends_in_its_start(d):
     d.check("free again", play(d, b, 1) & 0xFF0000, 0)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def release_parts_without_a_tone(d):
-    """The sound ends with the part, at once if none of its voices is left. Those it had before do not count."""
+    """The sound ends with the part, at once if none of its voices is left: from 3.1.4 on those it had before count until they
+    have died away."""
     d.start()
     b = d.bank(bank(sound([wait(), release_part(), set_register(-1, 5)]), sound([tone(), wait(), release_part(), add_register(-1, 5)])))
     for i in 0, 1:
         h = play(d, b, i)
         d.ticks(3)
         d.cmd(0x15, h)
-        alive(d, f"at once {i}", h, False)
+        alive(d, f"at once {i}", h, i == 1 and d.version >= "3.1.4")
         d.ticks(8)
         alive(d, f"later {i}", h, False)
         d.check("ran", globals_of(d, 1), [5 * i + 5])
@@ -864,7 +867,7 @@ def a_release_part_with_a_child(d):
     d.check("both gone", (d.cmd(0x19, h), d.playing()), (0, []))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_branch_takes_the_place_of_another(d):
     """The limit of the other record holds for a branch; the one that gives way is stopped like for a start."""
     d.start()
@@ -922,12 +925,12 @@ def order_of_changes_in_the_tree(d):
     before = len(d.sim.trace())
     d.cmd(0x18)
     d.check("silence", [r.where for r in d.sim.trace()[before:] if r.register == "VOLL"][:4],
-            [2, 1, 3, 0])
+            [2, 1, 3, 0] if d.version != "3.1.4" else [0, 1, 2, 3])
 
 
 # ---- more of 0x08, of ends and of what belongs to a sound ----
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_branch_does_not_look_at_flag_2(d):
     """Going over to a record that plays one at a time stops nobody; the next start of it stops both."""
     d.start()
@@ -941,7 +944,7 @@ def a_branch_does_not_look_at_flag_2(d):
     d.check("after a start", [d.cmd(0x19, x) == x for x in (old, new)], [False, False])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_branch_to_the_same_record(d):
     """With a limit of 1 and "the oldest": the sound is itself the choice, and is not stopped."""
     d.start()
@@ -953,7 +956,7 @@ def a_branch_to_the_same_record(d):
     d.check("key ons", [x for x, _ in key_ons(d, t)], [1, 4, 8, 12])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def the_record_after_a_branch(d):
     """A pan of -1 means the new record's; its flag 4 counts."""
     d.start()
@@ -966,7 +969,7 @@ def the_record_after_a_branch(d):
     d.check("as one of the new record", (x.volume_left, x.volume_right), (y.volume_left, y.volume_right))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_parent_that_ends_in_its_turn_plays_its_release_part(d):
     """The child ends by 0x18 and has no voice; so the parent finds itself alone in its next turn."""
     d.start()
@@ -991,13 +994,13 @@ def ending_the_grains_lets_go(d):
     d.check("ended", (d.cmd(0x19, h), d.playing()), (0, [0]))
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def running_out_after_a_key_off(d):
     """0x29 as the last grain: 3.1.3 ends the sound at once, the others when the release is over."""
     d.start()
     b, h = begin(d, sound([tone(adsr2=0x1FCC), key_off(delay=3)]))
     d.ticks(5)
-    alive(d, "soon", h, False)
+    alive(d, "soon", h, d.version >= "3.1.4")
     d.ticks(400)
     alive(d, "later", h, False)
 
@@ -1022,7 +1025,7 @@ def a_second_stop_over_a_release_part(d):
 @scenario()
 def a_starter_that_stops_itself(d):
     """Flag 2, a child of the same record that gets the starter's own place: the rest of the turn is done on the child. It loses
-    a grain, and the sounds behind the starter lose their turn."""
+    a grain, and the sounds behind the starter lose their turn. From 3.1.4 on only a starter without a voice is gone at once."""
     d.start()
     errors(d)
     t = d.sim.tick
@@ -1040,7 +1043,7 @@ def a_starter_that_stops_itself(d):
     d.cmd(0x18)
 
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_changed_record(d):
     """Export 109: the new volume and pan are heard at once, in the children too."""
     mono(d)
@@ -1054,7 +1057,7 @@ def a_changed_record(d):
 
 # ---- in detail ----
 
-@scenario(("3.0.0", "3.0.1", "3.1.3"))
+@scenario(("3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_noise_is_set_up_in_three_steps(d):
     """The voice is cleared as for any tone, cleared once more with its NON bit, and then started with it."""
     mono(d)
@@ -1080,7 +1083,7 @@ def a_second_stop_while_paused(d):
     alive(d, "handle", h, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def an_oscillator_below_the_scale(d):
     """The clamped factor is compared, so nothing is written while a deep oscillator is below -127."""
     mono(d)
@@ -1090,7 +1093,7 @@ def an_oscillator_below_the_scale(d):
     d.check("nothing for most of a period", max(b - a for a, b in zip(out, out[1:])) > 120, True)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def stopping_the_child_a_parent_waits_for(d):
     """Both only wait, the child for its voice: the parent goes with it, in the same call in 3.1.3, at the end of the
     child's release in the others. With grains left in the child, the parent's next turn ends it."""
@@ -1099,14 +1102,14 @@ def stopping_the_child_a_parent_waits_for(d):
         b, h = begin(d, sound([child(1)]), sound(grains))
         d.ticks(3)
         d.cmd(0x15, h + 0x10000)
-        alive(d, "at once", h, not at_once)
+        alive(d, "at once", h, not at_once or d.version >= "3.1.4")
         d.ticks(2)
-        alive(d, "soon", h, False)
+        alive(d, "soon", h, d.version >= "3.1.4")
         d.ticks(400)
         alive(d, "later", h, False)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def a_delay_below_zero_at_the_start(d):
     """The first grains go on only over delays of exactly 0; in a later turn one below 0 is no delay."""
     d.start()
@@ -1135,16 +1138,16 @@ def oscillators_of_a_sound_that_waits(d):
     d.check("draws so far", globals_of(d, 1), [RANDOM[2] % 127])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def oscillators_in_a_release(d):
-    """They end with the stop, and are not heard in the voice that dies away."""
+    """With a voice that dies away 3.1.4 leaves the oscillators on, and they are heard."""
     mono(d)
     b, h = begin(d, sound([lfo(0, 1, 2, 500, 2**27 // 10), tone(adsr2=0x1FD0), wait()]))
     d.ticks(5)
     d.cmd(0x15, h)
     t = d.sim.tick
     d.ticks(40)
-    d.check("volume moves", len(writes(d, t + 1, "VOLL")) > 4, False)
+    d.check("volume moves", len(writes(d, t + 1, "VOLL")) > 4, d.version >= "3.1.4")
 
 
 @scenario()
@@ -1181,7 +1184,7 @@ def ending_grains_that_have_run(d):
     d.check("no release part", globals_of(d, 1), [0])
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def waiting_in_a_choice_of_a_release_part(d):
     """0x26 counts for the choice each time it runs. Its end moves the position on by the skip, from where 0x26 has put it."""
     d.start()
@@ -1233,19 +1236,19 @@ def great_steps(d, *chosen):
             d.ticks(2)
 
 
-@any_scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@any_scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def oscillators_with_great_steps(d):
     great_steps(d, 2, 3, 4, 5)
 
 
-@any_scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"), skip=("set_param",))
+@any_scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"), skip=("set_param",))
 def a_sine_with_great_steps(d):
     """Only looked at where its point is in the period: the original reads other memory elsewhere, which nobody can follow. So
     what is written to the voices is not compared."""
     great_steps(d, 1)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def oscillators_that_run_backwards(d):
     """A step made negative by target 5: the point goes below 0 and is not brought back, and the straight lines of triangle
     and saw go on from there; the square wave is high."""
@@ -1284,7 +1287,7 @@ def oscillators_that_run_backwards(d):
         d.ticks(2)
 
 
-@any_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@any_scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def the_lowest_center_note(d):
     """-128 has no positive number in 8 bits; its pitch is not near that of -127."""
     d.start()
@@ -1326,7 +1329,7 @@ def oscillators_after_a_release_part(d):
     d.ticks(22)
     alive(d, "waits", h, True)
     d.cmd(0x11, b, 2, 1024, 0, 0, 0)
-    d.check("draws so far", globals_of(d, 1), [RANDOM[3] % 127])
+    d.check("draws so far", globals_of(d, 1), [RANDOM[2 if d.version >= "3.1.4" else 3] % 127])
 
 
 def random_numbers(count):
@@ -1348,10 +1351,12 @@ def random_numbers(count):
     return out
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def oscillators_after_a_shutdown(d):
-    """None is left: nothing draws random numbers or counts among the 10."""
+    """Those of sounds that play then run on in 3.1.4 until the places of the sounds are used again: they draw random numbers and
+    count among the 10."""
     d.start()
+    left = d.version == "3.1.4"
 
     def leave(count, shape, stop=False):
         d.cmd(0x18)
@@ -1384,12 +1389,12 @@ def oscillators_after_a_shutdown(d):
         for ticks in 2, 10, 40, 100:
             leave(1, 5, stop)
             more = draws(f"after {ticks} ticks, stopped {stop}", ticks)
-            d.check("the sound left something", more > least, False)
+            d.check("the sound left something", more > least, left and not stop)
     leave(1, 5)
     d.cmd(0x18)
     d.cmd(1)
     d.start()
-    d.check("after another shutdown", draws("numbers", 100) > least, False)
+    d.check("after another shutdown", draws("numbers", 100) > least, left)
     draws("the place was used", 100, 0)
     leave(10, 1)
     b = d.bank(bank(sound([lfo(0, 3, 1, 300, 4000000), lfo(1, 2, 1, 300, 4000000), tone(), wait()])))
@@ -1397,7 +1402,7 @@ def oscillators_after_a_shutdown(d):
     t = d.sim.tick
     d.ticks(10)
     d.check("the first of the new ones runs", len(writes(d, t + 2, "PITCH")) > 0, True)
-    d.check("the second does if there is room", len(writes(d, t + 2, "VOLL")) > 0, True)
+    d.check("the second does if there is room", len(writes(d, t + 2, "VOLL")) > 0, not left)
     d.cmd(0x18)
     d.ticks(2)
     for _ in range(3):
@@ -1405,7 +1410,7 @@ def oscillators_after_a_shutdown(d):
     t = d.sim.tick
     d.ticks(10)
     d.check("each sound makes room for one", len({v for _, v, _ in writes(d, t + 2, "PITCH")}), 3)
-    d.check("and no more", len({v for _, v, _ in writes(d, t + 2, "VOLL")}), 3)
+    d.check("and no more", len({v for _, v, _ in writes(d, t + 2, "VOLL")}), 0 if left else 3)
 
 
 def before_export_87(d, b):
@@ -1416,10 +1421,12 @@ def before_export_87(d, b):
         d.ticks(2)
 
 
-@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def what_oscillators_do_after_a_shutdown(d):
-    """None changes a sound that export 87 makes in the place of the one it was for."""
+    """Those left in 3.1.4 write nothing, but one that changes another's step goes on with it; a sound that export 87 makes in their
+    place is changed by them, until it ends."""
     d.start()
+    left = d.version == "3.1.4"
     row, draws = [x % 256 - 128 for x in random_numbers(1000)], []
 
     def leave(*oscillators):
@@ -1445,7 +1452,7 @@ def what_oscillators_do_after_a_shutdown(d):
         draws.append(seen - at)
         at = seen + 4
     d.check("random numbers with and without a changed step", draws)
-    d.check("drawn after the start as well", [x > 20 for x in draws], [False] * 2)
+    d.check("drawn after the start as well", [x > 20 for x in draws], [left] * 2)
     for target, register in (1, "VOLL"), (3, "PITCH"):
         leave(lfo(0, target, 1, 800, 4000000))
         b = d.bank(bank(sound([tone(adsr2=0x1FC5), wait()]), sound([increment(-1)]), sound([wait()])))
@@ -1454,7 +1461,7 @@ def what_oscillators_do_after_a_shutdown(d):
         h = d.sim.call("snd989", 87, b, 0, 0)
         t = d.sim.tick
         d.ticks(20)
-        d.check(f"target {target}: changes the new sound", len(writes(d, t + 1, register)) > 4, False)
+        d.check(f"target {target}: changes the new sound", len(writes(d, t + 1, register)) > 4, left)
         d.cmd(0x15, h)
         d.ticks(100)
         d.check("over", d.playing(), [])
@@ -1464,9 +1471,9 @@ def what_oscillators_do_after_a_shutdown(d):
         d.check("the next one is not changed", len(writes(d, t + 1, register)), 0)
 
 
-@scenario(versions=("3.0.1", "3.1.3"), iso=sc_streams.disc)         # in 3.0.0 a stream holds the shutdown up for 10 s
+@scenario(versions=("3.0.1", "3.1.3", "3.1.4"), iso=sc_streams.disc)         # in 3.0.0 a stream holds the shutdown up for 10 s
 def a_short_release_in_a_shutdown(d):
-    """A stream makes the shutdown take some ticks more, in which the release ends."""
+    """A stream makes the shutdown take some ticks more, in which the release ends: 3.1.4 leaves no oscillator then."""
     sc_streams.setup(d, 1)
     for release in 0x1FC5, 0x1FD8:
         sc_streams.play(d, "middle")
@@ -1481,7 +1488,7 @@ def a_short_release_in_a_shutdown(d):
         d.sim.call("snd989", 87, b, 0, 0)
         t = d.sim.tick
         d.ticks(20)
-        d.check(f"release {release:#x}: one is left", len(writes(d, t + 1, "PITCH")) > 4, False)
+        d.check(f"release {release:#x}: one is left", len(writes(d, t + 1, "PITCH")) > 4, d.version == "3.1.4" and release == 0x1FD8)
         d.cmd(0x18)
         d.ticks(2)
 
@@ -1495,7 +1502,8 @@ DISC_SOUNDS = {"3.1.3": ((433152, (7, 15, 69, 132, 170, 185, 200, 245, 246, 251,
               (420064, (263,)),
               (526912, (364,)),
               (676224, (353,)),
-              (751680, (266,)))}
+              (751680, (266,))), "3.1.4": ((2181308, (0, 24, 25, 27, 42, 139, 170, 189, 204, 224, 231, 244)), (2178838, (1,)), (2178078, (4,)), (2178343, (0,)),
+              (2197253, (74,)), (2210097, (27,)))}
 
 
 @scenario(iso=True)

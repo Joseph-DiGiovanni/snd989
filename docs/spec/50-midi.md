@@ -1,6 +1,6 @@
 # Music: sequences and instruments
 
-Confirmed by running both originals in the simulator with made-up sequences, except what is marked *(read, not
+Confirmed by running the originals in the simulator with made-up sequences, except what is marked *(read, not
 run)*. The counts under "What the games use" come from the data on both discs.
 
 A music sound plays *sequences*: standard MIDI events in a compact form, with a small script language in
@@ -577,3 +577,14 @@ As in 3.0.0. Beside music **tone sounds** play, as in US: see [30-sounds.md](30-
 As 2.9.13, with one difference: a music bank with sequences, or a sequence file, loads only if its group block has
 version 2 or above (the s16 at +4). The banks of the older games have 1: error 0x79, and for a bank also 0x13; the
 result is 0 and nothing stays loaded.
+
+## 3.1.4
+
+Sequences are gone altogether:
+
+- `0x04` and `0x05`, on both services, and exports 12 and 13 give 0 and read nothing; `0x07` and export 14 do
+  nothing.
+- A music bank with sequences loads without them, whatever their version, and error 0x82 is reported. Its
+  handle is good.
+
+Otherwise as 3.1.3.

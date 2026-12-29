@@ -351,7 +351,7 @@ The target is floor(volume * base / 1024), limited to 127 at the top, with base 
 base volume of a block sound). The volume -4 is special: the target is 0, and the sound ends when it arrives
 there. Values from 0 on are the ones to use otherwise.
 
-- **Streams**: base is the volume the stream was started with (not in 3.1.3, see there). A stream
+- **Streams**: base is the volume the stream was started with (not from 3.1.3 on, see there). A stream
   started at volume 512 (63 of 127) can only be raised to 63 by a ramp to 1024, while 0x1B with 1024 gives
   127.
 - **Group music**: base is 0, because the driver does not set it for this type in
@@ -533,9 +533,10 @@ next tick. Voices keyed on or off during the walk reach the sound chip together 
 
 ## What a change or a stop costs
 
-A game can notice how long the driver takes over a batch of commands. It can ask its next question in the
-same frame if the answer comes early enough, otherwise a frame later, and a faster driver then starts the
-sounds after it a frame early. So the work described here is part of the behavior, in all three versions.
+A game can notice how long the driver takes over a batch of commands. One may send two commands 0x21,
+and ask its next question in the same frame if the answer comes early enough, otherwise a frame later. The
+original answers late enough for that, and a faster driver starts the sounds after it a frame early. So the
+work described here is part of the behavior, in all versions.
 
 To find the voices of a sound the driver examines **all 48 voices**, from the first to the last, and asks of
 each whether it is one of the sound's. It does not end early when it has found all of them, nor when the sound
@@ -545,7 +546,7 @@ done for each voice found comes on top. The operations with a pass, and what a p
 | Operation | One pass for each | Instructions for each of the 48 voices |
 |---|---|---|
 | setting volume and pan, modifier, bend or note | value set and sound that gets it | 19 |
-| stop with key-off | sound stopped | 22; from 2.9.13 on 25 |
+| stop with key-off | sound stopped | 22; in 2.9.13 and 3.1.3 25, from 3.1.4 on 24 |
 | stop with silence | sound stopped | 22; from 2.9.13 on 26 |
 | pause | sound paused | 10 |
 | going on after a pause | sound | 12; from 2.9.13 on 10 |
@@ -559,15 +560,16 @@ So one value set costs about 900 instructions for its pass, and a stop about 105
   "Volume" under 3.1.3). The modifier, the bend and the note are not compared, and always make their pass.
 - **Families.** Each sound that gets the value makes its own passes. With two children playing, 0x1F makes
   three, and 0x21 with volume, modifier and bend makes nine. 0x1E, which children do not get, makes one.
-- **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and
-  let go in the same pass, and whether any is left is asked for the 48 together, without another. A release
-  part runs after the pass, and adds none by itself. A sound that is stopped by the new start of an
-  exclusive one costs the same.
+- **Stopping** makes one pass for each sound stopped, not one for each stage: the voices are keyed off and let
+  go in the same pass, and whether any is left is asked for the 48 together, without another. A release part
+  runs after the pass, and adds none by itself. The second stop of a sound that 3.1.4 still keeps for its
+  release makes two passes again. A sound that is stopped by the new start of an exclusive one costs the same.
 - **A paused sound** makes the same passes. Only the writes for the voices found are left out. A stop of it
-  makes one pass too; without a release part it is that with silence.
+  makes one pass too; in 2.9.x and 3.1.3, without a release part, it is that with silence.
 - **Sounds without voices** make the same passes with all 48 voices.
-- **0x18** stops each sound with one pass (with silence), and then examines all 48 voices once more to silence
-  them, also when nothing plays. **Unloading a bank** makes a pass for each sound of it that still plays.
+- **0x18** stops each sound with one pass (with silence, but in 3.1.4 the pass that keys off), and then
+  examines all 48 voices once more to silence them, also when nothing plays. **Unloading a bank** makes a pass
+  for each sound of it that still plays.
 - **In the tick** it is the same work: a pass for each step of a ramp and for each value an oscillator sets, but
   none in a tick in which the value stays; a pass for a bend grain, for the grains that key off or silence the
   sound's voices, and for a sound that ends or is stopped there.
@@ -587,16 +589,16 @@ Tone sounds of 2.9.3 are like block sounds in all this. (2.9.8 does not play the
 The figures are instructions of the original in the simulator, where calls to the kernel and to libsd count as
 one. Whole commands, sent alone, for a block sound with 1 / 3 voices, the empty batch included:
 
-| | 2.9.3 | 2.9.8 | 2.9.13 | 3.1.3 |
-|---|---|---|---|---|
-| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 | 1491 / 2033 | 1684 / 2348 |
-| 0x1F | 1301 / 1557 | 1304 / 1560 | 1304 / 1576 | 1427 / 1717 |
-| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 | 4122 / 5222 | 4563 / 5821 |
-| 0x15 | 1603 / 1780 | 1614 / 1793 | 1744 / 1892 | 1994 / 2182 |
-| 0x15 while paused | 1650 / 1898 | 1662 / 1914 | 1847 / 2105 | 2105 / 2453 |
-| 0x1F, no voice | 1173 | 1176 | 1168 | 1282 |
-| 0x1F, two children, a voice each | 3748 | 3761 | 3726 | 3941 |
-| 0x1F, stale handle | 145 | 146 | 158 | 231 |
+| | 2.9.3 | 2.9.8 | 2.9.13 | 3.1.3 | 3.1.4 |
+|---|---|---|---|---|---|
+| 0x1B with a new volume | 1472 / 2010 | 1496 / 2070 | 1491 / 2033 | 1684 / 2348 | 1686 / 2354 |
+| 0x1F | 1301 / 1557 | 1304 / 1560 | 1304 / 1576 | 1427 / 1717 | 1427 / 1717 |
+| 0x21, new volume, modifier and bend | 4099 / 5149 | 4137 / 5223 | 4122 / 5222 | 4563 / 5821 | 4565 / 5827 |
+| 0x15 | 1603 / 1780 | 1614 / 1793 | 1744 / 1892 | 1994 / 2182 | 1715 / 1777 |
+| 0x15 while paused | 1650 / 1898 | 1662 / 1914 | 1847 / 2105 | 2105 / 2453 | 1715 / 1777 |
+| 0x1F, no voice | 1173 | 1176 | 1168 | 1282 | 1282 |
+| 0x1F, two children, a voice each | 3748 | 3761 | 3726 | 3941 | 3941 |
+| 0x1F, stale handle | 145 | 146 | 158 | 231 | 231 |
 
 ## Exported functions
 
@@ -949,3 +951,28 @@ once.
 "Stop all" (`0x18`) passes over sounds that are being stopped, with all below them, and can then wait without
 end ([60-blocks.md](60-blocks.md), "Ending"). **A replacement has to stop them too, because the original can
 hang there.**
+
+## 3.1.4
+
+Differences from 3.1.3:
+
+- **A stopped block sound keeps its handle until its voices have died away.** The stop keys the voices off as
+  before, but `0x19` gives the handle until the last release has ended, and all commands still work on the
+  sound: `0x1B` changes the volume of what can still be heard, `0x13` pauses it. This holds for `0x15`,
+  `0x61`, fades to -4 with ticks (whose voices are silent then), exclusive sounds, limits and export 30
+  without silence; also for a paused sound, which 3.1.3 silenced at once. The sound keeps its place in the
+  pool as long. A second stop makes the handle stale at once; the release goes on. "Stop all" is at once, as
+  before.
+- **Export 30 with silence, and unloading a bank**, do not silence what plays: it is keyed off like the
+  others, though without its release part, and keeps its handle until it has died away. Only a sound that is
+  being stopped already is silenced and gone in the call; one without a voice is gone too, if no child of it
+  stays. See [60-blocks.md](60-blocks.md), and [40-banks.md](40-banks.md) for what this means after an unload.
+- **Limits**: a sound counts as long as it is there, so also one that only dies away. It can be the choice,
+  but as it is stopping already it is left alone, and nobody else is stopped for it. So:
+  - with flag 8 alone a start is refused until the old ones have died away. That holds for a record that has
+    flag 2 as well: the old sound is stopped, and the new one is refused all the same;
+  - with flag 0x20 the first ones to die away are the oldest ones and so the choice of each start until they
+    are gone. The sounds that are started meanwhile are not stopped, and more than the limit can play;
+  - with flag 0x10 the same happens if one that dies away is the quietest and quieter than the new one.
+
+  A replacement has to do the same.

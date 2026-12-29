@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The plans of fuzz.py for version 3.1.3: random banks of the 8-byte grains, streams from the disc, from
+"""The plans of fuzz.py for versions 3.1.3 and 3.1.4: random banks of the 8-byte grains, streams from the disc, from
 memory and from rings with a control block, and random commands.
 
 A plan keeps away from what docs/spec asks a replacement to do differently, and only from that:
@@ -17,7 +17,8 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
 - 10-module.md, "Data to the main processor": no bank is loaded while a data read is under way.
 - 40-banks.md: the memory of an unloaded bank and its sequences stays as it was, since voices that die away read there.
   The grains of a bank share no tones. A piece of a bank brings at least the bytes that are missing to 16, and the
-  first one all that is in front of part 1.
+  first one all that is in front of part 1. A bank's place belongs to the caller only if he gives it. In 3.1.4 no
+  music bank has sequences, whose memory is lost.
 - Of the seeds up to 3000 the odd ones load no bank after streaming is set up, and in the even ones transfers to the
   sound chip take no time. While the ring has a channel, a reverb type is set for one core at a time, and for none if
   streaming is set up. The main processor's memory is read at once, so that no command comes in between.
@@ -27,12 +28,12 @@ A plan keeps away from what docs/spec asks a replacement to do differently, and 
   itself, and those that others become (even indexes) stop nobody at their start: a grain that ends the sound it
   belongs to leaves the original in low memory.
 - 70-streams.md: no single file behind a pair; a VPK in a queue only behind one with as many channels, or with flag
-  8 behind a file that has one voice, only when the header of the file in front has been read. No queue
+  8 behind a file that has one voice; in 3.1.3 only when the header of the file in front has been read. No queue
   behind a VPK, and no VPK, if voices may be lacking, and none behind a VPK that loops: when the stream is stopped
   between two rounds, the voices of the next VPK are lost. Streams do not share voices with tones that die away
   slowly: what the original does with such a voice after streaming is closed depends on memory that it has freed. No
   VPK on two voices and none with flag 0x40. No 0x37 while a stream plays, and no cued stream of what is no file;
-  time after a stream with a queue is stopped, which waits for the drive if others have a queue; a VPK
+  time after a stream with a queue is stopped, which waits for the drive if others have a queue; in 3.1.3 a VPK
   behind another only with flag 8; no loops of files with a header offset over 1984. No VPK is played
   after a file that comes directly from the IOP's memory (0x800), until streaming is set up anew, and no such file
   once a VPK has been queued, which gets its buffers later. Files of ragged
@@ -70,6 +71,7 @@ from sc_sounds3 import LIMITED, OLDEST, QUIETEST, limited
 
 PAUSE, OFF_TICKS = 100e-6, 17e-6     # seconds between two commands, and how far they keep from a tick
 NEAR = 500e-6       # seconds, as in plans.py: here a command may come between two pieces of a file from main memory
+MID = "3.1.4"
 CUED, REVERB, LOOP, NOT_AHEAD, ONLY_BEHIND, TWO_VOICES, OWN_VOLUME = 1, 2, 4, 8, 0x10, 0x20, 0x40
 DISC, IN_IOP, IN_EE = 0, 0x800, 0x2000
 RING_EE, RING_EE_BLOCK, RING_IOP, ENDLESS = 0x4000, 0x8000, 0x10000, 0x40000
@@ -172,7 +174,7 @@ def family_grain(r, delay, index, count, released):
 
 
 def failing_grain(r, delay, version):
-    unknown = [*range(0x0A, 0x14), *[]]
+    unknown = [*range(0x0A, 0x14), *([0x2D, 0x80, 0xFF] if version >= MID else [])]
     return r.choice([lambda: g.end(delay), lambda: g.goto(r.randint(50, 60), max(delay, 1)), lambda: g.loop_exit(delay),
                      lambda: (r.choice(unknown), delay, b""),
                      lambda: (7, delay, struct.pack("<ii", EXTENSION, 2) + bytes(24))])()
@@ -258,8 +260,9 @@ def bank_of(seed, version, silent=()):
             mb.music_version = 2
             data, about = plans.music_bank(seed, version)
             return data, dict(about, named=False, user=False)
-        data = sc_banks3.song(1 if seed % 4 == 0 else 2)
-        return data, dict(kind="music", sounds=1, named=False, user=False)
+        data = mb.music_bank([mb.program([mb.tone(0)])], records=[mb.tone_record(0)] * 3, id="SONG") \
+            if version >= MID else sc_banks3.song(1 if seed % 4 == 0 else 2)
+        return data, dict(kind="music", sounds=3 if version >= MID else 1, named=False, user=False)
     sounds, limits, more = block_bank(seed, version)
     sounds = [dict(s, grains=[(0, max(x[1], 0) if x[0] != 0x26 else 0, b"") if (i, k) in silent else x
                               for k, x in enumerate(s["grains"])]) for i, s in enumerate(sounds)]
@@ -493,9 +496,9 @@ class Planner(plans.Planner):
         more = [[sorted(r.random() for _ in range(r.randint(0, 6))), r.randint(0, 3),
                  r.choice(["load", "cmd", "export"]),
                  r.random() < 0.1]] if way == "pieces" else []
-        place = r.choice(["", "", "", "place", "place"])
+        place = r.choice(["", "", "", "place", "own" if self.version >= MID else "place"])
         handle = self.together(("bank", i, way, place, *more), ("cmd", 8))
-        if not (more and more[0][3]) and not (about["kind"] == "music" and seed % 4 == 0):
+        if not (more and more[0][3]) and not (about["kind"] == "music" and self.version < MID and seed % 4 == 0):
             self.banks[handle[1]] = dict(about, seed=seed)
 
     def unload(self):
@@ -707,6 +710,8 @@ class Planner(plans.Planner):
             source = IN_EE
         old = source >= RING_EE
         flags = r.choice([0, 0, CUED, REVERB, LOOP, LOOP, LOOP | CUED]) | r.choice([0, 0, 0, NOT_AHEAD, ONLY_BEHIND])
+        if self.version >= MID and r.random() < 0.3:
+            flags |= ENDLESS
         shape = "single"
         if kind < 0.35 and self.buffers > 1:
             (first, second), shape = r.choice(PAIRS), "pair"
@@ -757,7 +762,7 @@ class Planner(plans.Planner):
             first, second = r.choice([p for p in PAIRS if source != IN_IOP or p[0] in SHORT_ENOUGH])
         elif vpks and r.random() < 0.6 and (last == "vpk" or stream["flags"] & NOT_AHEAD) \
                 and not stream["flags"] & (TWO_VOICES | OWN_VOLUME):
-            first, last, wait = r.choice(vpks), "vpk", int(True)
+            first, last, wait = r.choice(vpks), "vpk", int(self.version < MID or r.random() < 0.5)
             stream["channels"] = channels_of(first)
             self.vpk_queued = True
         else:
@@ -766,7 +771,7 @@ class Planner(plans.Planner):
                 second = r.choice(names)        # one more file behind a VPK, else ignored
         if r.random() < 0.5:
             flags |= r.choice([0, LOOP if OFFSETS.get(first, 0) <= 1984 and not second else 0])
-        if first.startswith("vpk") and stream["last"] == "vpk":
+        if first.startswith("vpk") and stream["last"] == "vpk" and self.version < MID:
             flags |= NOT_AHEAD
             stream["flags"] |= NOT_AHEAD
         stream["last"], stream["loops"] = last, last == "vpk" and flags & LOOP
@@ -994,7 +999,7 @@ class Player(plans.Player):
                 where = [at, size]
                 if place != "own":
                     d.cmd(0x49, at, size)
-        more = where
+        more = where + ([int(place == "own" and where[0] != 0)] if d.version >= MID else [])
         handle = self.loaded(i, data, way, more, pieces)
         if place == "own" and where[0]:
             if handle:

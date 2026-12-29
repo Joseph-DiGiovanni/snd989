@@ -687,7 +687,7 @@ from the grain table, whose grains are 8 bytes now; a record without grains has 
 |---|---|---|
 | +0 | u32 | bits 24 to 31 the type; bits 0 to 23 the argument |
 | +4 | s16 | delay before the grain, in ticks |
-| +6 | s16 | 0 on the disc, not read |
+| +6 | s16 | 0 on the discs, not read |
 
 | Type | Argument |
 |---|---|
@@ -707,7 +707,7 @@ What lies in the grain data, at multiples of 4:
 The meaning of all of it is in [60-blocks.md](60-blocks.md). Grains may share data, also those of different
 sounds. At loading the address of the samples is added to the sample offset of the tone of each grain of type
 0x01. *Defect:* it is added once for each grain, so if two of this type share a tone, both play from a wrong
-address, outside the bank. A replacement adds it once for each tone. No bank on the disc shares one. Nothing is
+address, outside the bank. A replacement adds it once for each tone. No bank on the discs shares one. Nothing is
 added for type 0x09: such a tone without the flag for noise begins at the offset as it stands, near the start of
 the sound chip's memory. A replacement has to do the same.
 
@@ -740,12 +740,12 @@ Otherwise music banks load, are linked and are unloaded as in 2.9.13, and nothin
 - If the main processor's memory can not be fetched, 0x57 fails: error 0x0E or 0x11 with 0x101, result 0, and
   the memory in the sound chip is given back if the first piece of the samples failed.
 - *Defect:* 0x59 without enough SPU memory for the samples never comes back: it waits for a transfer that was
-  not begun. A replacement does what 2.9.13 does.
+  not begun. A replacement does what 2.9.13 does. This is so in 3.1.4, too.
 - With both DMA channels taken, a load looks for one in a loop again, and gets it as soon as it is given back.
 - The end of a transfer is waited for asleep, as in 2.9.13. Before each transfer to the sound chip, when the
-  channel has been taken, the driver empties this semaphore: it calls PollSema until that finds nothing, as a
-  rule once. The answer has no other effect. It is the same for all loads. On the console it can not be noticed;
-  in the simulator it is a call that takes 10 µs.
+  channel has been taken, the driver empties this semaphore: it calls PollSema until that finds nothing, as a rule
+  once. The answer has no other effect. It is the same for all loads and in the later versions. On the console it
+  can not be noticed; in the simulator it is a call that takes 10 µs.
 
 *Defect:* SPU memory is lost as in US if a later piece of the samples can not be read or sent. That happens when
 the buffer for them is smaller than part 2. A replacement gives it back.
@@ -816,3 +816,37 @@ size 0. A replacement has to do the same.
 ### Unloading
 
 As in PAL, with its defect for an empty part 2 with a size at +0x2C, for which PAL says what a new driver does.
+
+## 3.1.4
+
+Differences from 3.1.3:
+
+**No sequences.** Commands 0x04, 0x05 and 0x07 are gone ([10-module.md](10-module.md)). A music bank with a third
+part loads without it: error 0x82 is reported, part 3 is not read, and the result is the bank. The records of
+kinds 4 and 5 then stay without music, and command 0x08 reports error 0x5A for each. *Defect:* the memory of such
+a bank is lost when it is unloaded, because the free function gets the handle, which is 4 bytes more than the
+allocator's address, as in US. A replacement frees it.
+
+**A place that belongs to the caller.** Exports 9, 10, 111, 113 and 129 have one more argument at the end. If it
+is not 0, the place in the sound chip's memory is the caller's: the driver does not allocate it, and does not
+free it at the unload. The place is the address given to the export, or else that of the header. With export 129 it
+counts, like the place, with the piece that brings the first samples. The commands pass 0. *Defect:* with flag 0x4
+in the header and no address given, the driver allocates as usual and then never frees it. A replacement frees at
+the unload what it has allocated.
+
+**Loading in pieces** is as in 3.1.3, with the results 1 and 2 and the bytes that are lost after a rest. But a
+bank with three parts can not be loaded in this way. The first piece that has bytes of part 3 gives error 0x82
+and the result 0, and so does every later one: the load is not freed, and must be given up with address 0.
+Command 0x52 stays at 0. A replacement has to do the same.
+
+**Unloading** keys off the block sounds of the bank that play, but does not wait for them and does not silence
+them ([30-sounds.md](30-sounds.md)). The bank's memory is given back at once, on the IOP and in the sound
+chip. *Defect:* the sounds that die away still use both. What is loaded to the place in the sound chip in the
+meantime is heard in their release, and a replacement does the same. What the driver reads of the bank itself
+for later commands, oscillators and limits lies in memory that belongs to others then; as long as nobody has
+written there all goes on as if the bank was still loaded. A replacement does not read that memory. For it all
+goes on for these sounds as if the bank was still there. A bank loaded later at the same address has nothing
+to do with them: its limits, flag 2, export 30 and unloading do not see them.
+
+**On the disc** of the demo are 30 banks of format 3, with container kind 3, two parts, part 1 at 0x18 and
+flags 4, and six of the old format, which are refused.

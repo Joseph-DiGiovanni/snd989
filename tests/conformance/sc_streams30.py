@@ -233,7 +233,7 @@ def refused(offset, *wanted):
     return run
 
 
-@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3"), options=dict(other_fault=0x400000))
+@new_scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"), options=dict(other_fault=0x400000))
 def file_in_main_memory_that_can_not_be_read(d):
     """The stream ends with cause 0x6E."""
     setup(d)

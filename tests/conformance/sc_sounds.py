@@ -111,7 +111,7 @@ def handle_layout(d):
     d.check("group", start(d, groups) & 0xFFFFFFFF, 0x82000002)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def slot_and_serial_are_used_again(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -130,7 +130,7 @@ def tone_sound_handles(d):
     d.check("handles", [start(d, bank, i) & 0xFFFFFFFF for i in range(3)], [0x80000002, 0x80010002, 0x80020002])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def is_playing(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -262,7 +262,7 @@ def music_started_with_a_negative_volume(d):
         d.ticks(2)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def handles_begin_again_after_a_shutdown(d):
     for _ in range(2):
         d.start()
@@ -310,7 +310,7 @@ def four_groups(d):
     d.check("after one is stopped", int(start(d, banks[4]) != 0), 1)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def single_block_sound(d):
     d.start()
     bank = d.bank(block_bank([[play(release=0x1FD0)], 127, 0, 0, LOOPS | SINGLE], [[play()]]))
@@ -398,7 +398,7 @@ def single_tone_sound(d):
         busy(d, f"kind {i + 1}", first, second, expected=[both, 1])
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.1.3", "3.1.4"))
 def tone_sounds_are_gone(d):
     d.start()
     bank = d.bank(tone_bank([(k, 0, 64, 5) for k in (1, 2, 3)], [tone()]))
@@ -451,7 +451,7 @@ def play_by_name(d):
     d.check("without a result", registers(d))
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def play_by_name_commands_do_nothing(d):
     d.start()
     named(d)
@@ -461,7 +461,7 @@ def play_by_name_commands_do_nothing(d):
     d.check("voices", d.playing(), [])
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def play_by_name_export(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -475,7 +475,7 @@ def play_by_name_export(d):
         d.ticks()
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def sound_data(d):
     d.start()
     banks = (0, *named(d), d.bank(sequences_bank(127)))
@@ -488,7 +488,7 @@ def sound_data(d):
     d.check("the last found", d.sim.ee[at:at + 32].tobytes(), bytes(range(16, 32)) + b"\xEE" * 16)
 
 
-@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def play_from_a_packet(d):
     d.start()
     first, second, _ = named(d)
@@ -708,7 +708,7 @@ def fade_and_stop(d):
             d.check("voices", d.playing(), [])
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def fade_and_stop_that_does_not_stop(d):
     d.start()
     bank = d.bank(block_bank([[play()]]))
@@ -1107,7 +1107,7 @@ def channel_volume_while_paused(d):
 
 # ---- stop ----
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def stop_releases(d):
     d.start()
     bank = d.bank(block_bank([[play(release=0x1FD2)]]))
@@ -1168,7 +1168,7 @@ def one_shot_music(d):
     d.check("ticks", life)
 
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def stop_sounds_of_a_bank(d):
     d.start()
     banks = [d.bank(block_bank([[play(release=0x1FDF)]], [[play(), play()]])) for _ in range(2)]
@@ -1188,7 +1188,7 @@ def unload_stops_and_silences(d):
     sounds = [start(d, first), start(d, second)]
     d.ticks(2)
     d.cmd(6, first)
-    busy(d, "handles", *sounds, expected=[int(False), 1])
+    busy(d, "handles", *sounds, expected=[int(d.version == "3.1.4"), 1])
     d.check("voices", registers(d))
     d.ticks(2)
     d.check("after", registers(d))
@@ -1223,7 +1223,7 @@ def commands_in_one_call(d):
 
 # ---- exported functions ----
 
-@scenario()
+@scenario(versions=("2.6.8", "2.8.2", "2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
 def exported_functions(d):
     d.start()
     bank = d.bank(block_bank([[play()], 100, 1, 60]))

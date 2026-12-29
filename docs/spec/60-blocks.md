@@ -1111,8 +1111,8 @@ children over, they go behind the children that are there, in their own order.
 
 `0x06` stops the sound's own children that play that record, with all that is below them, one after another
 until there is none. It does not look further down. *Fault:* a child that stays active for its release part is
-still found, and so stopped a second time: its release part is not heard. A replacement
-has to do the same.
+still found, and so stopped a second time: its release part is not heard. (Not so from 3.1.4 on. A replacement
+for 3.1.3 has to do the same.)
 
 ### Ending
 
@@ -1123,9 +1123,10 @@ has to do the same.
 - When a sound has run its grains and loses its last voice, it ends at that moment if it has no children, or
   if there is a sound above it, which then takes the children over. The one above ends with it if it has no
   child, no voice and no grains left. This holds also when the last voice is lost by a stop: stopping a child
-  that only waits for its voice takes a parent that only waits for the child along, in the same call. If the
-  child still had grains to run, the parent ends in its next turn. As before, the release part is not played on
-  this way. It is if the sound ends in its own turn.
+  that only waits for its voice takes a parent that only waits for the child along, in the same call. (From
+  3.1.4 on that is when the child's release is over, or in the call if it is silenced or stopped the second
+  time.) If the child still had grains to run, the parent ends in its next turn in 3.1.3. As before, the
+  release part is not played on this way. It is if the sound ends in its own turn.
 - **End** (section 5: a failing grain, or grains that run out with nothing left) now stops all sounds below as
   well.
 
@@ -1133,9 +1134,10 @@ has to do the same.
 way; then the numbered steps below.
 
 So the sounds above are stopping already while the release part of one below runs, but a sibling that has not
-had its turn is not. That matters if the part goes over with `0x08` to a record with a limit that a sound
-above plays. That one still counts; if it is chosen it is stopped the second time, so its own release part is not
-played, and the fault of `0x08` below comes on top.
+had its turn is not. That matters if the part goes over with `0x08` to a record with a limit that a sound above
+plays. In 3.1.4 it counts, but if it is chosen it is left alone, and the one below goes over. In 3.1.3 it does
+count; if it is chosen it is stopped the second time, so its own release part is not played, and the fault of
+`0x08` below comes on top.
 
 1. If silence is asked for ("stop all", unloading, export 30 with silence), **the release part does not run**.
    The oscillators are unlinked and the voices silenced. As this holds for all sounds below too, none of them
@@ -1149,11 +1151,12 @@ played, and the fault of `0x08` below comes on top.
    it. Its oscillators are gone all the same, and its voices are then keyed off, also if it is paused.
 
 A sound **that is already stopping** and is stopped again: all below it are stopped, its voices are keyed off,
-or **silenced if it is paused**, and let go, no part runs, and it is freed. If a child stays active all the
-same, for its own release part, the sound above takes it over; without a sound above there is the fault with
-error 0x78 below. So a second stop command cuts a release part. The same happens in the turn after a release
-part that ended by failing: the grain fails again, and the sound is stopped the second time, before its voices
-are keyed on. Such a part is not heard, but nothing hangs. A replacement has to do the same.
+or **silenced if it is paused or silence is asked for**, and let go, no part runs, and it is freed. If a child
+stays active all the same, for its own release part, the sound above takes it over; without a sound above
+there is the fault with error 0x78 below. So a second stop command cuts a release part. The same happens in
+the turn after a release part that ended by failing: the grain fails again, and the sound is stopped the
+second time, before its voices are keyed on. Such a part is not heard, but nothing hangs. A replacement has to
+do the same.
 
 **Giving way.** When a sound is stopped because of flag 2 or a limit, its release part runs, but in it the
 grains 0x01, 0x09 and 0x05 do nothing. That holds also for the sounds that are below it at that moment, and
@@ -1188,9 +1191,10 @@ Faults that a replacement must not copy, because they hang the driver or lose a 
   are silenced, but the command returns only when the child's grains have run out, which can be never. A
   replacement stops every sound.
 - If a sound with none above it, whose release part has started a child, is stopped again, and the child then
-  stays active for its own release part, error 0x78 is reported and both are freed, though the child's voices
-  sound. Nobody owns those voices any more. A replacement frees the first sound and lets the child end as a sound
-  of its own; nothing else is to be heard.
+  stays active for its own release part (from 3.1.4 on also just for a voice that dies away), error 0x78 is
+  reported and both are freed, though the child's voices sound. Nobody owns those voices any more, and from
+  3.1.4 on error 0x74 follows when they end. A replacement frees the first sound and lets the child end as a
+  sound of its own; nothing else is to be heard.
 - `0x08` in a child, if the limit of the new record chooses a sound above it: that sound is stopped with all
   below it, so also the one that runs the grain. The original goes on with it all the same: one of the 64
   places is lost for ever, and a tone may play without a sound. In a replacement the sound has ended, and runs
@@ -1210,11 +1214,11 @@ only grains that use none of them can be relied on. **Record changed** (export 1
 parent and passes the volume down the tree; the fault with oscillator 0 is still there, and a replacement has
 to do the same.
 
-**End the grains** (export 128: handle): keys off the voices of a sound and lets go of them, and runs no more of
-its grains. The sound's children go on, and it with them. If it has none it ends in its next
-turn, and its release part, if it has one, is played then. A sound that has run its grains already and only
-waits loses its voices as if they had ended: without children, or with a sound above it, it is gone in the
-call, without its release part, and a parent that only waits for it too.
+**End the grains** (export 128: handle): keys off the voices of a sound and lets go of them, in 3.1.4
+too, and runs no more of its grains. The sound's children go on, and it with them. If it has none it
+ends in its next turn, and its release part, if it has one, is played then. A sound that has run its grains
+already and only waits loses its voices as if they had ended: without children, or with a sound above it, it
+is gone in the call, without its release part, and a parent that only waits for it too.
 
 ### What the disc uses
 
@@ -1233,3 +1237,81 @@ call, without its release part, and a parent that only waits for it too.
 Tone flags 1, 2, 4, 8 and 0x10; volumes -1, -2, -4 and -5; pan -5; registers 0, 1 and 3; volume channels 0 and
 3; record flags 1, 2, 4, 8, 0x10 and 0x20 with limits from 1 to 5. A few tones have a center note from 0 up.
 No bank has names or global registers.
+
+## 3.1.4
+
+Differences from 3.1.3. There are no other grains than in that version.
+
+**Unknown grains.** Types 0x0A to 0x13 fail with error 0x5F and the type as the first value. A type above 0x2C
+is caught too: the same error with the type, and the sound ends.
+
+**Volume.** The level is limited to 32766 before the pan, so a loud sound stays at the loudest and does not
+turn over.
+
+**Voices stay with a sound in their release.** Keying off by the grain `0x29`, or by a stop with release, no
+longer lets go of the voices. They belong to the sound until their envelopes have ended or they are stolen,
+so:
+
+- a stopped sound, with or without a release part, stays active until then, with the same handle
+  ([30-sounds.md](30-sounds.md)); its place among the 64 is taken as long;
+- volume, pan, bend, pitch, pause and continuing still reach these voices, and new values are written; so do
+  its oscillators, which go on until the last voice is gone;
+- `0x26` waits for voices keyed off by `0x29`, and running out of grains after `0x29` does not end the sound
+  at once. `0x2A` still lets go.
+
+Stopping without a release part: the grains end; without a voice the oscillators are unlinked and the sound is
+freed, or waits for its children; with voices they are keyed off and the sound waits for them, also when it is
+paused. With a release part the same, but the part runs after the key-off, and the oscillators are unlinked if
+no voice is left then, though a child may be. A second stop keys off, or silences if it is paused, lets go,
+and frees the sound, as in 3.1.3; but it ends the grains first. A voice that is silenced in this way is keyed
+off as well in the next tick. So a sound with a voice whose release part has failed, and which still has a
+position, also takes a parent that only waits for it along in the call.
+
+**Giving way** (flag 2, limits): a sound that is already stopping is left alone with everything below it, also
+a child that is not stopping yet; its release part goes on. In 3.1.3 it was stopped the second time.
+
+**`0x06`** takes each child off the sound before it stops it. So it is stopped once and its release part is
+heard, on its own: a later stop, pause or volume of the parent does not reach it.
+
+**Stopping with silence** (export 30 with silence, unloading, "stop all") silences and frees a sound that is
+stopping already. One without a voice is freed, or waits for its children if some of them stay. One with a
+voice, paused or not, is **only keyed off**: its grains end, no release part runs, and it stays with its
+handle until its voices have died away. "Stop all" then silences all 48 voices, which ends these sounds after
+all, so it does not write each voice twice as in 3.1.3. For what is left after an unload see
+[40-banks.md](40-banks.md).
+
+**Oscillators outlive a shutdown.** As the unloading in a shutdown only keys off what plays, the oscillators
+of a sound that still has a voice when the tick is ended are still running when the driver ends. (The tick
+goes on for a while in a shutdown, longer if a stream plays: a sound whose release is over by then ends as
+usual and leaves nothing.) The next start frees all sounds and voices, but does not end these oscillators.
+They go on from where they stand, evaluated on every even tick as before. They count among the 10, stay before
+the new ones in the order, and one of the random shape draws its random numbers, which every later sound can
+notice. What they compute reaches no sound and no voice, and nothing is written or reported; but one with
+target 5 or 6 goes on changing the others that its sound has left. An oscillator of this kind ends when a new
+sound gets the place among the 64 that its own sound had, before the first grain of the new one. Places are
+given from the lowest free one up. Export 87 is the exception: it does not end the oscillators left in the
+place it takes. They work on the new sound then, so its volume, pan, pitch offset or bend are changed and
+written, and end with it as its own do; if the export frees the sound at once because it has no voice, they
+run on. Neither 0x18 nor another shutdown with a start ends an oscillator that is left. A sound that was
+stopping already at the shutdown, or that had no voice, leaves nothing behind. A replacement has to do the
+same.
+
+**A sound with flag 2 that starts its own record**: the old one waits, stopping, for the new one, which
+becomes its child, and so on. This works, and a stop command on the first handle ends all. The old one's
+grains do not end: after the grain 0x05 step 3 and 4 of section 4 are done as usual, from the position the
+stop has left. That is "none", which counts as -1. So **its grain 0 comes next**, with its own delay, in the
+same turn if that is 0. If the grain 0x05 was the last one of a running choice, the choice's skip is added, so
+the grain whose index is the skip comes next. (With a release part that has failed, the position is that of
+the failed grain, and the one after it comes next *(read, not run)*.) The same goes for a starter that stops
+itself through a limit *(read, not run)*. A replacement has to do the same. **Only a sound with a release part
+gives way** in this version: its tones and children stay out from now on. That is asked of each sound by
+itself, so one below a sound without a release part gives way if it has one of its own. A starter without a
+release part plays its grains again with all of them, and so starts its record once more when it comes to the
+grain 0x05. (If the old one has neither a voice nor a child it is freed, and all goes as in 3.1.3.) But "stop
+all" (the fault above) never returns while it goes on.
+
+**The disc** (the demo on the European disc of *Sly 2*) has 30 block banks, with 878 sounds and 2538 grains,
+of the types 0x01, 0x04, 0x14 to 0x24, 0x27 to 0x29 and 0x2B. No tone has a flag other than 1; one record in
+five has a flag or a limit, two have the flag 0x8000, which is not read. Five oscillators, in three of the
+banks, have a step so great that their sine leaves its table (section 8, "Great steps"). Six more banks are of
+the old format and are refused.

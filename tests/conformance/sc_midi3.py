@@ -23,9 +23,10 @@ def music_banks_load(d):
     games are; the later ones report error 130 for any and load the bank without them."""
     d.start()
     errors(d)
+    later = [130] if d.version >= "3.1.4" else []
     for source in "ee", "iop":
-        for name, data, loads, codes in (("records", music(tone_records()), True, []), ("group 1", version_1(music()), d.version != "3.1.3", [121, 19] if d.version == "3.1.3" else []),
-                                         ("group 2", music(), True, [])):
+        for name, data, loads, codes in (("records", music(tone_records()), True, []), ("group 1", version_1(music()), d.version != "3.1.3", [121, 19] if d.version == "3.1.3" else later),
+                                         ("group 2", music(), True, later)):
             b = d.bank(data, source, link=False)
             d.check(f"{name} from {source}", (b != 0, [c for c, _ in errors_so_far(d)]), (loads, codes))
             if b:

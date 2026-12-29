@@ -4,6 +4,7 @@ at one point of the function after another, every few instructions. Which point 
 the orders that occur are checked. The scenarios need no other thread, and nobody waits for the voice lock."""
 
 import harness
+import makebank
 from grains import (SHORT, bank, child, limited, play, release_part, sound, tone, wait)
 from harness import SINCE_282, VERSIONS, scenario
 
@@ -157,3 +158,26 @@ def no_tick_within_a_stop(d):
 
         found = {switched([x for x in w if x[2]]) for w in each_tick(d, prepare, lambda h: d.cmd(*words(h)), 6000)}
         d.check(name, sorted(found), [want])
+
+
+@scenario(versions=("3.1.4",), skip=KINDS)
+def a_tick_in_the_search_for_a_name_is_owed(d):
+    """A tick that comes due while export 106 looks for a sound by its name does not run before the end of the call. A driver fails that
+    does not hold the tick in the search."""
+    d.start()
+
+    def scan(d, step):
+        names = [(f"T{i:03}", 0) for i in range(40)] + [("TWO", 0)]       # all in one entry of the table
+        b = d.bank(makebank.block_bank([sound(LEAF)], user=[b"0123456789abcdef"], names=names))
+        name = d.sim.alloc(32)
+        d.sim.write(name, b"TWO".ljust(32, b"\0"))
+        found = set()
+        for n in range(1, 2000, step):
+            before = d.sim.call("snd989", 70)
+            result, came = d.with_a_tick_in(lambda: d.sim.call("snd989", 106, b, 0, -1, name, name + 16, priority=100), n, "tick_at")
+            if came and result and d.sim.call("snd989", 70) == before:
+                found.add("owed")
+            d.ticks(2 if came else 3)
+        return found
+
+    d.check("a tick that is owed", sorted(orders(d, {"owed"}, scan)), ["owed"])

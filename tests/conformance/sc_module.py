@@ -208,7 +208,7 @@ def shutdown_unloads_banks_and_stops_their_sounds(d):
     memory(d, "all sound memory free")
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def startup_flags(d):
     d.start(3)
     catch_errors(d)
@@ -339,7 +339,7 @@ def batch_results_in_order(d):
     d.check("the word after the end mark", batch(d, [(0x0A, 1)], extra=2))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def batch_pads_arguments_to_words(d):
     d.start()
     d.check("results", batch(d, [
@@ -348,14 +348,14 @@ def batch_pads_arguments_to_words(d):
         (9, struct.pack("<IHB", 4, 99, 0)), (0x0A, b"\x04\x00\x00"), (0x0A, 2)]))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def batch_in_a_batch(d):
     d.start()
     inner = pack([(0x0A, 1), (9, 1, 300), (0x0A, 1)], d.version)
     d.check("results", batch(d, [(0x4B,), (0x4D, inner), (0x0A, 2)], extra=2))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def batch_of_256(d):
     d.start()
     commands = [(9, i // 2 % 7, i) if i % 2 == 0 else (0x0A, i // 2 % 7) for i in range(256)]
@@ -425,7 +425,7 @@ def stream_arguments_are_packed_in_halves(d):
     d.check("begun", d.cmd(0x4F, sound))
 
 
-@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def pal_commands(d):
     d.start()
     catch_errors(d)
@@ -656,7 +656,7 @@ def exports_for_sounds_that_are_not_there(d):
     d.check("playing", signed(export(d, 25, -1)))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def sound_memory_by_export(d):
     d.start()
     first = export(d, 75, 0x100)
@@ -749,7 +749,7 @@ def extensions(d):
     d.check("and again", (export(d, 93, two), d.cmd(0x4C, 2, 0, 0, 0, 0, 0, 0)))
 
 
-@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3"))
+@scenario(versions=("2.9.3", "2.9.5", "2.9.8", "2.9.13", "3.0.0", "3.0.1", "3.1.3", "3.1.4"))
 def callback_for_volumes(d):
     d.start()
     table = d.sim.alloc(8)

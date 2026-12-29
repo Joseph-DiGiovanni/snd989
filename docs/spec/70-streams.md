@@ -615,8 +615,9 @@ If streaming is not set up the result is 1, with cause 0x4A.
 - **66**: the error of the last data read.
 
 While streaming is not set up these go straight to the drive: `sceCdRead` with 100 tries, `sceCdSync(mode)` and
-`sceCdGetError`, a read of 0 sectors too. `spindlctrl` is then 1 at first, and after a 0x2A what its word 2 was:
-neither 0x35 nor a shutdown sets it back. The bank loader ([40-banks.md](40-banks.md)) uses these three.
+`sceCdGetError`, a read of 0 sectors too (before 3.1.4). `spindlctrl` is then 1 at first, and after a 0x2A what
+its word 2 was: neither 0x35 nor a shutdown sets it back. The bank loader ([40-banks.md](40-banks.md)) uses
+these three.
 
 ## Closing: 0x35
 
@@ -1334,8 +1335,8 @@ A new driver leaves the whole of streams out here and answers as above.
 This section gives the differences from PAL; which of them 2.9.13 has already is said there. What is not named
 here is as in PAL, flags and new commands of PAL included. No command or export of this page has been removed.
 The checks are in `tests/conformance/sc_streams3.py`; those in `sc_streams.py` hold too, but for the queue of
-pairs. What is not marked was run on the original. Where the original does something wrong, the text says
-whether a replacement has to do the same; what it must not do has no check.
+pairs. What is not marked was run on the originals of 3.1.3 and 3.1.4. Where the original does something wrong,
+the text says whether a replacement has to do the same; what it must not do has no check.
 
 New are:
 
@@ -1686,8 +1687,8 @@ are lost until streaming is set up again. A new driver must not do this: after t
 nothing, calls nothing and reports nothing. No check expects it.
 
 *Lost buffers.* The original also loses one stream buffer, until streaming is set up again, for each VPK that
-ends the stream with cause 0x7A because it had no voice at all, loaded ahead behind a VAG or queued before the
-header of the VPK in front of it had come. A new driver must give it back.
+ends the stream with cause 0x7A because it had no voice at all, loaded ahead behind a VAG or, in 3.1.3, queued
+before the header of the VPK in front of it had come. A new driver must give it back.
 
 A VPK behind a VAG takes over the voice, and gets the others when its header is read. That works if it is loaded
 after the VAG has ended, for want of buffers or with flag 8. *Loaded ahead, it ends the whole stream with cause
@@ -1837,8 +1838,8 @@ started before that. The rule, which a replacement has to follow but for the las
 *Others that want a channel* try in the same way as export 88: channel 0 if it is not busy, else channel 1;
 "held" does not count for them, so they can take a channel whose piece has not been followed up. 0x3B, and but
 for 2.9.13 a bank load, try again and again without sleeping, so that no thread below them runs, the four of the
-streams among them, until an interrupt has ended a transfer. The command that sets a reverb type sleeps 33 ms
-between two tries.
+streams among them, until an interrupt has ended a transfer. In 3.1.3 and 3.1.4 the command that sets a reverb
+type sleeps 33 ms between two tries.
 
 *A piece that is put on the list twice.* This holds for all versions from 2.9.13 on. Each piece knows only the one that
 comes behind it. Putting a piece on makes it the follower of the last one, takes its own follower away and makes it
@@ -1936,10 +1937,10 @@ expects it.
   too. The buffers come back with 0x35. Because voices are lost for good, a new driver must not do the same: it
   plays the VPK, and mutes, keys off and frees all of it on a stop. With flag 8 it does not happen.
 - A VPK behind a VPK with another number of channels, loaded ahead, is read and sent in groups of the present
-  one's number: the sectors of each read and the bytes of each transfer go by it, also for the groups that
-  follow in its own turn. With fewer channels of its own its pieces go over buffers that are not its own; with
-  more, some of its channels are not loaded, and the stream may never end. Each VPK must be read by its own
-  header. No check queues VPKs of different numbers loaded ahead.
+  one's number: the sectors of each read and the bytes of each transfer go by it, in 3.1.3 and 3.1.4, also for
+  the groups that follow in its own turn. With fewer channels of its own its pieces go over buffers that are not
+  its own; with more, some of its channels are not loaded, and the stream may never end. Each VPK must be read
+  by its own header. No check queues VPKs of different numbers loaded ahead.
 - If a stream on two voices gets a VPK loaded ahead that has no voices (causes 0x6A and 0x7A), only its first
   voice is keyed off. The second one counts as free and sounds on. Both must be keyed off.
 
@@ -1981,3 +1982,37 @@ For rings: the word at 0x0C and the address at 0x08 must be right when semaphore
 and what has been counted must not be read again; a function's result must be obeyed. The sizes of the pieces
 are free if no more than four pieces of H bytes for each channel are taken ahead of the ear, since the program
 gives a ring of a certain size. The rest of the table under "What a new driver must keep" holds.
+
+## 3.1.4
+
+What is not named here is as in 3.1.3, the order and number of register writes and calls included. No command or
+export has been removed. The words of 0x2C are the same.
+
+**Flag 0x40000, a file without an end.** The size in the header does not count: the driver takes piece after
+piece until the stream is stopped, from the disc sector after sector, from a ring as it stands there. It never
+goes back to the beginning. For a VPK it works in the same way. 0x32 and 0x33 return -1 for such a file, and 0
+before the header has been read or if it is no file's (cause 0x45). Flag 4 has only one effect beside this one:
+0x32 returns -1 before the header has been read too. This also holds for a file that would fit in one half. It
+holds only for the first file of a stream: a queued file ends as its header says, whatever its flags.
+
+Flag 0x20000 does what 0x1000 does: a piece that could not be read does not end the stream.
+
+**Times.** 0x32 returns -1, not 0, for a stream whose present file has flag 4, also while it loads. A stale
+handle still gives 0. Export 59 and 60 are the same.
+
+**Volume.** V, the product of the volumes, is limited to 32766, so that a volume over 1024 is as loud as 1024.
+
+**Queues.** A queued file is given its buffers only when the present file's header has been read, in the next
+tick or later. So the present file's second piece comes before the next file's header, and a VPK that is started
+and queued behind at once gets its buffers first, and then the next file its own voices: this fault of 3.1.3 is
+gone. So is that of a VPK loaded ahead behind a VPK whose buffers do not begin with the one of its header: it plays
+in its turn. The other two of queues, a VPK loaded ahead behind a VAG and a short pair loaded ahead, are still
+there, and a replacement has to do the same.
+
+**A read of 0 sectors** with export 62 prints a line and returns 0 while streaming is not set up. While it is, it
+returns 1 and nothing is read, as before.
+
+**0x34** prints a line when it gives up after its fifth round *(read, not run)*.
+
+**Defects.** All others of 3.1.3 are still there, the streams that stop for good when the ring takes a channel
+and the VPK that forgets its ring among them.

@@ -969,17 +969,18 @@ The lock belongs to the thread that has taken it.
 - While a thread of another module has the lock, exactly these same commands, in the same cases, wait for it, and
   shutdown. 0x43 does not wait and gives 0, and all others go on as long as none of them waits (next point).
 - **Several calls that wait.** A function that holds the tick ([10-module.md](10-module.md)) keeps it while it waits
-  for the lock. So the first call keeps its place: it goes first when the lock is released, whatever its priority.
-  Of those that came after it the thread of the highest priority goes next, among equals the one that came first. In
-  this line stand also the calls that do not take the lock but hold the tick: export 35, a ramp with ticks, and any
-  with a stale handle. Exports 25 and 26, 71 without a wait, 0x41, 0x4A and the load of a bank go on at once. A
-  replacement keeps the order of the calls that take the lock. It may let the others pass, for the thread that has
-  the lock may be waiting for one of them.
+  for the lock. So the first call keeps its place: it goes first when the lock is released, whatever its priority. Of
+  those that came after it the thread of the highest priority goes next, among equals the one that came first. In this
+  line stand also the calls that do not take the lock but hold the tick: export 35, a ramp with ticks, any with a
+  stale handle, and from 3.1.4 pre-release 6 on the search for a bank or a sound by its name (105, 106, 114). Exports
+  25 and 26, 71 without a wait, 0x41, 0x4A and the load of a bank go on at once. A replacement keeps the order of the
+  calls that take the lock. It may let the others pass, for the thread that has the lock may be waiting for one of
+  them.
 - *Defect:* if the thread that has the lock calls a function that holds the tick while another thread waits for the
-  lock in this way, the two wait for each other for ever. The game does that with 0x43 and then 0x1B while a
-  module's call waits, or with 0x01. A replacement does not hang: the call of the thread that has the lock goes
-  through, and the other goes on when the lock is released, or comes back without changing anything after a
-  shutdown, with 0 for a start or an export 71, as up to 3.0.1. No scenario shows this.
+  lock in this way, the two wait for each other for ever. The game does that with 0x43 and then 0x1B while a module's
+  call waits, or with 0x01. A replacement does not hang: the call of the thread that has the lock goes through, and
+  the other goes on when the lock is released, or comes back without changing anything after a shutdown, with 0 for a
+  start or an export 71, as up to 3.0.1. No scenario shows this.
 - Export 71 with a wait and interrupts off reports error 0x7C with its second argument, and takes the lock all the
   same if it is free. If another thread has it, it never returns; a replacement returns 0.
 - The defect of a release in an interrupt handler is still there: the lock stays taken for all other threads until a
@@ -1063,3 +1064,31 @@ other service go on in that time.
 
 A fresh driver has type -1 for both cores, so 0x0E with -1 is then a type the core has already:
 `sceSdSetEffectAttr` is called with it, and nothing else happens. PAL does this too.
+
+## 3.1.4
+
+Differences from 3.1.3:
+
+**The lock** is as in 3.1.3, but the first stop of a block sound that has a voice does not use it: 0x15, 0x61,
+0x18 and unloading such a bank do not release the lock then, and do not wait while a thread of another module
+has it. A second stop does both, and so does the stop of a sound that has no voice.
+
+**A voice taken away by 0x45.** If command 0x45 or export 73 frees a voice that a block sound plays with,
+which it must not be used for, the sound no longer hears of the end of that voice. A stopped sound then stays
+until it is stopped once more. *Fault:* 0x18 waits for it without end. A replacement does not free such a voice
+(see "Reserving voices from outside"), so none of this happens.
+
+**Loudness.** A above 32766 becomes 32766 before the pan, for block sounds and streams.
+
+**End of a voice.** A sound keeps its voices during their release: see [60-blocks.md](60-blocks.md).
+
+**Pan tables.** Command 0x53 with a number other than 0 and 1 reports error 0x83, and constant power is used.
+Export 130 returns the address of the table in use, 180 pairs as for export 92.
+
+**Volumes for others.** Two exports give another module the arithmetic of this page:
+
+- 131: (v1, angle 1, v2, angle 2, v3, angle 3, s16 *pair, flags). Volumes are 0 to 127. A = trunc(258 * q(v1) *
+  q(v3) / 127), then trunc(A * q(v2) / 127), at most 32766. The pair, left first, is made from it with the sum of
+  the angles, the mode and the table in use, and replaces the one at *pair*, whose signs count as those the voice
+  had. The flags have no effect.
+- 132: (value, channel): *r* of the formula above, sign-extended; from channel 15 on the value itself.
