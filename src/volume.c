@@ -68,11 +68,30 @@ void volume_set_pair_with(const struct pan_entry *table, struct volume_pair *pai
 
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle)
 {
-    volume_set_pair_with(pan_table, pair, level, angle);
+    volume_set_pair_with(pan_table, pair, min_s32(level, LEVEL_MAX), angle);
 }
 
 void snd_set_pan_table(const void *table) { pan_table = table; }
-void volume_choose_pan_table(bool linear) { pan_table = linear ? linear_pan : constant_power_pan; }
+const void *snd_get_pan_table(void) { return pan_table; }
+
+void volume_choose_pan_table(s32 number)
+{
+    enum { CONSTANT_POWER, LINEAR };
+
+    if (number != CONSTANT_POWER && number != LINEAR)
+        report_error(ERR_NO_PAN_TABLE);
+    pan_table = number == LINEAR ? linear_pan : constant_power_pan;
+}
+
+void snd_make_volume_pair(s32 volume_1, s32 angle_1, s32 volume_2, s32 angle_2, s32 volume_3, s32 angle_3,
+                          s16 *pair, u32 flags)
+{
+    s32 level = LEVEL_UNIT * volume_square(volume_1) * volume_square(volume_3) / FULL_VOLUME;
+
+    (void)flags;
+    level = level * volume_square(volume_2) / FULL_VOLUME;
+    volume_set_pair((struct volume_pair *)pair, level, angle_1 + angle_2 + angle_3);
+}
 
 s32 snd_midi_pan(s32 pan)
 {
@@ -92,6 +111,8 @@ s32 volume_scale(s32 value, s32 channel)
     volume = ducker_scale(volume * volume / SND_VOLUME_FULL, channel);
     return min_s32(value, LEVEL_MAX) * volume / SND_VOLUME_FULL;
 }
+
+s32 snd_scale_volume(s32 value, s32 channel) { return (s16)volume_scale(value, channel); }
 
 void snd_set_channel_volume(s32 channel, s32 volume)
 {

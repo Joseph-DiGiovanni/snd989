@@ -139,6 +139,9 @@ exports:
         .word   snd_find_file
         .word   snd_end_grains
         .word   snd_load_bank_piece
+        .word   snd_get_pan_table               /* 130 */
+        .word   snd_make_volume_pair
+        .word   snd_scale_volume
         .word   0
 
         .set    noreorder

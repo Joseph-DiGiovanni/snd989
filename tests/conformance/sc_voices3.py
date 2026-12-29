@@ -3,6 +3,7 @@
 
 As in sc_voices.py, values that docs/spec/20-voices.md gives by a rule are compared with that rule."""
 import random
+import struct
 
 import harness
 import sc_library as library
@@ -497,6 +498,27 @@ def lock_of_another_thread(d):
     expect(d, "now", call(71, 0, 0), int(True))
 
 
+@scenario(versions=("3.1.4",))
+def pair_by_export(d):
+    """Export 131 at all angles and modes, with every sign of the pair that was there."""
+    d.start()
+    at = d.sim.alloc(4)
+    q = squared(127), squared(100), squared(90)
+    for quiet in (False, True):
+        loudness = 0 if quiet else trunc(trunc(258 * q[0] * q[2], 127) * q[1], 127)
+        for mode in (0, 1, 2, 3):
+            d.cmd(0x0B, mode)
+            got, wanted = [], []
+            for angle in (0, 40, 90, 135, 179, 180, 200, 269, 270, 300, 359):
+                for before in ((0, 0), (1000, 2000), (-1000, 2000), (2000, -1000), (-5, -7), (-3000, 0)):
+                    d.sim.write(at, struct.pack("<2h", *before))
+                    d.sim.call("snd989", 131, 0 if quiet else 127, angle, 100, 0, 90, 360, at, 0)
+                    got.append(struct.unpack("<2h", d.sim.read(at, 4)))
+                    wanted.append(pan_pair(loudness, angle, CURVE, mode, before))
+            wrong = [(g, w) for g, w in zip(got, wanted) if g != w]
+            expect(d, f"mode {mode}, quiet {quiet}", wrong[:3], [])
+
+
 CHANGES = ((0x09, 3, 0x200), (0x11, "bank", 1, 0x400, 0, 0, 0), (0x13, "sound"), (0x14, "sound"), (0x15, "sound"), (0x16, 1),
            (0x18,), (0x1B, "sound", 0x300, 0), (0x1E, "sound", 5), (0x1F, "sound", 5), (0x20, "sound", 5),
            (0x21, "sound", 1, 100, 0, 0, 0), (0x22, "sound", 0, 0, 0), (0x24, "sound", 10, 0), (0x25, "sound", 10, 0),
@@ -594,6 +616,36 @@ def exports(d):
     call(73, 0)
     expect(d, "free", call(69, 0), 0)
     d.cmd(0x15, h)
+
+
+@scenario(versions=("3.1.4",))
+def volume_exports(d):
+    """Exports 130 to 132: the pan table in use, a pair of volumes from three volumes and three angles, and what a
+    channel's volume makes of a value."""
+    d.start()
+    call = lambda n, *a: harness.signed(d.sim.call("snd989", n, *a))
+    s16 = lambda v: (v & 0xFFFF ^ 0x8000) - 0x8000
+    at = d.sim.alloc(8)
+    for number, table in ((1, LINES), (0, CURVE)):
+        d.cmd(0x53, number)
+        d.sim.run(0)
+        place = d.sim.call("snd989", 130)
+        words = [s16(v) for w in d.sim.words(place, 180) for v in (w, w >> 16)]
+        expect(d, "table", list(zip(words[::2], words[1::2])), table)
+    for volumes, angles, flags in (((127, 127, 127), (0, 0, 0), 7), ((100, 90, 127), (300, 100, 20), 0),
+                                   ((64, 127, 33), (-90, 10, -700), 5)):
+        d.sim.write(at, [0])
+        call(131, volumes[0], angles[0], volumes[1], angles[1], volumes[2], angles[2], at, flags)
+        a = 258 * squared(volumes[0])
+        for v in (volumes[2], volumes[1]):
+            a = trunc(a * squared(v), 127)
+        word = d.sim.words(at, 1)[0]
+        expect(d, f"pair {volumes} {angles}", (s16(word), s16(word >> 16)), pan_pair(min(a, 32766), sum(angles)))
+    d.cmd(0x09, 3, 0x300)
+    d.sim.free(at)
+    for value in (32766, -32766, 1234, -5, 0):
+        expect(d, f"value {value}", [call(132, value, c) for c in (0, 3, 15)],
+               [value, trunc(value * (0x300 * 0x300 >> 10), 1024), value])
 
 
 # ---- reverb ----

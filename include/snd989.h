@@ -244,7 +244,8 @@ enum snd_error {
     ERR_RING_VOICES, ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY, ERR_FUNCTION_GONE = 0x6C,
     ERR_STREAM_NOT_FETCHED = 0x6E, ERR_RING_OPEN = 0x70, ERR_OLD_BLOCK_BANK, ERR_CONTROL_NOT_FETCHED,
     ERR_NO_LOAD_SEMAPHORE, ERR_NOT_A_CHILD, ERR_CHILD_OF_TWO, ERR_CHILDREN_LEFT = 0x78,
-    ERR_FILE_VOICES = 0x7A, ERR_WAIT_IN_INTERRUPT = 0x7C, ERR_SOURCE_REFUSED, ERR_MUSIC_LEFT_OUT = 0x82
+    ERR_FILE_VOICES = 0x7A, ERR_WAIT_IN_INTERRUPT = 0x7C, ERR_SOURCE_REFUSED, ERR_MUSIC_LEFT_OUT = 0x82,
+    ERR_NO_PAN_TABLE
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_REVERB_PLACE == 0x58 &&
                    ERR_RING_VOICES == 0x68,
@@ -373,6 +374,10 @@ u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32
 s32 snd_find_file(void *to, const char *path);
 void snd_end_grains(u32 handle);
 s32 snd_load_bank_piece(u32 address, u32 size, u32 spu_address, u32 spu_size, s32 place_of_caller);
+const void *snd_get_pan_table(void);                                                                /* 130 */
+void snd_make_volume_pair(s32 volume_1, s32 angle_1, s32 volume_2, s32 angle_2, s32 volume_3, s32 angle_3,
+                          s16 *pair, u32 flags);
+s32 snd_scale_volume(s32 value, s32 channel);
 
 /* Command 0x69: the same as snd_find_file for an address in the main processor's memory */
 s32 snd_find_file_for_main(void *to, const char *path);

@@ -33,10 +33,11 @@ extern const struct pan_entry linear_pan[180];
 /* The master volume, and unless the chip is to be left alone all that does not belong to a voice; the flags
  * are those of the driver's start. */
 void volume_start(u32 flags);
-void volume_choose_pan_table(bool linear);
+void volume_choose_pan_table(s32 number);
 
 /* Angles are in degrees, 0 in front and 90 to the right. The signs depend on the pair's before. */
 void volume_set_pair(struct volume_pair *pair, s32 level, s32 angle);
+/* Without the limit to the level */
 void volume_set_pair_with(const struct pan_entry *table, struct volume_pair *pair, s32 level, s32 angle);
 
 /* Each of the volumes from 0 to 127 is squared by itself before they are multiplied. */
