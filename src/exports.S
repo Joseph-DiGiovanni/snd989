@@ -1,6 +1,18 @@
 /* SPDX-License-Identifier: MIT
  *
  * The library that other modules on the IOP can use. A function's place in the table is its number. */
+#if !MUSIC
+#define snd_load_music_file             nothing
+#define snd_load_music_disc             nothing
+#define snd_unload_music                nothing
+#define snd_set_music_register          nothing
+#define snd_get_music_register          nothing
+#define snd_music_note_on               nothing
+#define snd_music_note_off              nothing
+#define snd_music_bend                  nothing
+#define snd_music_let_go                nothing
+#define snd_music_reset_channels        nothing
+#endif
         .data
         .p2align 2
         .globl  exports
@@ -21,9 +33,9 @@ exports:
         .word   snd_load_bank_file
         .word   snd_load_bank_disc              /* 10 */
         .word   snd_unload_bank
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_load_music_file
+        .word   snd_load_music_disc
+        .word   snd_unload_music
         .word   snd_link_banks                  /* 15 */
         .word   snd_set_channel_volume
         .word   snd_get_channel_volume
@@ -53,8 +65,8 @@ exports:
         .word   snd_ramp_pan
         .word   snd_ramp_note
         .word   snd_ramp_bend
-        .word   nothing
-        .word   nothing                         /* 45 */
+        .word   snd_set_music_register
+        .word   snd_get_music_register          /* 45 */
         .word   snd_set_level
         .word   snd_get_level
         .word   snd_start_streaming
@@ -90,12 +102,12 @@ exports:
         .word   snd_spu_total_free
         .word   snd_spu_largest_free
         .word   snd_speed_modifier              /* 80 */
-        .word   nothing
-        .word   nothing
-        .word   nothing
+        .word   snd_music_note_on
+        .word   snd_music_note_off
+        .word   snd_music_bend
         .word   snd_midi_pan
-        .word   nothing                         /* 85 */
-        .word   nothing
+        .word   snd_music_let_go                /* 85 */
+        .word   snd_music_reset_channels
         .word   snd_play_grain
         .word   snd_take_transfer_channel
         .word   snd_give_transfer_channel

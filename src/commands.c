@@ -32,8 +32,10 @@ static bool run_load(u32 command, const u32 *a, bool with_place, u32 *result)
     switch (command) {
     case CMD_LOAD_BANK_FILE: *result = snd_load_bank_file((const char *)&a[1], a[0], 0, 0, 0); return true;
     case CMD_LOAD_BANK_DISC: *result = snd_load_bank_disc(a[0], a[1], 0, 0, 0); return true;
-    case CMD_UNUSED_04:
-    case CMD_UNUSED_05: *result = 0; return true;
+    case CMD_LOAD_MUSIC_FILE:
+        *result = MUSIC ? snd_load_music_file((const char *)&a[1], a[0]) : 0;
+        return true;
+    case CMD_LOAD_MUSIC_DISC: *result = MUSIC ? snd_load_music_disc(a[0], a[1]) : 0; return true;
     case CMD_LOAD_BANK_MAIN: *result = snd_load_bank_main(a[0], 0, 0, 0); return true;
     case CMD_LOAD_BANK_IOP: *result = snd_load_bank_iop(a[0], 0, 0, 0); return true;
     case CMD_LOAD_BANK_PIECE:
@@ -87,6 +89,10 @@ static void run_command(u32 command, const u32 *a, u32 *result)
     case CMD_STOP: snd_stop(); break;
 
     case CMD_UNLOAD_BANK: *result = snd_unload_bank(a[0]); break;
+    case CMD_UNLOAD_MUSIC:
+        if (MUSIC)
+            snd_unload_music(a[0]);
+        break;
     case CMD_LINK_BANKS: snd_link_banks(); break;
     case CMD_LOAD_ERROR: *result = snd_load_error(); break;
 
@@ -133,7 +139,11 @@ static void run_command(u32 command, const u32 *a, u32 *result)
 
     case CMD_GET_LEVEL: *result = snd_get_level(); break;
     case CMD_SET_LEVEL: snd_set_level(a[0]); break;
-    case CMD_UNUSED_28: *result = 0; break;
+    case CMD_GET_MUSIC_REGISTER: *result = MUSIC ? snd_get_music_register(a[0], a[1]) : 0; break;
+    case CMD_SET_MUSIC_REGISTER:
+        if (MUSIC)
+            snd_set_music_register(a[0], a[1], a[2]);
+        break;
     case CMD_GET_REGISTER: *result = snd_get_register(a[0], a[1]); break;
     case CMD_SET_REGISTER: snd_set_register(a[0], a[1], (s8)a[2]); break;
     case CMD_SET_REGISTERS: snd_set_registers(a[0], (const s8 *)&a[1]); break;

@@ -59,6 +59,11 @@ struct voice {
     s16 tone_pan;
     s8 tone_priority;
     u8 tone_flags;
+#if MUSIC
+    s8 program_volume, velocity;    /* of a note of music; its tone's pan has the program's with it */
+    u8 midi_channel;
+    bool sustained;
+#endif
 };
 extern struct voice voices[VOICES];
 
@@ -133,6 +138,10 @@ void voice_write_volume_pair(const struct voice *v, u16 left, u16 right);
 /* For all voices of a sound, the ones in their release included */
 void voices_pause(const struct sound *owner);
 void voices_continue(const struct sound *owner);
+
+/* The voices of a piece of music, the ones in their release included, in the order in which they were
+ * started: the one after another of them, or the first */
+struct voice *voices_next_of(const struct sound *owner, const struct voice *after);
 
 /* Writes the volumes of the voices of channels again, a bit for each. */
 void voices_write_channel_volumes(u32 channels);

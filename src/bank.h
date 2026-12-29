@@ -9,10 +9,12 @@
 
 /* The offsets of the file are made into pointers at loading. */
 enum { TAG_BLOCK_BANK = TAG('S', 'B', 'l', 'k'), TAG_MUSIC_BANK = TAG('S', 'B', 'v', '2') };
+enum { TAG_SEQUENCE = TAG('M', 'I', 'D', ' '), TAG_GROUP = TAG('M', 'M', 'I', 'D') };
 
 enum bank_flags {
     BANK_CHOOSES_ADDRESS = 4,   /* the driver decides where the samples go */
     BANK_PLACE_OF_CALLER = 8,   /* the driver's: the memory for the samples is not to be given back */
+    BANK_HAS_MUSIC = 0x10,      /* the driver's: loaded with sequences of its own */
     BANK_HAS_NAMES = 0x100, BANK_HAS_USER_DATA = 0x200
 };
 
@@ -70,7 +72,14 @@ struct block_bank {
 };
 _Static_assert(sizeof(struct block_bank) == 0x40, "as in the file");
 
-/* Music banks can be loaded, linked and asked about, but nothing plays them. */
+/* Without the option MUSIC these banks can be loaded, linked and asked about, but nothing plays them. */
+struct program {
+    s8 tone_count;
+    s8 volume;
+    s16 pan;
+    struct tone *tones;
+};
+
 enum record_kind {
     RECORD_TONE_1 = 1, RECORD_TONE_EXCLUSIVE, RECORD_TONE_3, RECORD_SEQUENCE, RECORD_GROUP,
     RECORD_LINK, RECORD_PROGRAM_LINK, RECORD_LINK_BY_NUMBER, RECORD_PROGRAM_LINK_BY_NUMBER,
@@ -93,7 +102,9 @@ struct music_record {
     u8 repeats;
     s8 channel;
     s16 pan;
-    u8 unused[6];
+    s8 part;                            /* of a group, or the record of another bank */
+    u8 unused;
+    void *music;                        /* the block of the sequence or the group */
 };
 _Static_assert(sizeof(struct music_record) == 28, "as in the file");
 
@@ -101,15 +112,43 @@ struct music_bank {
     struct bank head;
     s16 sound_count, program_count, tone_count, sample_count;
     struct music_record *sounds;
-    u32 programs, tones;                /* offsets */
+    struct program *programs;
+    struct tone *tones;
     u32 spu_address;
     u32 spu_size;
     struct music_bank *next;
 };
 _Static_assert(sizeof(struct music_bank) == 0x34, "as in the file");
 
+/* What was an offset from `base` becomes a pointer. */
+#define RELOCATE(field, base) ((field) = (void *)((u8 *)(base) + (u32)(field)))
+
+/* Adding an element to the end of a list, and taking one out */
+#define LIST_APPEND(list, element) do { \
+        __typeof__(&(list)) end_ = &(list); \
+        while (*end_) \
+            end_ = &(*end_)->next; \
+        (element)->next = NULL; \
+        *end_ = (element); \
+    } while (0)
+#define LIST_REMOVE(list, element) do { \
+        __typeof__(&(list)) link_ = &(list); \
+        while (*link_ && *link_ != (element)) \
+            link_ = &(*link_)->next; \
+        if (*link_) \
+            *link_ = (element)->next; \
+    } while (0)
+
 void banks_unload_all(void);
 bool bank_is_loaded(const struct bank *bank);
+
+/* The music bank that has been loaded first; the others follow it */
+struct music_bank *banks_first_of_music(void);
+
+static inline bool record_is_music(const struct music_record *r)
+{
+    return r->kind == RECORD_SEQUENCE || r->kind == RECORD_GROUP;
+}
 
 u32 bank_play(struct bank *bank, s32 index, s32 volume, s32 pan, s16 modifier, s16 bend);
 

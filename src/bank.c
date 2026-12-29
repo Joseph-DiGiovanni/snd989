@@ -9,6 +9,7 @@
 #include "iop.h"
 #include "load.h"
 #include "memory.h"
+#include "music.h"
 #include "spu_memory.h"
 #include "tick.h"
 #include "transfer.h"
@@ -17,25 +18,6 @@ static struct block_bank *first_block_bank;
 static struct music_bank *first_music_bank;
 
 static bool is_block_bank(const struct bank *bank) { return bank->tag == TAG_BLOCK_BANK; }
-
-/* What was an offset from `base` becomes a pointer. */
-#define RELOCATE(field, base) ((field) = (void *)((u8 *)(base) + (u32)(field)))
-
-/* Adding an element to the end of a list, and taking one out */
-#define LIST_APPEND(list, element) do { \
-        __typeof__(&(list)) end_ = &(list); \
-        while (*end_) \
-            end_ = &(*end_)->next; \
-        (element)->next = NULL; \
-        *end_ = (element); \
-    } while (0)
-#define LIST_REMOVE(list, element) do { \
-        __typeof__(&(list)) link_ = &(list); \
-        while (*link_ && *link_ != (element)) \
-            link_ = &(*link_)->next; \
-        if (*link_) \
-            *link_ = (element)->next; \
-    } while (0)
 
 /* What a load has brought */
 
@@ -70,19 +52,33 @@ void music_bank_prepare(struct music_bank *bank)
         if (r->kind >= RECORD_TONE_1 && r->kind <= RECORD_GROUP)
             r->program_bank.bank = bank;
     }
+    if (MUSIC)
+        programs_prepare(bank);
     LIST_APPEND(first_music_bank, bank);
 }
 
-/* There are no sequences any more, and the game is told so for each record that wants one. */
+#if MUSIC
+struct music_bank *banks_first_of_music(void) { return first_music_bank; }
+#endif
+
+/* Without music there are no sequences, and the game is told so for each record that wants one. */
 void snd_link_banks(void)
 {
+    if (MUSIC)
+        tick_hold_inside();
     for (struct music_bank *bank = first_music_bank; bank; bank = bank->next)
         for (s32 i = 0; i < bank->sound_count; i++) {
             struct music_record *r = &bank->sounds[i];
             r->program_bank.bank = bank;
-            if (r->kind == RECORD_SEQUENCE || r->kind == RECORD_GROUP)
+            if (!record_is_music(r))
+                continue;
+            if (MUSIC)
+                music_link(r);
+            else
                 report_error_with(ERR_MUSIC_NOT_LOADED, r->music_id, 0, 0, 0);
         }
+    if (MUSIC)
+        tick_release();
 }
 
 /* Unloading */
@@ -93,7 +89,21 @@ static void stop_sounds_of_bank(const struct bank *bank, bool silence)
         const struct block_bank *b = (const struct block_bank *)bank;
         for (s32 i = 0; i < b->sound_count; i++)
             sounds_stop_of_record(&b->sounds[i], silence);
+    } else if (MUSIC) {
+        const struct music_bank *m = (const struct music_bank *)bank;
+        for (s32 i = 0; i < m->sound_count; i++)
+            sounds_stop_of_record(&m->sounds[i], silence);
     }
+}
+
+static bool any_music_plays(const struct music_bank *bank)
+{
+    const struct sound *s = sound_first();
+
+    while (s && ((const struct music_record *)s->record < bank->sounds ||
+                 (const struct music_record *)s->record >= bank->sounds + bank->sound_count))
+        s = s->next;
+    return s;
 }
 
 static bool any_plays(const struct bank *bank)
@@ -103,7 +113,7 @@ static bool any_plays(const struct bank *bank)
     const struct sound *s;
 
     if (!is_block_bank(bank))
-        return false;
+        return MUSIC && any_music_plays((const struct music_bank *)bank);
     sound_walk_start(&walk);
     do {
         s = sound_walk_next(&walk);
@@ -161,6 +171,9 @@ static void unload_bank(struct bank *bank)
     u32 spu_size = is_block ? b->spu_size : m->spu_size;
 
     callback_bank((s32)bank, false);
+    /* Its own music dies away. Other sounds of the bank are silenced. */
+    if (MUSIC && bank->flags & BANK_HAS_MUSIC && *music_of_bank(bank))
+        music_unload(*music_of_bank(bank));
     snd_stop_bank_sounds((s32)bank, true);
     if (is_block) {
         tick_let_go();
@@ -173,7 +186,7 @@ static void unload_bank(struct bank *bank)
     }
     if (spu_size && !(bank->flags & BANK_PLACE_OF_CALLER))
         snd_spu_free(is_block ? b->spu_address : m->spu_address, spu_size);
-    memory_free(bank);
+    memory_free(memory_of_bank(bank));
 }
 
 s32 snd_unload_bank(s32 handle)
@@ -204,6 +217,8 @@ void banks_unload_all(void)
         unload_bank(&first_music_bank->head);
     while (first_block_bank)
         unload_bank(&first_block_bank->head);
+    if (MUSIC)
+        music_unload_all();
 }
 
 void snd_announce_banks(void)
@@ -235,9 +250,11 @@ u32 bank_play(struct bank *handle, s32 index, s32 volume, s32 pan, s16 modifier,
     const struct block_start start = {.volume = volume, .pan = pan, .modifier = modifier, .bend = bend,
                                       .base_volume = -1, .base_pan = -1};
 
-    if (!bank || !is_block_bank(bank))
+    if (!bank)
         return 0;
-    return block_play((struct block_bank *)bank, index, &start);
+    if (is_block_bank(bank))
+        return block_play((struct block_bank *)bank, index, &start);
+    return MUSIC ? music_play(music_record(bank, index), volume, pan, modifier) : 0;
 }
 
 s32 snd_does_loop(s32 handle, s32 index)

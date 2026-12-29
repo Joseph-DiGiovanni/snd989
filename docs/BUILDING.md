@@ -1,12 +1,17 @@
 # Building
 
     make
+    make MUSIC=1            # the driver with music, build/music/989snd.irx
     make size               # what the driver takes of the I/O processor's memory
     make stack              # what the threads need of their stacks at most
     make clean
 
 The result is `build/989snd.irx`. A game wants the file under the name the
 original has on its disc, `989SND.IRX`.
+
+`MUSIC=1` makes a driver that also plays sequences, as the original of *Ratchet & Clank: Size Matters* does. It
+works with the other targets too. The files for it are `src/music.c`, `src/script.c` and `src/sequence_bank.c`;
+elsewhere the code asks for the constant `MUSIC`, and the compiler leaves out what it rules out.
 
 ## What it needs
 
@@ -55,6 +60,9 @@ can not really happen. In bytes:
 | transfers | 2048 | 392 | 1656 | a stream's first piece has arrived, and the file starts |
 | disc reads | 2048 | 336 | 1712 | bytes of a ring have been taken, and its control block is sent back |
 | disc results | 2048 | 648 | 1400 | the header of a VPK from a ring, whose first round begins |
+
+With `MUSIC=1` the tick needs 3168 bytes, as a script can stop a part of its group and with that begin the same,
+the commands 3376 and the bank loads 544. The others are the same.
 
 "Then grains" is a sound effect whose release part starts another one of which there can only be so many at
 a time, so that one of them has to stop, whose release part starts another, and so on. Each of these takes

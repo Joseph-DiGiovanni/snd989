@@ -639,6 +639,17 @@ void voices_send_key_ons(void)
 
 /* Groups of voices */
 
+#if MUSIC
+struct voice *voices_next_of(const struct sound *owner, const struct voice *after)
+{
+    struct voice *v = after ? after->next : first_playing;
+
+    while (v && v->owner != owner)
+        v = v->next;
+    return v;
+}
+#endif
+
 void voices_pause(const struct sound *owner)
 {
     for (struct voice *v = voices; v < voices + VOICES; v++)

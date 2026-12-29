@@ -75,7 +75,7 @@ s32 extension_call(s32 number, s32 function, const s32 a[5], bool *found)
     return e->functions[function](a[0], a[1], a[2], a[3], a[4]);
 }
 
-/* A number that music once went by. The game can still keep one here. */
+/* The number that scripts of music go by. A driver without them keeps it all the same. */
 static s32 level;
 
 void snd_set_level(s32 value) { level = clamp_s32(value, 0, 127); }

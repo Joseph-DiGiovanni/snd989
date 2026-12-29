@@ -5,8 +5,12 @@
 #include "snd989.h"
 #include "voice.h"
 
-/* As handles have them. The types before these were tones and music. */
-enum sound_type { SOUND_STREAM = 4, SOUND_BLOCK, SOUND_TYPES };
+/* As handles have them. The one before these was for tones. Without music there are only streams and blocks. */
+enum sound_type {
+    SOUND_SEQUENCE = 1, SOUND_GROUP,
+    SOUND_PART,                 /* a sequence of a group; the game has no handles for them */
+    SOUND_STREAM, SOUND_BLOCK, SOUND_TYPES
+};
 enum { HANDLE_TYPE_SHIFT = 24, HANDLE_TYPE_MASK = 31, HANDLE_PLACE_SHIFT = 16, HANDLE_PLACE_MASK = 255 };
 
 struct ramp;
@@ -46,8 +50,13 @@ struct sound_class {
     s32 (*get_bend)(const struct sound *);
     void (*voice_lost)(struct sound *, struct voice *);
 };
-extern const struct sound_class stream_class, block_class;
+extern const struct sound_class sequence_class, group_class, stream_class, block_class;
 const struct sound_class *class_of(const struct sound *s);
+static inline bool handle_is_of_music(u32 handle)
+{
+    return MUSIC && (handle >> HANDLE_TYPE_SHIFT & HANDLE_TYPE_MASK) < SOUND_STREAM;
+}
+static inline bool sound_is_music(const struct sound *s) { return MUSIC && s->type < SOUND_STREAM; }
 
 /* Sounds of a type live in an array of structures. */
 void sound_pool_set(enum sound_type type, void *sounds, u32 count, size_t size);

@@ -15,10 +15,10 @@ enum snd_command {
     CMD_STOP,
     CMD_LOAD_BANK_FILE,
     CMD_LOAD_BANK_DISC,
-    CMD_UNUSED_04,
-    CMD_UNUSED_05,
+    CMD_LOAD_MUSIC_FILE,        /* those of music only do something in a driver that is built with it */
+    CMD_LOAD_MUSIC_DISC,
     CMD_UNLOAD_BANK,
-    CMD_UNUSED_07,
+    CMD_UNLOAD_MUSIC,
     CMD_LINK_BANKS,
     CMD_SET_CHANNEL_VOLUME,
     CMD_GET_CHANNEL_VOLUME,
@@ -51,8 +51,8 @@ enum snd_command {
     CMD_RAMP_BEND,
     CMD_GET_LEVEL,
     CMD_SET_LEVEL,
-    CMD_UNUSED_28,
-    CMD_UNUSED_29,
+    CMD_GET_MUSIC_REGISTER,
+    CMD_SET_MUSIC_REGISTER,
     CMD_START_STREAMING,
     CMD_UNUSED_2B,
     CMD_PLAY_STREAM,
@@ -216,7 +216,7 @@ typedef void (*snd_free_function)(void *memory);
 
 /* What memory is asked for */
 enum snd_memory {
-    MEMORY_BANK = 1, MEMORY_STREAM_RECORDS = 4, MEMORY_STREAM_BUFFERS = 5, MEMORY_RING = 6,
+    MEMORY_BANK = 1, MEMORY_MUSIC = 3, MEMORY_STREAM_RECORDS = 4, MEMORY_STREAM_BUFFERS = 5, MEMORY_RING = 6,
     MEMORY_GAME = 7, MEMORY_TRANSFER = 8
 };
 
@@ -226,9 +226,9 @@ enum snd_error {
     ERR_NO_COMMAND_BUFFER, ERR_NO_REPLY_BUFFER, ERR_ARGUMENT, ERR_LOOP_WITHOUT_START, ERR_LOOP_WITHOUT_END,
     ERR_NESTED_RANDOM_CHOICE, ERR_NO_MARKER, ERR_NO_RANDOM_MARKER, ERR_NESTED_TURN_CHOICE,
     ERR_BANK_NOT_READ, ERR_NO_BANK_MEMORY, ERR_NO_TRANSFER_MEMORY, ERR_BANK_BODY_NOT_READ,
-    ERR_SAMPLES_NOT_SENT, ERR_UNLOAD_NO_BANK = 0x14, ERR_UNLOAD_MUSIC_BANK, ERR_UNLOAD_BLOCK_BANK,
-    ERR_BANK_TRANSFER_BUSY = 0x19, ERR_NO_SAMPLE_MEMORY, ERR_SAMPLE_PLACE_TAKEN,
-    ERR_RING_SIZE = 0x1E, ERR_NO_RING_MEMORY, ERR_NO_SPU_MEMORY,
+    ERR_SAMPLES_NOT_SENT, ERR_BANK_MUSIC, ERR_UNLOAD_NO_BANK, ERR_UNLOAD_MUSIC_BANK, ERR_UNLOAD_BLOCK_BANK,
+    ERR_NO_MUSIC_MEMORY, ERR_BANK_TRANSFER_BUSY = 0x19, ERR_NO_SAMPLE_MEMORY, ERR_SAMPLE_PLACE_TAKEN,
+    ERR_SEQUENCE_NO_MUSIC, ERR_SEQUENCE_NO_PART, ERR_RING_SIZE, ERR_NO_RING_MEMORY, ERR_NO_SPU_MEMORY,
     ERR_SPU_LIST_FULL, ERR_SPU_PLACE_TOO_SMALL, ERR_SPU_PLACE_TAKEN, ERR_HOLD_COUNT, ERR_STREAMING_ALREADY,
     ERR_NO_TRANSFER_THREAD, ERR_NO_DISC_THREAD, ERR_NO_TRANSFER_DONE_THREAD, ERR_NO_DISC_DONE_THREAD,
     ERR_NO_STREAM_MEMORY, ERR_NO_STREAM_BUFFERS, ERR_NO_STREAM_SPU_MEMORY, ERR_NO_BUFFER_RECORD,
@@ -238,15 +238,17 @@ enum snd_error {
     ERR_STREAM_READ_NOT_STARTED, ERR_DISC_DONE_WAIT, ERR_STREAM_READ, ERR_DATA_READ, ERR_DATA_NOT_SENT,
     ERR_STREAM_BUFFER_SIZE, ERR_NO_NEIGHBORS, ERR_NOT_A_STREAM, ERR_TRANSFER_WAIT, ERR_TRANSFER_DONE_WAIT,
     ERR_STREAM_LATE, ERR_HALF_QUEUED_TWICE, ERR_IDLE_NOT_STREAMING, ERR_BUFFER_GIVEN_TWICE,
-    ERR_NEXT_BUFFER_GIVEN_TWICE, ERR_STREAM_WITHOUT_BUFFERS, ERR_LOCK_WAIT = 0x50, ERR_VOICE_TWICE = 0x52,
-    ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK, ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY, ERR_REVERB_TOO_LARGE,
-    ERR_REVERB_PLACE, ERR_MUSIC_NOT_LOADED = 0x5A, ERR_SPU_FREE_NOTHING = 0x5D, ERR_DATA_NO_SECTORS,
-    ERR_UNKNOWN_GRAIN,
-    ERR_DATA_RECORD_NOT_SENT = 0x63, ERR_HANDLE, ERR_HANDLE_PLACE, ERR_SECTOR_BUFFER, ERR_NO_RING_SPU_MEMORY,
-    ERR_RING_VOICES, ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY, ERR_FUNCTION_GONE = 0x6C,
+    ERR_NEXT_BUFFER_GIVEN_TWICE, ERR_STREAM_WITHOUT_BUFFERS, ERR_NO_PROGRAM, ERR_LOCK_WAIT = 0x50,
+    ERR_VOICE_TWICE = 0x52, ERR_CHANNEL_NOT_SETTABLE, ERR_NOT_A_BANK, ERR_REVERB_RESERVE, ERR_NO_REVERB_MEMORY,
+    ERR_REVERB_TOO_LARGE, ERR_REVERB_PLACE, ERR_GROUP_NO_MUSIC, ERR_MUSIC_NOT_LOADED, ERR_MUSIC_BANK_NOT_LOADED,
+    ERR_MUSIC_REGISTER, ERR_SPU_FREE_NOTHING, ERR_DATA_NO_SECTORS, ERR_UNKNOWN_GRAIN, ERR_META_EVENT,
+    ERR_SYSTEM_EVENT, ERR_EVENT, ERR_DATA_RECORD_NOT_SENT, ERR_HANDLE, ERR_HANDLE_PLACE,
+    ERR_SECTOR_BUFFER, ERR_NO_RING_SPU_MEMORY, ERR_RING_VOICES, ERR_NO_BANK_OF_NUMBER = 0x68,
+    ERR_SAMPLE_PLACE_SMALL, ERR_TWO_VOICES_OF_MANY, ERR_FUNCTION_GONE = 0x6C,
     ERR_STREAM_NOT_FETCHED = 0x6E, ERR_RING_OPEN = 0x70, ERR_OLD_BLOCK_BANK, ERR_CONTROL_NOT_FETCHED,
-    ERR_NO_LOAD_SEMAPHORE, ERR_NOT_A_CHILD, ERR_CHILD_OF_TWO, ERR_CHILDREN_LEFT = 0x78,
-    ERR_FILE_VOICES = 0x7A, ERR_WAIT_IN_INTERRUPT = 0x7C, ERR_SOURCE_REFUSED, ERR_MUSIC_LEFT_OUT = 0x82,
+    ERR_NO_LOAD_SEMAPHORE, ERR_NOT_A_CHILD, ERR_CHILD_OF_TWO, ERR_CHILDREN_LEFT = 0x78, ERR_OLD_MUSIC,
+    ERR_FILE_VOICES = 0x7A, ERR_WAIT_IN_INTERRUPT = 0x7C, ERR_SOURCE_REFUSED,
+    ERR_TRACK_WITHOUT_TIME = 0x80, ERR_MUSIC_LEFT_OUT = 0x82,
     ERR_NO_PAN_TABLE, ERR_LOCK_NOT_TAKEN
 };
 _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_REVERB_PLACE == 0x58 &&
@@ -254,7 +256,7 @@ _Static_assert(ERR_STREAM_READ == 0x40 && ERR_LOCK_WAIT == 0x50 && ERR_REVERB_PL
                "the errors keep their numbers");
 
 /* The library's functions, by number. Of modifiers, bends and numbers of grains only the low 16 bits count.
- * Those without a function here do nothing. */
+ * Those without a function here do nothing, and so do those of music in a driver without it. */
 s32 snd_register_library(void);                                                                     /* 0 */
 s32 snd_start(u32 flags);                                                                           /* 4 */
 s32 snd_stop(void);
@@ -267,6 +269,9 @@ s32 snd_load_bank_file(const char *file, s32 offset, u32 spu_address, u32 spu_si
                        s32 place_of_caller);                                                        /* 9 */
 s32 snd_load_bank_disc(u32 sector, s32 offset, u32 spu_address, u32 spu_size, s32 place_of_caller);
 s32 snd_unload_bank(s32 bank);
+s32 snd_load_music_file(const char *file, s32 offset);
+s32 snd_load_music_disc(u32 sector, s32 offset);
+void snd_unload_music(s32 music);
 void snd_link_banks(void);                                                                          /* 15 */
 void snd_set_channel_volume(s32 channel, s32 volume);
 s32 snd_get_channel_volume(s32 channel);
@@ -295,6 +300,8 @@ void snd_ramp_volume(u32 handle, s32 volume, s32 ticks, s32 mode);              
 void snd_ramp_pan(u32 handle, s32 pan, s32 direction, s32 ticks, s32 mode);
 void snd_ramp_note(u32 handle, s32 note, s32 ticks, s32 mode);
 void snd_ramp_bend(u32 handle, s32 bend, s32 ticks, s32 mode);
+void snd_set_music_register(u32 handle, s32 number, s32 value);
+s32 snd_get_music_register(u32 handle, s32 number);                                                 /* 45 */
 void snd_set_level(s32 level);                                                                      /* 46 */
 s32 snd_get_level(void);
 s32 snd_start_streaming(s32 buffers, s32 buffer_size, s32 spin, s32 data_buffer);

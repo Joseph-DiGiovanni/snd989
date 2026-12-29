@@ -4,6 +4,7 @@
 #include "ramp.h"
 
 #include "iop.h"
+#include "music.h"
 #include "tick.h"
 
 enum ramp_kind { RAMP_VOLUME, RAMP_PAN, RAMP_NOTE, RAMP_BEND };
@@ -232,12 +233,15 @@ static void ramp_volume(struct sound *s, s32 volume, s32 ticks, s32 mode)
 {
     bool ends_sound = volume == SND_VOLUME_FADE_AND_STOP;
     s32 goal = ends_sound ? 0 : volume;
+    s32 range = s->type == SOUND_STREAM || sound_is_music(s) ? FULL_VOLUME : SND_VOLUME_FULL;
     struct ramp *r;
 
+    if (sound_is_music(s))
+        goal = min_s32(goal * music_ramp_base(s) >> 10, FULL_VOLUME);
     if (s->type == SOUND_STREAM)
         goal = min_s32(goal * FULL_VOLUME >> 10, FULL_VOLUME);
     if (mode == RAMP_TIME_OF_RANGE)
-        ticks = time_of_way(goal - s->volume, ticks, s->type == SOUND_STREAM ? FULL_VOLUME : SND_VOLUME_FULL);
+        ticks = time_of_way(goal - s->volume, ticks, range);
     if (ends_sound && ticks == 0) {
         ramp_end_volume(s);             /* it may play on with its release part */
         sound_stop(s, false);
@@ -292,7 +296,10 @@ static void ramp_of_handle(ramp_function ramp, u32 handle, s32 value, s32 ticks,
 
     if (!tick_hold())
         return;
-    s = find_for_ramp(handle, ticks);
+    if (handle_is_of_music(handle) && ramp != ramp_volume)
+        s = sound_find(handle);         /* music has no note and no bend, and nothing to wait for */
+    else
+        s = find_for_ramp(handle, ticks);
     if (s)
         ramp(s, value, ticks, mode);
     tick_release();

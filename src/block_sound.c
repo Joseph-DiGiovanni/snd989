@@ -5,6 +5,7 @@
 
 #include "interrupts.h"
 #include "iop.h"
+#include "music.h"
 #include "ramp.h"
 #include "random.h"
 #include "tick.h"
@@ -643,24 +644,44 @@ static s8 *registers_of(u32 handle)
     return s ? block_of(s)->registers : NULL;
 }
 
+/* Those of music have commands of their own, but can be reached by these too. */
+static bool is_group(u32 handle)
+{
+    return MUSIC && (handle >> HANDLE_TYPE_SHIFT & HANDLE_TYPE_MASK) == SOUND_GROUP;
+}
+
 s32 snd_get_register(u32 handle, s32 number)
 {
-    const s8 *registers = registers_of(handle);
+    const s8 *registers;
+
+    if (is_group(handle))
+        return snd_get_music_register(handle, number);
+    registers = registers_of(handle);
     return registers && (u32)number < BLOCK_REGISTERS ? registers[number] : 0;
 }
 
 void snd_set_register(u32 handle, s32 number, s32 value)
 {
-    s8 *registers = registers_of(handle);
+    s8 *registers;
 
+    if (is_group(handle)) {
+        snd_set_music_register(handle, number, (s8)value);
+        return;
+    }
+    registers = registers_of(handle);
     if (registers && (u32)number < BLOCK_REGISTERS)
         registers[number] = value;
 }
 
 void snd_set_registers(u32 handle, const s8 *values)
 {
-    s8 *registers = registers_of(handle);
+    s8 *registers;
 
+    if (is_group(handle)) {
+        music_set_registers(handle, values);
+        return;
+    }
+    registers = registers_of(handle);
     if (registers)
         memcpy(registers, values, BLOCK_REGISTERS);
 }

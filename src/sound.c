@@ -7,12 +7,15 @@
 #include "bank.h"
 #include "error.h"
 #include "iop.h"
+#include "music.h"
 #include "ramp.h"
 #include "thread.h"
 #include "tick.h"
 
 static const struct sound_class *const classes[SOUND_TYPES] = {
-    [SOUND_STREAM] = &stream_class, [SOUND_BLOCK] = &block_class};
+    [SOUND_SEQUENCE] = MUSIC ? &sequence_class : NULL, [SOUND_GROUP] = MUSIC ? &group_class : NULL,
+    [SOUND_PART] = MUSIC ? &sequence_class : NULL, [SOUND_STREAM] = &stream_class,
+    [SOUND_BLOCK] = &block_class};
 
 static struct {
     u8 *sounds;
@@ -81,7 +84,8 @@ static struct sound *find_of_types(u32 handle, u32 types)
         report_error(ERR_HANDLE);
         return NULL;
     }
-    if (type < SOUND_STREAM || type >= SOUND_TYPES || !(types >> type & 1))
+    if (type < (MUSIC ? SOUND_SEQUENCE : SOUND_STREAM) || type >= SOUND_TYPES ||
+        (MUSIC && type == SOUND_PART) || !(types >> type & 1))
         return NULL;
     if (index >= pools[type].count) {
         report_error_with(ERR_HANDLE_PLACE, handle, 0, 0, 0);
@@ -223,6 +227,8 @@ void sounds_reset(void)
     first_sound = last_sound = NULL;
     walks = NULL;
     ramps_reset();
+    if (MUSIC)
+        music_reset();
     blocks_reset();
 }
 
@@ -438,6 +444,8 @@ void snd_pause_channels(u32 channels) { set_channels_paused(channels, true); }
 void snd_continue_channels(u32 channels) { set_channels_paused(channels, false); }
 
 /* A block sound keeps its voices when it is stopped, so there is nothing to wait for. */
+static bool stop_waits(const struct sound *s) { return s->type == SOUND_STREAM || sound_is_music(s); }
+
 void snd_stop_sound(u32 handle)
 {
     struct sound *s;
@@ -445,7 +453,7 @@ void snd_stop_sound(u32 handle)
     if (!tick_hold())
         return;
     s = sound_find(handle);
-    if (s && s->type == SOUND_STREAM && voices_wait_for_lock())
+    if (s && stop_waits(s) && voices_wait_for_lock())
         s = voices_closing() ? NULL : sound_find(handle);
     if (s)
         sound_stop(s, false);
@@ -459,7 +467,7 @@ void sounds_stop_channels(u32 channels)
 
     if (!tick_hold())
         return;
-    while (s && (s->type != SOUND_STREAM || !(channels >> s->channel & 1)))
+    while (s && (!stop_waits(s) || !(channels >> s->channel & 1)))
         s = s->next;
     if (s && !voices_get_ready()) {
         tick_release();
@@ -528,7 +536,8 @@ s32 sound_new_volume(const struct sound *s, s32 volume, s32 base)
 
 void sound_set_volume_pan(struct sound *s, s32 volume, s32 pan)
 {
-    if (volume >= 0 && (volume != SND_VOLUME_KEEP || s->type == SOUND_STREAM))
+    /* A ramp of music goes on from the new volume. */
+    if (!sound_is_music(s) && volume >= 0 && (volume != SND_VOLUME_KEEP || s->type == SOUND_STREAM))
         ramp_end_volume(s);
     class_of(s)->set_volume_pan(s, volume, pan);
 }
@@ -612,13 +621,19 @@ void snd_set_modifier(u32 handle, s32 modifier)
     tick_release();
 }
 
+/* A new bend of music does not wait for the lock. */
+static struct sound *find_for_part(u32 handle, bool waits)
+{
+    return waits || !handle_is_of_music(handle) ? sound_find_to_change(handle) : sound_find(handle);
+}
+
 /* Lets the tick go between two things that are set. It or another thread may end the sound there, and so it is looked
  * for anew. */
-static struct sound *find_after_tick(u32 handle)
+static struct sound *find_after_tick(u32 handle, bool waits)
 {
     tick_release();
     tick_hold_inside();
-    return sound_find_to_change(handle);
+    return find_for_part(handle, waits);
 }
 
 u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32 bend)
@@ -630,7 +645,7 @@ u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32
 
     if (!tick_hold())
         return 0;
-    s = sound_find_to_change(handle);
+    s = find_for_part(handle, what & (SND_SET_VOLUME | SND_SET_PAN | SND_SET_MODIFIER));
     found = s;
     if (s) {
         bool pan_now = (what & (SND_SET_PAN | SND_SET_PAN_SMOOTHLY)) == SND_SET_PAN;
@@ -642,13 +657,13 @@ u32 snd_set_several(u32 handle, u32 what, s32 volume, s32 pan, s32 modifier, s32
     }
     if (s && what & SND_SET_MODIFIER) {
         if (what & LEVEL)
-            s = find_after_tick(handle);
+            s = find_after_tick(handle, true);
         if (s)
             set_modifier(s, modifier);
     }
     if (s && what & SND_SET_BEND) {
         if (what & (LEVEL | SND_SET_MODIFIER))
-            s = find_after_tick(handle);
+            s = find_after_tick(handle, false);
         if (s)
             set_bend(s, bend);
     }
